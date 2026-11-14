@@ -48,7 +48,7 @@ t("pyRound is Python's banker's rounding", () => {
 t("derive: milestone %, ready tasks, spend, light", () => {
   const d = L.derive(proj(), EV);
   assert.deepStrictEqual([d.tasks_total, d.tasks_done, d.ready, d.spent_pct_week, d.budget_pct_week, d.light], [3, 1, ["T2"], 0.5, 2, "green"]);
-  assert.deepStrictEqual(d.milestones.map((m) => m.pct), [67, 0]);   // M1: 1 ticked + 1 task done of 3 units (round 66.67)
+  assert.deepStrictEqual(d.milestones.map((m) => m.pct), [100, 0]);   // M1: tasks drive progress (1 of 1 done); the checklist counts only when a milestone has no tasks (project.py rule)
   assert.strictEqual(d.last_activity, EV[1].ts);
 });
 t("derive: red for a task that needs Iddo, an irreversible question, a used-up budget; amber for the rest", () => {

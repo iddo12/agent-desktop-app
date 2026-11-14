@@ -57,8 +57,9 @@ function derive(p, evs) {
     const ticked = items.filter((i) => i.done).length;
     const mt = ts.filter((t) => t.milestone === m.id);
     const mdone = mt.filter((t) => states[t.id] === "done" || states[t.id] === "verified").length;
-    const total = items.length + mt.length;
-    out.push({ id: m.id, title: m.title, planned_date: m.planned_date === undefined ? null : m.planned_date, pct: total ? pyRound((100 * (ticked + mdone)) / total, 0) : 0 });
+    // tasks drive progress; the checklist only counts when a milestone has no tasks (mirrors project.py derive)
+    const num = mt.length ? mdone : ticked, total = mt.length ? mt.length : items.length;
+    out.push({ id: m.id, title: m.title, planned_date: m.planned_date === undefined ? null : m.planned_date, pct: total ? pyRound((100 * num) / total, 0) : 0, checklist: ticked + "/" + items.length });
   }
   const openQ = questions.filter((q) => q.status === "open");
   const blockers = ts.filter((t) => t.status === "blocked").map((t) => ({ task: t.id, reason: t.block_reason || "", needs: t.block_needs || "agent", since: t.block_ts === undefined ? null : t.block_ts }));
