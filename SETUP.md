@@ -25,6 +25,7 @@ Easiest route: open Agent Desktop > Setup and press the button of each feature; 
 - pcHealthScript (file): pc_health.py  [env AGENT_DESKTOP_PC_HEALTH_SCRIPT]
 - toolsCatalogue (file): Tools catalogue (tools.json)  [env AGENT_DESKTOP_TOOLS_CATALOGUE]
 - styleLibrary (folder): My Designs library folder (holds styles.json)  [env AGENT_DESKTOP_STYLE_LIBRARY]
+- toolsGradesFile (file): Tools: grades file for the All programs tab (grades.json)  [env AGENT_DESKTOP_TOOLS_GRADES_FILE]
 - toolsBasketLabel (text): Tools: heading of the first group of tools (the one your catalogue marks with basket "acmeco")  [env AGENT_DESKTOP_TOOLS_BASKET_LABEL]
 - financeVault (folder): Finance folder  [env AGENT_DESKTOP_FINANCE_VAULT]
 - financeFeedPath (file): Finance feed file (finance_feed.json)  [env AGENT_DESKTOP_FINANCE_FEED_PATH]
