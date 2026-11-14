@@ -286,4 +286,19 @@ function create(deps) {
   };
 }
 
-module.exports = { create, lastRealProgressFromLines, humanDuration, stuckLabel, freshPrompt, openQuestionsStore, MIN_RECOVERIES, FLEET_MAX_STUCK, RENOTIFY_MS, ESCALATE_MIN_GAP_MS, NO_PROGRESS_BEFORE_ESCALATE_MS };
+// v1.155.11: an agent sitting at a permission prompt ("approve Agent", "approve Bash ...") writes nothing and is NOT frozen; restarting it
+// only throws the pending prompt away (Specs, 2026-11-11: 3 blind recoveries while waiting on "approve Agent", then STUCK-FAILING). The
+// Approvals pop-up owns that wait, so the stuck-turn watchdog leaves the agent alone while it is in `pending` (approvalPending: filled only
+// AFTER the scan checked the job belongs to the agent's CURRENT conversation, so a stale "blocked" job file cannot hold a frozen agent).
+// Cap (Software Engineering review): after APPROVAL_HOLD_MAX_MS, if the prompt is no longer on the screen, the hold is released (a restart
+// then loses nothing). Returns { hold, released } so the caller can log the release.
+const APPROVAL_HOLD_MAX_MS = 60 * 60 * 1000;
+function approvalHolds(agentPath, pending, now, promptOpen) {
+  const p = pending && pending.get(agentPath);
+  if (!p) return { hold: false, released: false };
+  if (typeof p.since === "number" && now - p.since > APPROVAL_HOLD_MAX_MS && !promptOpen) return { hold: false, released: true };
+  return { hold: true, released: false };
+}
+
+
+module.exports = { create, approvalHolds, APPROVAL_HOLD_MAX_MS, lastRealProgressFromLines, humanDuration, stuckLabel, freshPrompt, openQuestionsStore, MIN_RECOVERIES, FLEET_MAX_STUCK, RENOTIFY_MS, ESCALATE_MIN_GAP_MS, NO_PROGRESS_BEFORE_ESCALATE_MS };

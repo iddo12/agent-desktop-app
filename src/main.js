@@ -4389,6 +4389,9 @@ async function checkForStuckTurns() {
   try { await stuckEsc.tick(); } catch (e) { logStuckWatchdog(`stuckEsc.tick error: ${e.message}`); }
   for (const [agentPath, session] of ptySessions) {
     if (!session || session.starting || !session.proc) continue; // nothing real to check yet
+    { const ah = stuckEscalation.approvalHolds(agentPath, approvalPending, Date.now(), promptLikelyOpen(agentPath)); // v1.155.11: waiting on a permission prompt (the Approvals pop-up owns it), not frozen: a restart would only lose the prompt
+      if (ah.hold) { session.stuckWatch = null; continue; }
+      if (ah.released) logStuckWatchdog(`approval hold released for ${agentPath}: pending over ${stuckEscalation.APPROVAL_HOLD_MAX_MS / 60000} min and the prompt is not on screen, normal recovery applies`); }
     if (stuckEsc.isFailing(agentPath)) continue; // v1.134.0: stuck-failing: no more blind re-dispatch of the same conversation (tick above escalates)
     let activity;
     try {
