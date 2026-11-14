@@ -57,7 +57,7 @@
 
   // ---------------------------------------------------------------- v1.160.0 "All programs": readiness of every tool + what is left (read-only, data from grades.json via main)
   const G_SORTS = [["score", "Readiness"], ["name", "Name"], ["hours", "Hours to target"], ["lensvid", "LensVid first"]];
-  const G_FILTERS = [["yes", "LensVid yes"], ["maybe", "LensVid maybe"], ["internal", "Internal"], ["needsIddo", "Needs Iddo"]];
+  const G_FILTERS = [["yes", "LensVid yes"], ["maybe", "LensVid maybe"], ["internal", "Internal"], ["needsIddo", "Needs you"]];
   const G_CRIT = { features: "Features", tests: "Tests", systems: "Other systems", launch: "Launch", interface: "Interface", agent: "Agent use", docs: "Docs", nohardcode: "Nothing hard-coded", identity: "Name and icon", errors: "Error handling", bugs: "Known bugs", licence: "Licence" };
   const hrs = (h) => (Math.round(h * 10) / 10) + " h";
   function gBar(pct, target, label) {
@@ -72,7 +72,7 @@
     const m = el("span", "tl-gtask-m");
     m.appendChild(gBar(t.pct, 0, t.pct + " percent done"));
     m.appendChild(el("span", "tl-gtask-n", t.pct + "%  ·  " + hrs(t.hours)));
-    if (t.needsIddo) m.appendChild(el("span", "tl-gtag tl-gtag-iddo", "Needs Iddo"));
+    if (t.needsIddo) m.appendChild(el("span", "tl-gtag tl-gtag-iddo", "Needs you"));
     if (t.zotac) m.appendChild(el("span", "tl-gtag", "Zotac OK"));
     if (t.model === "opus" || t.model === "fable") m.appendChild(el("span", "tl-gtag", t.model === "opus" ? "Opus" : "Fable"));
     r.appendChild(m);
@@ -139,8 +139,8 @@
       const nm = el("span", "tl-g-name"); nm.appendChild(el("b", "", r.name)); if (r.owner) nm.appendChild(el("span", "tl-muted", r.owner)); head.appendChild(nm);
       const sc = el("span", "tl-g-score"); sc.append(gBar(r.score, r.target, r.score + " percent ready, target " + r.target), el("b", "", r.score + "%")); head.appendChild(sc);
       head.appendChild(el("span", "tl-gtag tl-gcand-" + r.candidate, r.candidate === "yes" ? "LensVid" : r.candidate === "maybe" ? "Maybe LensVid" : "Internal"));
-      head.appendChild(el("span", "tl-g-hours", r.score >= r.target ? "Done" : hrs(r.hoursTo90) + (r.hoursTo90NoIddo !== r.hoursTo90 ? " (" + hrs(r.hoursTo90NoIddo) + " without Iddo)" : "")));
-      if (r.needsIddo) { const dd = el("span", "tl-gdot", "●"); dd.title = "A task needs Iddo"; dd.setAttribute("aria-label", "A task needs Iddo"); head.appendChild(dd); }
+      head.appendChild(el("span", "tl-g-hours", r.score >= r.target ? "Done" : hrs(r.hoursTo90) + (r.hoursTo90NoIddo !== r.hoursTo90 ? " (" + hrs(r.hoursTo90NoIddo) + " without you)" : "")));
+      if (r.needsIddo) { const dd = el("span", "tl-gdot", "●"); dd.title = "A task needs you"; dd.setAttribute("aria-label", "A task needs you"); head.appendChild(dd); }
       row.appendChild(head);
       if (open) row.appendChild(gDetail(r, S));
       list.appendChild(row);

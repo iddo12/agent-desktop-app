@@ -10,7 +10,8 @@
     "src/renderer/argus.js": "needsOwner is the task store's wire-format field name in the status files (also written by tasks.py), not a name shown to anyone.",
     "src/dep-doctor.js": "Windows system fallbacks (Program Files npm.cmd, System32 cmd.exe) used only when ComSpec / PATH lookup finds nothing; these are the OS's own fixed locations, not a user's folders.",
     "src/main.js": "ComSpec fallback to the Windows System32 cmd.exe (OS fixed location). Everything else in main.js code (strings, logic) is scanned with comments ignored.",
-    "src/research/service.js": "worthOwnerKnowing is a field NAME in the research digest files agents already wrote (data schema), read here; same reason as src/argus-data.js."
+    "src/research/service.js": "worthOwnerKnowing is a field NAME in the research digest files agents already wrote (data schema), read here; same reason as src/argus-data.js.",
+    "src/renderer/tools.js": "needsIddo / hoursTo90NoIddo are field NAMES in the grades JSON that the COO's tooling writes (data schema), read here; shown text says 'you'. Rename needs a contract change with the writer."
   },
   "src/fleetMailbox.js": [
     "maxPartnerMtime"
@@ -54,5 +55,9 @@
   ],
   "src/research/service.js": [
     "worthOwnerKnowing"
+  ],
+  "src/renderer/tools.js": [
+    "needsIddo",
+    "NoIddo"
   ]
 }
