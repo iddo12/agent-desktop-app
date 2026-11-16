@@ -391,3 +391,6 @@ body.xp-header .xp-controls { margin-left: 0; }
 
 /* Model in use (or last used) by this agent - slightly stronger than the other readings. */
 #model-badge { color: var(--text); font-weight: 600; white-space: nowrap; }
+
+/* v1.162.0: busy, N queued label under the agent name (amber text, not an alarm colour) */
+.xp-queued { font-size: 11px; color: #b7791f; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -87,6 +87,7 @@ contextBridge.exposeInMainWorld("api", {
   onThyraIdeaDeliver: (callback) => { ipcRenderer.on("thyra-idea-deliver", (event, payload) => callback(payload)); },   // v1.156.0 main -> this window: type an idea message into the chosen agent's chat
   onDockAskDeliver: (callback) => { ipcRenderer.on("dock-ask-deliver", (event, payload) => callback(payload)); },   // main -> this window: type the chosen answer into the asking agent's chat
   onApprovalsChanged: (callback) => { ipcRenderer.on("approvals-changed", () => callback()); },
+  onSelectAgentTab: (callback) => { ipcRenderer.on("select-agent-tab", (e, d) => callback(d)); },
   getTranscriptQuietMs: (agentPath) => ipcRenderer.invoke("get-transcript-quiet-ms", { agentPath }),
   getAgentOverview: () => ipcRenderer.invoke("get-agent-overview"),
   registryList: () => ipcRenderer.invoke("registry-list"),

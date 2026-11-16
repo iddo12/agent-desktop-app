@@ -692,9 +692,19 @@
       const needs = needsOf(a);
       let state = a ? a.state : "idle";
       if (needs.kind === "blocked" && state === "working") state = "ready";
-      const key = state + "|" + needs.kind + "|" + needs.why;
+      // v1.162.0: "busy, N queued" so a long command with messages waiting behind it does not look like a stuck agent
+      let qLabel = "";
+      try {
+        const ses = typeof terminals !== "undefined" && terminals.get(row.dataset.agentPath);
+        if (ses && window.LeftPane && window.LeftPane.queuedLabel) {
+          const n = (ses.sendQueue ? ses.sendQueue.length : 0) + (ses.pendingSent || []).filter((p) => p && !p.received && !p.failed).length;
+          qLabel = window.LeftPane.queuedLabel(!!(ses.busy || ses.transcriptWorking), n, ses.busyStartedAt ? Date.now() - ses.busyStartedAt : 0);
+        }
+      } catch (e) { /* cosmetic */ }
+      const key = state + "|" + needs.kind + "|" + needs.why + "|" + qLabel;
       if (row.dataset.xpState === key) return;
       row.dataset.xpState = key;
+      { const tw = row.querySelector(".agent-item-text"); let q = tw && tw.querySelector(".xp-queued"); if (tw && qLabel) { if (!q) { q = document.createElement("div"); q.className = "xp-queued"; tw.appendChild(q); } q.textContent = qLabel; q.title = "This agent is working and " + qLabel.replace(/^busy, /, "") + ". Messages are delivered when its current step ends; it is not stuck."; } else if (q) q.remove(); }
       row.classList.remove("xp-working", "xp-ready", "xp-idle", "xp-needs-blocked", "xp-needs-pending", "xp-needs-stopped");
       row.classList.add("xp-" + state);
       if (needs.kind) row.classList.add("xp-needs-" + needs.kind);

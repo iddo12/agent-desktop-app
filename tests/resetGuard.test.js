@@ -238,7 +238,7 @@ t("main.js (SE review A): opening an agent mid-reset waits for the reset, re-fin
 });
 t("main.js (SE review B/C): resume switches take the lock as serial jobs; escalation uses the confirmed stop; deduped escalation logged", () => {
   const m = src("main.js");
-  assert.ok(/\{ kind: a\.newConversation \? "reset" : "serial" \}/.test(fnBody(m, "function switchConversationImpl(")));
+  assert.ok(/\{ kind: a\.newConversation \? "reset" : "serial"(, coalesce: [^}]*)? \}/.test(fnBody(m, "function switchConversationImpl(")));
   assert.ok(!/if \(!args \|\| !args\.newConversation\) return switchConversationCore/.test(m));
   const esc = fnBody(m, "async function escalateStuckAgentCore(");
   assert.ok(/resetGuard\.stopAllAndConfirmGone\(/.test(esc));

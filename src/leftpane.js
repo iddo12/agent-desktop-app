@@ -122,5 +122,13 @@
   const HEALTH_WORDS = { Healthy: "healthy", Warning: "warning", Critical: "critical", Unknown: "no reading" };
   function healthWord(label) { return "Health: " + (HEALTH_WORDS[label] || HEALTH_WORDS.Unknown); }
 
-  return { countText, legendInitial, comingLine, stateWord, stateShape, needsWord, healthWord, LAYOUTS, LAYOUT_LABELS, parsePct, memoryLine, dockModel, DEFAULT_LAYOUT, SYSTEMS, SOON, LEGEND, normalizeLayout, parseCollapsed, serializeCollapsed, planTiles };
+  // v1.162.0 (Merav friction review item 3): a busy agent with messages waiting behind its turn must not look stuck. "" = show nothing.
+  function queuedLabel(busy, queued, busyForMs) {
+    const n = Math.max(0, Math.floor(Number(queued) || 0));
+    if (!busy || n < 1) return "";
+    const m = busyForMs > 0 ? Math.floor(busyForMs / 60000) : 0;
+    return "busy, " + n + " queued" + (m >= 2 ? " · " + m + " min" : "");
+  }
+
+  return { queuedLabel, countText, legendInitial, comingLine, stateWord, stateShape, needsWord, healthWord, LAYOUTS, LAYOUT_LABELS, parsePct, memoryLine, dockModel, DEFAULT_LAYOUT, SYSTEMS, SOON, LEGEND, normalizeLayout, parseCollapsed, serializeCollapsed, planTiles };
 });

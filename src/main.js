@@ -3459,6 +3459,42 @@ async function checkApprovalBlocked() {
     }
   }
   notifyApprovalsChanged();
+  try { approvalWaitAlerts(now); } catch (e) { logStuckWatchdog("approval-toast: " + (e && e.message)); }
+}
+// v1.162.0 (Merav friction review item 1): after 60 s on a permission prompt the owner gets a toast (click = that agent's tab + the dock)
+// and the lead agent gets one note. Decision logic: src/approvalToast.js. Never answers anything.
+const approvalToast = require("./approvalToast");
+const approvalToastSeen = new Map();
+function approvalWaitAlerts(now) {
+  if (testMode.TEST_MODE && !process.env.AGENT_DESKTOP_TOAST_TEST) return;   // a sandbox never raises real toasts or messages a real lead
+  let shown; try { shown = new Set(approvalItems().map((i) => i.agentPath)); } catch (e) { return; }   // only what the dock itself lists (prompt really on screen)
+  const live = new Map(); for (const [k, v] of approvalPending) if (shown.has(k)) live.set(k, v);
+  const d = approvalToast.decide(live, approvalToastSeen, now);
+  const nameOf = (p) => { try { const a = listAgents({ noAvatar: true }).find((x) => x.path === p); return (a && (a.displayName || a.folderName)) || path.basename(p); } catch (e) { return path.basename(p); } };
+  for (const row of d.toast) {
+    logStuckWatchdog(`approval-toast: ${row.agentPath} waited ${Math.round(row.waitedMs / 1000)}s${row.repeat ? " (repeat)" : ""}`);
+    try {
+      const t = approvalToast.toastText(nameOf(row.agentPath), row);
+      const open = () => {
+        try { focusMainWindow(); } catch (e) {}
+        try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("select-agent-tab", { agentPath: row.agentPath }); } catch (e) {}
+        try { openApprovalsWindow(); } catch (e) {}
+      };
+      if (testMode.TEST_MODE) { logStuckWatchdog(`approval-toast: (sandbox, no real toast) "${t.title}" / "${t.body}" - simulating the click`); open(); continue; }
+      if (!Notification.isSupported()) continue;
+      const n = new Notification({ title: t.title, body: t.body });
+      n.on("click", open);
+      n.show();
+    } catch (e) { logStuckWatchdog("approval-toast: toast failed: " + (e && e.message)); }
+  }
+  for (const row of d.lead) {
+    try {
+      const lead = approvalToast.pickLead(require("./appConfig").get("roleCoo"), listAgents({ noAvatar: true }), row.agentPath);
+      if (!lead) { logStuckWatchdog("approval-toast: no lead agent configured (roleCoo) - note skipped"); continue; }
+      logStuckWatchdog(`approval-toast: noting ${path.basename(lead)} that ${path.basename(row.agentPath)} waits`);
+      Promise.resolve(deliverToAgentVerified(lead, approvalToast.leadNote(nameOf(row.agentPath), row), "approval-wait note")).catch((e) => logStuckWatchdog("approval-toast: lead note failed: " + (e && e.message)));
+    } catch (e) { logStuckWatchdog("approval-toast: lead note error: " + (e && e.message)); }
+  }
 }
 ipcMain.handle("approval-pending-get", (event, { agentPath }) => {
   const p = approvalPending.get(agentPath);
@@ -6260,7 +6296,7 @@ function switchConversationImpl(agentPath, args) {
     const res = await switchConversationCore(agentPath, a);
     scheduleSwitchAttachGuard(agentPath, sessionCwd, res && res.agentId, trigger);
     return res;
-  }, (m) => logStuckWatchdog(`reset: ${name} ${m}`), { kind: a.newConversation ? "reset" : "serial" });
+  }, (m) => logStuckWatchdog(`reset: ${name} ${m}`), { kind: a.newConversation ? "reset" : "serial", coalesce: !a.newConversation && !a.placeholder, ident: String(a.resumeSessionId || "") });
 }
 // v1.155.1 (user bug report, 2026-11-07): after a resume-switch the renderer's re-attach never came (client EXITED, no `attach` line),
 // the agent stayed green with no pty and every message bounced "no active session" for 25 min. The renderer normally attaches within

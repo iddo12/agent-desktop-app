@@ -21,6 +21,7 @@ const RESET_SETTLE_MS = 30 * 1000;      // after a reset, attach/sweep paths kee
 const STOP_CONFIRM_TIMEOUT_MS = 30 * 1000;
 const RESET_WAIT_CAP_MS = 45 * 1000;    // an agent-tab open waits at most this long for a running reset before giving up (throws)
 const RESET_PRUNE_MS = 10 * 60 * 1000;  // finished-reset records older than this are dropped
+const COALESCE_MS = 8 * 1000;           // v1.162.0: a Restart Session click this soon after a good identical restart is the same click, not a new restart
 const STOP_POLL_MS = 500;
 const STOP_STABLE_GAP_MS = 1000;        // "gone" must hold on two listings at least this far apart (a respawn lands ~150 ms after a kill)
 
@@ -31,11 +32,13 @@ function create(opts) {
   const settleMs = o.settleMs != null ? o.settleMs : RESET_SETTLE_MS;
   const pruneMs = o.pruneMs != null ? o.pruneMs : RESET_PRUNE_MS;
   const inflight = new Map();  // key -> { kind: "reset"|"serial", trigger, startedAt, promise }
+  const lastSerial = new Map(); // key -> { trigger, doneAt, result } of the last good COALESCING serial restart
   const lastReset = new Map(); // key -> { trigger, doneAt, result } of the last SUCCESSFUL reset
 
   function prune() {
     const t = now();
     for (const [k, v] of lastReset) if (t - v.doneAt > pruneMs) lastReset.delete(k);
+    for (const [k, v] of lastSerial) if (t - v.doneAt > pruneMs) lastSerial.delete(k);
   }
 
   // kind "reset" (default): runs fn() as THE reset of `key`, unless a reset is in flight (join it) or one finished within the
@@ -49,6 +52,12 @@ function create(opts) {
     const cur = inflight.get(key);
     const t = now();
     if (cur) {
+      // v1.162.0 (Merav friction review item 5, 2026-11-05: every Restart click made another session): the same serial restart asked
+      // while one is already running or waiting is the SAME restart - join it instead of queueing one more full kill + start.
+      if (kind === "serial" && cur.kind === "serial" && cur.trigger === trigger && runOpts && runOpts.coalesce && cur.ident === (runOpts.ident || "")) {
+        say(`COALESCED ${trigger}: the same restart started ${Math.round((t - cur.startedAt) / 1000)} s ago is still running - joining it`);
+        return cur.promise.then((r) => ({ ...(r || {}), deduped: true }));
+      }
       if (kind === "reset" && cur.kind === "reset") {
         say(`IGNORED second reset (trigger=${trigger}): a reset (trigger=${cur.trigger}) started ${Math.round((t - cur.startedAt) / 1000)} s ago is still running - joining it`);
         return cur.promise.then((r) => ({ ...r, deduped: true, firstTrigger: cur.trigger }));
@@ -56,12 +65,17 @@ function create(opts) {
       say(`WAITING (${kind}, trigger=${trigger}): a ${cur.kind} (trigger=${cur.trigger}) is still running on this agent`);
       return cur.promise.catch(() => {}).then(() => run(key, trigger, fn, log, runOpts));
     }
+    const ls = lastSerial.get(key);
+    if (kind === "serial" && runOpts && runOpts.coalesce && ls && ls.trigger === trigger && ls.ident === (runOpts.ident || "") && t - ls.doneAt < (o.coalesceMs != null ? o.coalesceMs : COALESCE_MS)) {
+      say(`COALESCED ${trigger}: the same restart finished ${Math.round((t - ls.doneAt) / 1000)} s ago - not restarting again`);
+      return Promise.resolve({ ...(ls.result || {}), deduped: true });
+    }
     const last = lastReset.get(key);
     if (kind === "reset" && last && t - last.doneAt < windowMs) {
       say(`IGNORED second reset (trigger=${trigger}): a reset (trigger=${last.trigger}) finished ${Math.round((t - last.doneAt) / 1000)} s ago (window ${Math.round(windowMs / 1000)} s) - reusing its copy ${last.result && last.result.agentId}`);
       return Promise.resolve({ ...(last.result || {}), deduped: true, firstTrigger: last.trigger });
     }
-    const entry = { kind, trigger, startedAt: t, promise: null };
+    const entry = { kind, trigger, startedAt: t, promise: null, ident: (runOpts && runOpts.ident) || "" };
     say(`START (${kind === "reset" ? "" : kind + ", "}trigger=${trigger})`);
     entry.promise = Promise.resolve()
       .then(fn)
@@ -69,6 +83,7 @@ function create(opts) {
         if (inflight.get(key) === entry) inflight.delete(key);
         const res = r || {};
         if (kind === "reset") lastReset.set(key, { trigger, doneAt: now(), result: res });
+        if (kind === "serial" && runOpts && runOpts.coalesce) lastSerial.set(key, { trigger, ident: entry.ident, doneAt: now(), result: res });
         say(`DONE (${kind === "reset" ? "" : kind + ", "}trigger=${trigger}) copy ${res.agentId || "?"} after ${Math.round((now() - t) / 1000)} s`);
         return kind === "reset" ? { ...res, deduped: false } : r;
       }, (e) => {

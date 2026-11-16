@@ -6387,3 +6387,11 @@ async function checkClaudeCliHealth() {
 }
 
 checkClaudeCliHealth();
+
+// v1.162.0 (friction review item 1): the "waiting for your OK" toast opens that agent's tab (main also raises the window and the Approvals dock)
+try {
+  if (window.api && window.api.onSelectAgentTab) window.api.onSelectAgentTab((d) => {
+    const agent = d && agents.find((a) => a.path === d.agentPath);
+    if (agent) selectAgent(agent);
+  });
+} catch (e) { /* cosmetic */ }
