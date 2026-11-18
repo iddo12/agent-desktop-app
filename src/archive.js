@@ -553,12 +553,14 @@ function blocksFromEntries(fileEntries) {
 // kept going on its own after a prior end_turn (autonomous multi-step work).
 // Non-message entry types (attachment, metadata) are ignored.
 function getSessionActivity(sessionCwd) {
-  const { lastHumanTs, lastEndTurnTs, last, lastSessionId, lastTool } = memoByFiles(
+  const { lastHumanTs, lastEndTurnTs, last, lastSessionId, lastTool, bgRunning } = memoByFiles(
     "activity:" + sessionCwd,
     findJsonlFiles(sessionCwd),
     () => readActivitySummary(sessionCwd)
   );
-  return finishSessionActivity(lastHumanTs, lastEndTurnTs, last, lastSessionId, lastTool);
+  const r = finishSessionActivity(lastHumanTs, lastEndTurnTs, last, lastSessionId, lastTool);
+  r.bgRunning = bgRunning || 0;
+  return r;
 }
 
 // 2026-10-02: incremental. A live agent's transcript grows every few seconds and can be 16 MB+;
@@ -569,7 +571,7 @@ function getSessionActivity(sessionCwd) {
 // identical to a full re-parse. A shrunk/replaced file (size < offset) restarts from zero.
 const activityFileState = new Map(); // path -> { offset, carryBuf, ino, st: summary }
 function newActivityState() {
-  return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null, latestTs: -Infinity, lastTool: null };
+  return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null, latestTs: -Infinity, lastTool: null, bg: new Map() };
 }
 function foldActivityLine(st, line) {
   if (!line.trim()) return;
@@ -603,7 +605,29 @@ function foldActivityObj(st, obj) {
     const interrupted = /^\s*\[Request interrupted by user/.test(utext);
     if (st.last == null || ts >= st.last.ts) st.last = { ts, done: interrupted, toolUse: false };
     if (interrupted && (st.lastEndTurnTs == null || ts > st.lastEndTurnTs)) st.lastEndTurnTs = ts;
+    foldBackgroundTasks(st, obj, utext);
+  } else if (obj.type === "queue-operation" && obj.operation === "enqueue") {
+    if (!st.bg) st.bg = new Map();
+    foldBackgroundNotice(st, obj.content);
   }
+}
+// Background tasks (run_in_background Bash/PowerShell, Monitor, background agents): a task is "running" from
+// the tool_result that names its id until a <task-notification> says it ended (Monitor events without a
+// status do not end it; a Monitor that expired does). Used only for the "N running in background" label.
+function foldBackgroundTasks(st, obj, utext) {
+  if (!st.bg) st.bg = new Map();
+  const c = obj.message && obj.message.content;
+  const trText = Array.isArray(c) ? c.map((b) => (b && b.type === "tool_result" ? (typeof b.content === "string" ? b.content : Array.isArray(b.content) ? b.content.map((x) => (x && x.text) || "").join("") : "") : "")).join("") : "";
+  const tur = obj.toolUseResult;
+  let id = tur && typeof tur === "object" && tur.backgroundTaskId ? String(tur.backgroundTaskId) : null;
+  if (!id) { const m = /(?:Monitor started \(task|running in background with ID:|Async agent launched[^\n]*?(?:agentId|ID):?) ?([A-Za-z0-9_-]{6,})/.exec(trText); if (m) id = m[1]; }
+  if (id) st.bg.set(id, obj.timestamp);
+  foldBackgroundNotice(st, utext);
+}
+function foldBackgroundNotice(st, text) {
+  if (!st.bg || typeof text !== "string" || text.indexOf("<task-notification>") < 0) return;
+  const nid = /<task-id>([^<]+)<\/task-id>/.exec(text);
+  if (nid && (/<status>\s*(completed|failed|killed|stopped|cancelled|error)/i.test(text) || /Monitor expired|Monitor ended|monitor stopped/i.test(text))) st.bg.delete(nid[1].trim());
 }
 function readActivityFile(jsonlPath) {
   let size, ino;
@@ -619,6 +643,7 @@ function readActivityFile(jsonlPath) {
   let st = cur.st;
   if (cur.carryBuf && cur.carryBuf.length) {
     st = Object.assign({}, cur.st);
+    if (cur.st.bg) st.bg = new Map(cur.st.bg);   // v1.181.5: an unfinished line must not change the cached Map
     foldActivityLine(st, cur.carryBuf.toString("utf-8"));
   }
   return st;
@@ -636,8 +661,8 @@ function readActivitySummary(sessionCwd) {
     const st = readActivityFile(ranked[i].jsonlPath);
     if (st && st.latestTs > (best ? best.latestTs : -Infinity)) best = st;
   }
-  if (!best) return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null, lastTool: null };
-  return { lastHumanTs: best.lastHumanTs, lastEndTurnTs: best.lastEndTurnTs, last: best.last, lastSessionId: best.lastSessionId, lastTool: best.lastTool || null };
+  if (!best) return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null, lastTool: null, bgRunning: 0 };
+  return { lastHumanTs: best.lastHumanTs, lastEndTurnTs: best.lastEndTurnTs, last: best.last, lastSessionId: best.lastSessionId, lastTool: best.lastTool || null, bgRunning: best.bg ? best.bg.size : 0 };
 }
 
 const pidCheckMemo = new Map(); // sessionId -> { t, alive } - the daemon pid-file probe, at most once per 3 s per session

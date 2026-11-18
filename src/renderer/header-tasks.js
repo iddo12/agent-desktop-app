@@ -699,6 +699,8 @@
         if (ses && window.LeftPane && window.LeftPane.queuedLabel) {
           const n = (ses.sendQueue ? ses.sendQueue.length : 0) + (ses.pendingSent || []).filter((p) => p && !p.received && !p.failed).length;
           qLabel = window.LeftPane.queuedLabel(!!(ses.busy || ses.transcriptWorking), n, ses.busyStartedAt ? Date.now() - ses.busyStartedAt : 0);
+          const bgl = window.LeftPane.bgLabel ? window.LeftPane.bgLabel(ses.bgRunning) : "";   // v1.165.0
+          if (bgl) qLabel = qLabel ? qLabel + " · " + bgl : bgl;
         }
       } catch (e) { /* cosmetic */ }
       // v1.174.0 heartbeat: a working agent with nothing queued shows its current tool and the time since its last step
@@ -712,7 +714,7 @@
       const key = state + "|" + needs.kind + "|" + needs.why + "|" + qLabel + "|" + hbLabel + "|" + hbQuiet;
       if (row.dataset.xpState === key) return;
       row.dataset.xpState = key;
-      { const tw = row.querySelector(".agent-item-text"); let q = tw && tw.querySelector(".xp-queued"); if (tw && qLabel) { if (!q) { q = document.createElement("div"); q.className = "xp-queued"; tw.appendChild(q); } q.textContent = qLabel; q.title = "This agent is working and " + qLabel.replace(/^busy, /, "") + ". Messages are delivered when its current step ends; it is not stuck."; } else if (q) q.remove(); }
+      { const tw = row.querySelector(".agent-item-text"); let q = tw && tw.querySelector(".xp-queued"); if (tw && qLabel) { if (!q) { q = document.createElement("div"); q.className = "xp-queued"; tw.appendChild(q); } q.textContent = qLabel; q.title = /^busy, /.test(qLabel) ? "This agent is working and " + qLabel.replace(/^busy, /, "") + ". Messages are delivered when its current step ends; it is not stuck." : "This agent's own step is done but it started work that is still running (a sub-agent, background job or monitor). It is waiting for it, not stopped."; } else if (q) q.remove(); }
       { const tw = row.querySelector(".agent-item-text"); let h = tw && tw.querySelector(".xp-heartbeat"); if (tw && hbLabel) { if (!h) { h = document.createElement("div"); h.className = "xp-heartbeat"; tw.appendChild(h); } h.textContent = hbLabel; h.classList.toggle("quiet", hbQuiet); h.title = hbQuiet ? "No new step for a while. A long command may still be running; check the agent if this keeps growing." : "Read from the agent's transcript every few seconds (no AI call)."; } else if (h) h.remove(); }
       row.classList.remove("xp-working", "xp-ready", "xp-idle", "xp-needs-blocked", "xp-needs-pending", "xp-needs-stopped");
       row.classList.add("xp-" + state);

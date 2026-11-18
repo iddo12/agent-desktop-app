@@ -61,3 +61,22 @@ ok(T.pickLead("", ag, "/x") === null, "no role = no note");
   ok(LP.queuedLabel(false, 3, 0) === "" && LP.queuedLabel(true, 0, 0) === "", "no label when idle or nothing queued");
   console.log("frictionReview: " + n + " checks pass");
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// v1.165.0: background-job label + transcript detection
+{
+  const LP = require("../src/leftpane.js");
+  const ok2 = (c, m) => { if (!c) { console.error("FAIL " + m); process.exitCode = 1; } else console.log("ok - " + m); };
+  ok2(LP.bgLabel(0) === "" && LP.bgLabel(1) === "1 job running in background" && LP.bgLabel(3) === "3 jobs running in background", "bgLabel");
+  const A = require("../src/archive.js");
+  const st = A.__newActivityStateForTest();
+  const L = (o) => JSON.stringify(Object.assign({ timestamp: "2026-11-18T01:00:00Z" }, o));
+  A.__foldActivityLineForTest(st, L({ type: "user", message: { content: [{ type: "tool_result", content: "Command running in background with ID: bgx12345. Output is being written" }] }, toolUseResult: { backgroundTaskId: "bgx12345" } }));
+  A.__foldActivityLineForTest(st, L({ type: "user", message: { content: [{ type: "tool_result", content: "Monitor started (task mon67890, expires in 30m)" }] } }));
+  ok2(st.bg.size === 2, "two background tasks open");
+  A.__foldActivityLineForTest(st, L({ type: "queue-operation", operation: "enqueue", content: "<task-notification>\n<task-id>bgx12345</task-id>\n<status>completed</status>\n</task-notification>" }));
+  ok2(st.bg.size === 1 && st.bg.has("mon67890"), "completed task closes");
+  A.__foldActivityLineForTest(st, L({ type: "queue-operation", operation: "enqueue", content: "<task-notification>\n<task-id>mon67890</task-id>\n<summary>Monitor event: x</summary>\n<event>line</event>\n</task-notification>" }));
+  ok2(st.bg.size === 1, "monitor event without status keeps it open");
+  A.__foldActivityLineForTest(st, L({ type: "queue-operation", operation: "enqueue", content: "<task-notification>\n<task-id>mon67890</task-id>\n<event>[Monitor expired after 30m]</event>\n</task-notification>" }));
+  ok2(st.bg.size === 0, "expired monitor closes");
+}
