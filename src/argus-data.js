@@ -18,6 +18,9 @@ const LK = require("./legacyKeys");
 const path = require("path");
 const { execFile } = require("child_process");
 
+// Dropbox "conflicted copy" files are stale duplicates (one showed Security 59 after a sync clash): never read them as status.
+const isDropboxConflict = (n) => /conflicted copy/i.test(n);
+
 function readJson(p) {
   try { return JSON.parse(fs.readFileSync(p, "utf-8").replace(/^﻿/, "")); } catch (e) { return null; }
 }
@@ -45,7 +48,7 @@ function latestRecommendations(ctx) {
   const week = weeks[weeks.length - 1];
   if (!week) return { week: null, items: [] };
   const items = [];
-  for (const f of fs.readdirSync(path.join(dir, week)).filter((n) => n.endsWith(".json"))) {
+  for (const f of fs.readdirSync(path.join(dir, week)).filter((n) => n.endsWith(".json") && !isDropboxConflict(n))) {
     const r = readJson(path.join(dir, week, f));
     if (r && Array.isArray(r.items)) items.push(r);
   }
@@ -79,7 +82,7 @@ function weeklyResearch(ctx) {
   const week = weeks[weeks.length - 1];
   if (!week) return null;
   const digests = [];
-  for (const f of fs.readdirSync(path.join(dir, week)).filter((n) => n.endsWith(".json"))) {
+  for (const f of fs.readdirSync(path.join(dir, week)).filter((n) => n.endsWith(".json") && !isDropboxConflict(n))) {
     const d = readJson(path.join(dir, week, f));
     if (d && Array.isArray(d.findings)) digests.push(d);
   }
@@ -106,7 +109,7 @@ async function getArgusData(ctx, { refresh = true } = {}) {
   let agents = [];
   try {
     agents = fs.readdirSync(status)
-      .filter((n) => n.endsWith(".json") && !n.startsWith("_"))
+      .filter((n) => n.endsWith(".json") && !n.startsWith("_") && !isDropboxConflict(n))
       .map((n) => readJson(path.join(status, n)))
       .filter(Boolean);
   } catch (e) { /* no status yet */ }
@@ -137,7 +140,7 @@ function sourcePaths(ctx) {
   const dir = path.join(ctx.reports, "status");
   const out = new Set();
   let names = [];
-  try { names = fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.startsWith("_")); } catch (e) { return out; }
+  try { names = fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.startsWith("_") && !isDropboxConflict(n)); } catch (e) { return out; }
   for (const n of names) {
     const links = (readJson(path.join(dir, n)) || {}).links || {};
     for (const v of Object.values(links)) if (typeof v === "string" && v) out.add(path.resolve(v));
