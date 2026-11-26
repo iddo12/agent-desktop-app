@@ -442,12 +442,20 @@ try {
   require("./setupMain").register({ ipcMain, dialog, cfg: appConfig, features: require("./features"), getMainWindow: () => mainWindow, isTestMode: () => testMode.TEST_MODE, env: process.env });
 } catch (e) { console.error("[setup] configuration layer failed to start:", e && e.message); }
 
+// v1.165.0: known problems (src/knownProblems.js + src/knownProblemsMain.js). Where the app already sees a failure it calls
+// reportKnownProblem(signal); a match shows one plain sentence + one fix button in the main window. Opens only fixed addresses; sends nothing.
+let reportKnownProblem = () => null;
+try {
+  reportKnownProblem = require("./knownProblemsMain").register({ ipcMain, shell, getMainWindow: () => mainWindow, isTestMode: () => testMode.TEST_MODE, userDataDir: app.getPath("userData") }).report;
+} catch (e) { console.error("[known-problems] failed to start:", e && e.message); }
+
 // v1.123.0: "Report a problem" (src/bugReport.js + src/bugReportMain.js). Writes a scrubbed report folder + zip where the person chooses; sends nothing.
 try {
   const appConfigBr = require("./appConfig"), featuresBr = require("./features");
   const withTimeout = (p, ms) => Promise.race([p, new Promise((resolve) => setTimeout(() => resolve(""), ms))]);
   require("./bugReportMain").register({
     ipcMain, dialog, shell, getMainWindow: () => mainWindow, userDataDir: app.getPath("userData"), appVersion: app.getVersion(),
+    reportProblem: (sig) => reportKnownProblem(sig),
     desktopDir: () => { try { return app.getPath("desktop"); } catch (e) { return app.getPath("home"); } },
     listAgents: () => listAgents({ noAvatar: true }),
     terminalTail: (agentPath) => String(dialogTails.get(agentPath) || ""),
@@ -779,7 +787,10 @@ function relaunchApp() {
 appUpdate.init({
   app, runClaudeCommand, testMode, isVersionNewer,
   // v1.119.1: dep-doctor progress ("Installing components for e-mail..." / "Ready - restart") goes to the update banner area.
-  onDepStatus: (st) => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("dep-doctor-status", st); } catch (e) {} },
+  onDepStatus: (st) => {
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("dep-doctor-status", st); } catch (e) {}
+    try { if (st && st.state === "failed" && /npm \(Node\.js\) was not found/i.test(String(st.error || ""))) reportKnownProblem({ source: "npm", notFound: true }); } catch (e) {}   // v1.165.0
+  },
 });
 
 ipcMain.handle("app-dep-status", () => appUpdate.depStatus());
@@ -1218,6 +1229,19 @@ function createWindow() {
     maybeMarkStartupReady();
   });
   mainWindow.once("show", () => startupMark("window shown"));
+  // v1.165.0: ~8 s after the window loads, check once that Node.js can be found (Claude Code has its own check, checkClaudeCliHealth) (cheap lookups, no process started).
+  // Test mode: only AGENT_DESKTOP_KP_SIMULATE (comma list: cfa,node) decides, so a sandbox never depends on this PC.
+  mainWindow.webContents.once("did-finish-load", () => setTimeout(() => {
+    try {
+      if (testMode.TEST_MODE) {
+        const sim = String(process.env.AGENT_DESKTOP_KP_SIMULATE || "").split(",").map((x) => x.trim());
+        if (sim.includes("cfa")) reportKnownProblem({ source: "write", code: "EPERM", protectedFolder: true });
+        if (sim.includes("node")) reportKnownProblem({ source: "npm", notFound: true });
+        return;
+      }
+      if (!resolveNodeExecutable()) reportKnownProblem({ source: "npm", notFound: true });
+    } catch (e) { /* a check that fails says nothing */ }
+  }, 8000));
   // v1.119.1: ~20 s after the window loads, install any package.json dependency that node_modules lacks (code that
   // arrived by a pull done outside the app). Async, once per run, never in test mode.
   if (!testMode.TEST_MODE) {

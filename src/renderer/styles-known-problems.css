@@ -1,0 +1,25 @@
+/* v1.165.0 Known problems banner (known-problems.js). Same calm amber look as the "Claude Code is not installed" setup step:
+   it is a thing to fix, not an alarm. */
+#known-problems { margin: 0 16px 12px; display: flex; flex-direction: column; gap: 8px; }
+#known-problems.hidden { display: none; }
+#known-problems .kp-card {
+  background: rgba(217, 119, 6, 0.12);
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  color: var(--text);
+  font-size: 0.78rem;
+  padding: 10px 12px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+#known-problems .kp-title { font-weight: 700; margin-bottom: 4px; }
+#known-problems .kp-text { color: var(--text-muted); line-height: 1.4; margin-bottom: 8px; }
+#known-problems .kp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#known-problems button {
+  border: none; font-weight: 600; font-size: 0.76rem; padding: 6px 10px; border-radius: 6px; cursor: pointer;
+}
+#known-problems .kp-fix { background: #a94f30; color: white; }
+#known-problems .kp-dismiss { background: transparent; color: var(--text-muted); border: 1px solid rgba(217, 119, 6, 0.45); }
+#known-problems button:hover { filter: brightness(1.1); }
+#known-problems button:disabled { cursor: default; filter: brightness(0.85); }
+#known-problems .kp-note { margin-top: 6px; color: var(--text-muted); font-style: italic; }
+#known-problems .kp-note.hidden { display: none; }
