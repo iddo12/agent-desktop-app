@@ -79,8 +79,13 @@ function createService(o) {
     if (c.state !== "ok") return { ok: true, state: c.state, cards: [], counts: { new: 0, approved: 0, rejected: 0, applied: 0, worked: 0, didnt_work: 0 } };
     const dr = await readJson(decFile);
     const dec = dr.json ? cleanDecisions(dr.json) : {};
+    // What became of each approval: written by Security's SEC_ApprovalDispatcher (task owner + status). Read-only here; a bad file just means no hand-off line.
+    const hr = await readJson(path.join(dir, "dispatch.json"));
+    const hand = hr.json && hr.json.items && typeof hr.json.items === "object" && !Array.isArray(hr.json.items) ? hr.json.items : {};
     const cards = c.cards.map((card) => {
       const d = dec[card.id];
+      const h = hand[card.id];
+      card.handoff = h && typeof h === "object" ? { agent: clip(h.agent, 80), status: ["open", "blocked", "done"].includes(h.taskStatus) ? h.taskStatus : "open", started: !!h.started, note: clip(h.note, 300), closedAt: clip(h.closedAt, 40) } : null;
       card.times = {};
       if (d) { card.times = d.times || {}; if (RANK[d.status] >= RANK[card.status]) Object.assign(card, { status: d.status, answeredAt: d.answeredAt || card.answeredAt, answer: d.answer || card.answer }); }
       return card;

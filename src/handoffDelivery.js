@@ -40,7 +40,7 @@
     const marker = o.marker || makeMarker(now());
     const body = marker + " " + text;
     let channelUsable = !!deps.channelSend;
-    let via = null, ptySent = false, channelId = null;
+    let via = null, ptySent = false, channelId = null, refusals = 0, otherFail = false;
     for (let attempt = 1; attempt <= o.maxAttempts; attempt++) {
       if (aborted()) { log("handoff-delivery: stopped (flow no longer active)"); return { delivered: false, via, attempts: attempt - 1, marker, aborted: true }; }
       let sentVia = null, skipped = false;
@@ -73,7 +73,7 @@
             channelId = null;
           }
           try { typedMarkers.add(marker); deps.ptySend(body); ptySent = true; sentVia = "pty"; log("handoff-delivery attempt " + attempt + ": typed into pty"); }
-          catch (e) { if (e && e.refused) { typedMarkers.delete(marker); ptySent = false; } // a refusal typed nothing: the marker stays usable
+          catch (e) { if (e && e.refused) { typedMarkers.delete(marker); ptySent = false; refusals++; } else otherFail = true; // a refusal typed nothing: the marker stays usable (v1.161.2: counted apart from real failures)
            log("handoff-delivery attempt " + attempt + ": pty send FAILED: " + (e && e.message)); }
         }
       }
@@ -102,7 +102,8 @@
       }
       if (attempt < o.maxAttempts) await sleep(Math.min(5000 * attempt, 15000));
     }
-    return { delivered: false, via, attempts: o.maxAttempts, marker };
+    // v1.161.2: every attempt was only a deliberate refusal (person typing / draft in the box / prompt open): nothing is wrong with the agent
+    return { delivered: false, via, attempts: o.maxAttempts, marker, refusedOnly: refusals > 0 && !otherFail };
   }
 
   // v1.63.8: remove every queued prompt that contains `text` (the busy-agent send queue); returns the count.

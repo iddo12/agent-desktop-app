@@ -151,6 +151,11 @@
     if (it.security === "unvetted") { const ch = el("span", "sk-chip sk-quiet", "Not checked by Security yet"); ch.title = "Nothing is installed before Security has read it."; chips.appendChild(ch); }
     else if (it.security) chips.appendChild(el("span", "sk-chip sk-quiet", "Security: " + it.security));
     c.appendChild(chips);
+    if (it.decision && it.decision.verdict === "approved") {   // 1.167.4: show what happened to the Yes
+      const h = it.handoff;
+      const t = h ? (h.status === "done" ? "✓ Done by " + h.agent + (h.note ? ": " + h.note : "") : h.started ? "→ " + h.agent + " is working on it" : "→ Handed to " + h.agent + " as a task (waiting to start)") : "→ Saved. It becomes a task for the agent within a minute; this line then updates.";
+      c.appendChild(auto(el("p", "sk-handoff", t)));
+    }
     if (it.howItHelps) { const p = el("p", "sk-why"); p.append(el("b", "", "How it helps: "), document.createTextNode(it.howItHelps)); c.appendChild(auto(p)); }
     if (it.integration) { const p = el("p", "sk-small"); p.append(el("b", "", "Where it would plug in: "), document.createTextNode(it.integration)); c.appendChild(auto(p)); }
     const more = [["Made by", it.author], ["Licence", it.licence], ["What it needs to run", it.permissions], ["Also useful for", it.fitAgents.join(", ")], ["Link", it.url]].filter((x) => x[1]);
@@ -198,7 +203,8 @@
       S.saving.delete(k);
       if (r && r.ok) {
         it.decision = verdict === "none" ? null : { verdict, at: new Date().toISOString() };
-        S.msg.set(k, { ok: true, text: verdict === "none" ? "Answer taken back." : "Saved: " + verdictWord(it, verdict) + ". ARGUS shows the same answer." });
+        S.msg.set(k, { ok: true, text: verdict === "none" ? "Answer taken back." : "✓ Saved: " + verdictWord(it, verdict) + "." + (verdict === "approved" ? " It is now handed to the agent as a task (see the line above)." : " ARGUS shows the same answer.") });
+        if (verdict === "approved") { setTimeout(() => { if (bodyEl) load(); }, 75000); }
       } else S.msg.set(k, { ok: false, text: "Not saved: " + plainError(r) });
       render();
     }).catch(() => { S.saving.delete(k); S.msg.set(k, { ok: false, text: "Not saved: something went wrong. Try again." }); render(); });

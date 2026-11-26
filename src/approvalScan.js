@@ -41,7 +41,8 @@ function collectAgentJobStates(jobsDir, now, cache, accept, fsApi) {
     const agentPath = accept(st);
     if (!agentPath) continue;
     let e = out.get(agentPath);
-    if (!e) { e = { blocked: null, blockedMtime: 0 }; out.set(agentPath, e); }
+    if (!e) { e = { blocked: null, blockedMtime: 0, working: false, workingMtime: 0 }; out.set(agentPath, e); }
+    if (mtimeMs >= e.workingMtime) { e.working = st.state === "working"; e.workingMtime = mtimeMs; }   // the NEWEST job file decides (an old stale "working" one must not count)   // v1.164.0: phone alerts need to see a turn end
     if (isApprovalBlocked(st) && mtimeMs >= e.blockedMtime) { e.blocked = st; e.blockedMtime = mtimeMs; }
   }
   for (const id of cache.parsed.keys()) if (!liveIds.has(id)) cache.parsed.delete(id);

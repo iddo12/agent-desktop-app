@@ -40,7 +40,7 @@ const VIEWABLE_EXT = /^(pdf|png|jpe?g|gif|webp|bmp|svg|mp4|webm|m4v)$/i;
 // listed and can be shown in their folder (svg also viewed in-app as an image), but never launched from here.
 // Kept: PDF, raster images, modern Office (docx/xlsx/pptx, odt/ods), csv, text, video/audio and CAD (the owner's mockup:
 // "Open externally is the primary choice for Word, spreadsheets and CAD").
-const OPEN_EXT = /^(pdf|png|jpe?g|gif|webp|bmp|tiff?|heic|docx|odt|xlsx|ods|csv|pptx|txt|md|mp4|mov|mkv|webm|avi|m4v|mp3|wav|dwg|dxf|step|stp|stl)$/i;
+const OPEN_EXT = /^(pdf|png|jpe?g|gif|webp|bmp|tiff?|heic|docx|odt|xlsx|ods|csv|pptx|txt|md|mp4|mov|mkv|webm|avi|m4v|mp3|wav|dwg|dxf|step|stp|stl|3mf|obj|iges|igs|gcode|f3d|scad|ply|glb|gltf|psd|ai|eps)$/i;
 const { isPlainLocalPath } = require("./localPath");
 function canOpenExternally(p) {
   return OPEN_EXT.test(path.extname(String(p || "")).slice(1));

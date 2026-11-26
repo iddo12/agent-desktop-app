@@ -125,11 +125,11 @@ t("glue: a throwing dep fails closed", () => {
   const g = G.create({ now: Date.now, agents: () => [], taskAutoContinue: () => { throw new Error("x"); }, storage: { load: () => ({}), save() {} } });
   assert.strictEqual(g.relentlessFor("A"), false);
 });
-t("glue: usage hard stop still wins over the Task List switch", async () => {
+t("glue: relentless (Task List switch) ignores the usage hard stop (v1.161.1)", async () => {
   const w = world({ auto: true, hard: true });
   w.lines = [usr(w.t - 400000, "go"), asst(w.t - 300000, DONE)];
   await tick(w);
-  assert.strictEqual(w.sent.length, 0);
+  assert.strictEqual(w.sent.length, 1);
 });
 t("glue: CPU guard hold still wins over the Task List switch", async () => {
   const w = world({ auto: true, throttle: "CPUHOLD" });

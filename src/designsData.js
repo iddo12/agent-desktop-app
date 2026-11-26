@@ -79,8 +79,37 @@ function loadPartner(dir, realDir) {
   } catch (e) { return []; }
 }
 
-// load(dir) -> { ok:true, items:[...sorted by id], dir } | { ok:false, reason:"needs-setup"|"missing"|"unreadable"|"too-big" }
-function load(dir) {
+// Third-party collections: <collectionsDir>/<name>/styles.json (schema lensvid.style_library.collection), each with its own collection/creator/licence
+// and its own previews folder. An entry's number is its integer "num" (200001+, above the partner range) and its label is its own id (e.g. "MD-001").
+// Any problem with one collection skips only that collection; the main list never fails because of it.
+const COLLECTION_NUM_MIN = 200000, COLLECTION_MAX = 20, COLLECTION_ID = /^[A-Za-z0-9_-]{1,12}$/;
+function loadCollections(root) {
+  const out = [];
+  if (!root || typeof root !== "string") return out;
+  let names;
+  try { names = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort().slice(0, COLLECTION_MAX); } catch (e) { return out; }
+  const seen = new Set();
+  for (const name of names) {
+    try {
+      const dir = path.join(root, name), file = path.join(dir, "styles.json");
+      const realDir = fs.realpathSync.native(dir);
+      if (fs.statSync(file).size > MAX_FILE) continue;
+      const doc = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
+      if (!doc || !Array.isArray(doc.styles)) continue;
+      const meta = { collection: clip(doc.collection, 80) || name, creator: clip(doc.creator, 80), licence: clip(doc.licence, 40) };
+      for (const s of doc.styles.slice(0, MAX_ITEMS)) {
+        if (!s || typeof s !== "object" || !Number.isInteger(s.num) || s.num <= COLLECTION_NUM_MIN || s.num > COLLECTION_NUM_MIN + 99999 || seen.has(s.num)) continue;
+        const label = typeof s.id === "string" && COLLECTION_ID.test(s.id) ? s.id : "C-" + (s.num - COLLECTION_NUM_MIN);
+        const e = cleanEntry(s, dir, realDir, { id: s.num, label, origin: "collection" });
+        if (e) { seen.add(s.num); out.push(Object.assign(e, meta)); }
+      }
+    } catch (e) { /* skip this collection */ }
+  }
+  return out.sort((a, b) => a.id - b.id);
+}
+
+// load(dir, collectionsDir?) -> { ok:true, items:[...sorted by id], dir } | { ok:false, reason:"needs-setup"|"missing"|"unreadable"|"too-big" }
+function load(dir, collectionsDir) {
   if (!dir || typeof dir !== "string") return { ok: false, reason: "needs-setup" };
   const file = path.join(dir, "styles.json");
   let raw, realDir;
@@ -101,12 +130,13 @@ function load(dir) {
   }
   items.sort((a, b) => a.id - b.id);
   for (const e of loadPartner(dir, realDir)) if (!seen.has(e.id)) { seen.add(e.id); items.push(e); }   // after the own list, by number
+  for (const e of loadCollections(collectionsDir)) if (!seen.has(e.id)) { seen.add(e.id); items.push(e); }
   return { ok: true, items, dir };
 }
 
 // What the renderer gets: no filesystem facts beyond the preview path; the source path is shown as text only.
-const publicItem = (e) => ({ id: e.id, label: e.label, origin: e.origin, name: e.name, group: e.group, type: e.type, kind: e.kind, tags: e.tags, status: e.status, preview: e.previewFile, previewKind: e.previewKind, source: e.source, reference: e.reference, referenceIsUrl: e.referenceIsUrl, palette: e.palette, notes: e.notes, addedBy: e.addedBy, added: e.added, durationS: e.durationS });
+const publicItem = (e) => ({ id: e.id, label: e.label, origin: e.origin, name: e.name, group: e.group, type: e.type, kind: e.kind, tags: e.tags, status: e.status, preview: e.previewFile, previewKind: e.previewKind, source: e.source, reference: e.reference, referenceIsUrl: e.referenceIsUrl, palette: e.palette, notes: e.notes, addedBy: e.addedBy, added: e.added, durationS: e.durationS, collection: e.collection || "", creator: e.creator || "", licence: e.licence || "" });
 
-function findById(dir, id) { const r = load(dir); if (!r.ok) return null; return r.items.find((e) => e.id === id) || null; }
+function findById(dir, id, collectionsDir) { const r = load(dir, collectionsDir); if (!r.ok) return null; return r.items.find((e) => e.id === id) || null; }
 
-module.exports = { load, publicItem, findById, resolvePreview, isInside, HEX };
+module.exports = { load, loadCollections, publicItem, findById, resolvePreview, isInside, HEX };

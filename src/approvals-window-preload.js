@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("api", {
   dockAskReply: (req) => ipcRenderer.invoke("dock-ask-reply", req),   // v1.155.0 free-text reply from the dock
   dockAskKeep: (req) => ipcRenderer.invoke("dock-ask-keep", req),   // v1.155.0 "Still waiting"
   dockAskUndo: (req) => ipcRenderer.invoke("dock-ask-undo", req),   // v1.155.0 restore an automatically cleared question
+  askAttachOpen: (askId, index) => ipcRenderer.invoke("ask-attach-open", askId, index),   // v1.156.0 click a link/file/folder attached to an ask (main re-reads the ask file)
+  askAttachThumb: (askId, index, big) => ipcRenderer.invoke("ask-attach-thumb", askId, index, !!big),
   dockAskDismiss: (req) => ipcRenderer.invoke("dock-ask-dismiss", req),   // v1.154.1 "No longer needed": clears an ask, no answer, no seal
   thyraTasksLoad: () => ipcRenderer.invoke("thyra-tasks-load"),   // v1.156.0 Task list tab (read-only)
   thyraIdeasLoad: () => ipcRenderer.invoke("thyra-ideas-load"),   // v1.156.0 Ideas tab

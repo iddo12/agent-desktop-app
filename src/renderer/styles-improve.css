@@ -37,3 +37,4 @@ body.dark, html[data-theme="dark"] body { --hi-info-bg: #262c4d; --hi-info-fg: #
 .hi-state { font-size: 14px; } .hi-good { color: var(--rs-t-lo-fg); } .hi-bad { color: var(--rs-t-no-fg); }
 .hi-note { color: var(--text-muted); padding: 20px 4px; }
 @media (max-width: 700px) { .hi-act .hi-btn { flex: 1; } }
+.hi-handoff { font-size: 14px; margin: 4px 0 8px; font-weight: 600; }

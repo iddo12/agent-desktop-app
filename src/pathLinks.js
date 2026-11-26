@@ -12,6 +12,9 @@
     images: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff", "ico"],
     media: ["mp3", "wav", "m4a", "flac", "ogg", "aac", "mp4", "mov", "mkv", "avi", "webm", "wmv"],
     web: ["html", "htm"],
+    // v1.162.0 (Iddo 2026-11-15): 3D-print / CAD / design files; data formats only, never executable or macro-capable.
+    models: ["stl", "3mf", "obj", "step", "stp", "iges", "igs", "dwg", "dxf", "gcode", "f3d", "scad", "ply", "glb", "gltf"],
+    design: ["psd", "ai", "eps", "heic", "webp", "odg", "srt", "vtt", "ics"],
   };
   const ALLOWED_EXTS = new Set([].concat(...Object.values(EXT_GROUPS)));
   const EXT_ALT = Array.from(ALLOWED_EXTS).sort((a, b) => b.length - a.length).join("|");

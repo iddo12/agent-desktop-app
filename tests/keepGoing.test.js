@@ -311,9 +311,11 @@ t("relentless: usage HOLD is overridden (Alex 2026-10-05); usage hard stop and C
   r = K.decide(Object.assign(REL(endWith(END), { throttle: "HOLD" }), { relentless: false }));
   assert.strictEqual(r.reason, "fleet throttle is HOLD"); // plain mode: usage HOLD still blocks
   r = K.decide(REL(endWith("DONE: x"), { usageHardStop: true, throttle: "HOLD" }));
-  assert.strictEqual(r.verdict, "blocked"); assert.strictEqual(r.reason, "usage hard stop (>=95%)");
+  assert.strictEqual(r.verdict, "nudge"); // v1.161.1: relentless ignores the usage hard stop (and a usage HOLD)
   r = K.decide(REL(endWith(END), { usageHardStop: true }));
-  assert.strictEqual(r.verdict, "blocked");
+  assert.strictEqual(r.verdict, "nudge");
+  r = K.decide(Object.assign(REL(endWith(END), { usageHardStop: true }), { relentless: false })); // plain mode keeps the hard stop
+  assert.strictEqual(r.verdict, "blocked"); assert.strictEqual(r.reason, "usage hard stop (>=95%)");
   assert.strictEqual(K.decide(REL(endWith("DONE: x"), { throttle: "SLOW" })).verdict, "nudge"); // SLOW does not stop an order
 });
 t("relentless: external guard still wins (never nudged into push/send)", () => {

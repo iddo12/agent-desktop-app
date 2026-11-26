@@ -1,0 +1,14 @@
+const assert = require("assert");
+const { hardStop } = require("../src/usageHardStop");
+const NOW = Date.parse("2026-11-15T13:00:00Z"), LATER = "2026-11-15T20:00:00Z", EARLIER = "2026-11-15T10:00:00Z";
+const um = (p7, p5, ov, age) => ({ lastReading: { ageMin: age == null ? 1 : age }, windows: { "7d": { usedPct: p7, resetsAt: "2026-11-19T16:00:00Z" }, "5h": { usedPct: p5, resetsAt: "2026-11-15T16:40:00Z" } }, fleetThrottle: ov ? { override: { until: ov } } : {} });
+assert.strictEqual(hardStop(null, um(100, 17, null), 99, NOW), true, "week 100% stops without an override");
+assert.strictEqual(hardStop(null, um(100, 17, LATER), 99, NOW), false, "override live: week ignored");
+assert.strictEqual(hardStop(null, um(100, 17, EARLIER), 99, NOW), true, "expired override: week stops again");
+assert.strictEqual(hardStop(null, um(100, 99, LATER), 99, NOW), true, "override live: the 5h wall still stops");
+assert.strictEqual(hardStop({ sevenDay: { usedPct: 100 }, fiveHour: { usedPct: 10 } }, um(10, 10, LATER), 99, NOW), false, "confirmed 7d ignored under override");
+assert.strictEqual(hardStop({ sevenDay: { usedPct: 100 }, fiveHour: { usedPct: 10 } }, um(10, 10, null), 99, NOW), true, "confirmed 7d stops without override");
+assert.strictEqual(hardStop({ fiveHour: { usedPct: 100 } }, um(10, 10, LATER), 99, NOW), true, "confirmed 5h stops under override");
+assert.strictEqual(hardStop(null, null, 99, NOW), false, "no data: fail open");
+assert.strictEqual(hardStop(null, um(96, 10, null, 120), 99, NOW), true, "stale reading stops 3 early");
+console.log("usageHardStop tests ok");

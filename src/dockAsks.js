@@ -10,6 +10,7 @@
 //  3. Only the owner's real (isTrusted) click reaches this; nothing is answered on a timer, and an ask with no quick answers has no button at all.
 "use strict";
 const fs = require("fs"), path = require("path");
+const AA = require("./askAttachments");   // v1.156.0 clickable links / image thumbnails on an ask
 
 const RECENT_MS = 3 * 24 * 3600 * 1000, MAX_ROWS = 1000, ID_RX = /^[\w-]+$/;
 
@@ -23,7 +24,11 @@ function createdMs(ask) {
 }
 function quickOf(ask) { return Array.isArray(ask && ask.quick) ? ask.quick : []; }   // as in the file: the seal compares it as written
 // exactly the fields the seal binds (sealedAnswers shown-binding), normalised the way answer-once.js builds them
-function shownOf(ask) { return { question: String(ask.question), agent: String(ask.agent), quick: quickOf(ask), context: String(ask.context || ""), merav: !!ask.merav, created: String(ask.created || "") }; }
+function shownOf(ask) {
+  const o = { question: String(ask.question), agent: String(ask.agent), quick: quickOf(ask), context: String(ask.context || ""), merav: !!ask.merav, created: String(ask.created || "") };
+  const att = AA.normalize(ask.attachments); if (att.length) o.attachments = att;   // only when present: an ask without attachments is shown/sealed exactly as before
+  return o;
+}
 
 // Reads every open ask in dir (same file rule as the "waiting for you" list). Newest first, capped.
 function readAll(dir) {
@@ -58,7 +63,7 @@ function buildRows(asks, now, opts) {
   const rows = (asks || []).map((a) => {
     const t = createdMs(a), s = shownOf(a);
     const act = typeof o.activityMs === "function" ? (o.activityMs(s.agent) || 0) : 0, sw = Date.parse(String(a.still_waiting || "")) || 0;
-    return { id: String(a.id), agent: s.agent, question: s.question, context: s.context, quick: s.quick, merav: s.merav, created: s.created, ageMs: t ? Math.max(0, now - t) : 0, older: !t || now - t > RECENT_MS, _t: t,
+    return { id: String(a.id), agent: s.agent, question: s.question, context: s.context, quick: s.quick, merav: s.merav, created: s.created, attachments: s.attachments || [], ageMs: t ? Math.max(0, now - t) : 0, older: !t || now - t > RECENT_MS, _t: t,
       kind: a.kind === "note" ? "note" : "ask", maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
   });
   rows.sort((a, b) => b._t - a._t || (a.id < b.id ? 1 : -1));
@@ -66,7 +71,7 @@ function buildRows(asks, now, opts) {
 }
 function recentCount(rows) { return rows.filter((r) => !r.older).length; }   // maybeAnswered is only a hint on the row (critic B2): it stays in the list and the count
 // repaint key: asks, their wording and which are older (age does not count)
-function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001")].join("|")).join("\n"); }
+function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
 
 // request = { id, label, shown } as the dock drew it; current = the ask file as read just now (or null).
 function checkAnswer(request, current) {
@@ -77,7 +82,7 @@ function checkAnswer(request, current) {
   if (!r.shown || typeof r.shown !== "object") return { ok: false, error: "no displayed question to check against" };
   const now = shownOf(current), sh = r.shown;
   const same = String(sh.question) === now.question && String(sh.agent) === now.agent && JSON.stringify(Array.isArray(sh.quick) ? sh.quick : null) === JSON.stringify(now.quick) &&
-    String(sh.context || "") === now.context && !!sh.merav === now.merav && String(sh.created || "") === now.created;
+    String(sh.context || "") === now.context && !!sh.merav === now.merav && String(sh.created || "") === now.created && AA.sameList(sh.attachments, now.attachments);
   if (!same) return { ok: false, error: "the question changed since it was shown" };
   if (now.quick.indexOf(r.label) < 0) return { ok: false, error: "not one of the question's quick answers" };
   return { ok: true, shown: now };

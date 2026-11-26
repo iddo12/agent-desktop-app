@@ -32,7 +32,10 @@ function stateDir(env, platform, homedir) {
 // Same fields as answerOnce.qhash and shared_tools\ask_confirm.py (question, asking agent, quick answers).
 function qhash(ask) {
   const quick = Array.isArray(ask.quick) ? ask.quick.map(String) : [];
-  return crypto.createHash("sha256").update(JSON.stringify(["qh2", String(ask.question), String(ask.agent == null ? "" : ask.agent), quick, String(ask.context == null ? "" : ask.context), !!ask.merav, String(ask.created == null ? "" : ask.created)]), "utf8").digest("hex");
+  const doc = ["qh2", String(ask.question), String(ask.agent == null ? "" : ask.agent), quick, String(ask.context == null ? "" : ask.context), !!ask.merav, String(ask.created == null ? "" : ask.created)];
+  const att = require("./askAttachments").canonical(ask.attachments);   // v1.156.0: what the owner saw as links/thumbnails is bound too; an ask WITHOUT attachments hashes exactly as before
+  if (att.length) doc.push(att);
+  return crypto.createHash("sha256").update(JSON.stringify(doc), "utf8").digest("hex");
 }
 function message(s) {
   return Buffer.from(["sealed-answer-v1", s.id, s.answer, s.qhash, s.via, String(s.ts), s.nonce, s.kid].join("\x1f"), "utf8");

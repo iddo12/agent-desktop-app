@@ -1589,7 +1589,9 @@ function addCopyButton(container, getText, extraClass) {
 
 // Matches only the exact sentence sendChatInput() writes, so ordinary text
 // that happens to mention a path is never rewritten.
-const LONG_MESSAGE_REF_RE = /^This message was too long to paste directly, so it was saved to a file - please read it: "([^"]+)"\s*$/;
+// 2026-11-15: the CLI merges a queued message with a later one, so the reference line may be followed by more text
+// (Iddo's screenshot: raw path + the next message shown twice). Group 2 = that trailing text, drawn after the file's text.
+const LONG_MESSAGE_REF_RE = /^This message was too long to paste directly, so it was saved to a file - please read it: "([^"]+)"([\s\S]*)$/;
 
 // v1.47.1: the restore used to be async-only - every render drew the file path
 // first and swapped the real text in a moment later, once an IPC round-trip
@@ -1623,7 +1625,11 @@ function longMessageRefPath(text) {
 function longMessageDisplayText(text) {
   const p = longMessageRefPath(text);
   if (!p) return null;
-  return longMessageCache.get(p) || null;
+  const cached = longMessageCache.get(p);
+  if (!cached) return null;
+  const m = LONG_MESSAGE_REF_RE.exec(String(text || "").trim());
+  const rest = m && m[2] ? m[2].trim() : "";
+  return rest ? cached + "\n\n" + rest : cached;
 }
 
 // Draws the real message plus a small note that it travelled as a file.
@@ -3997,7 +4003,7 @@ try {
 // "Selected" means: an agent chat is showing (not My Daily / ARGUS / Links / Library / Memory, not the empty state) and its
 // session has started. The text then goes through the SAME path as the Send button (sendOrHold -> submitToAgent), including the
 // long-message file hand-off, the busy-agent queue and the pending bubble; main verifies it landed.
-const PHEME_OVERLAY_CLASSES = ["argus-open", "daily-open", "health-open", "iris-open", "irischat-open", "library-open", "memory-open", "tools-open", "finance-open", "designs-open", "research-open"];
+const PHEME_OVERLAY_CLASSES = ["argus-open", "daily-open", "health-open", "iris-open", "irischat-open", "library-open", "memory-open", "tools-open", "finance-open", "designs-open", "products-open", "research-open"];
 function phemeSelected() {
   if (!activeAgentPath) return { ok: false, reason: "no-agent-selected" };
   if (chatViewEl.classList.contains("hidden") || PHEME_OVERLAY_CLASSES.some((c) => document.body.classList.contains(c))) {

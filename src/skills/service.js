@@ -119,6 +119,7 @@ function createService(o) {
 
   async function loadFound(week) {
     const dir = path.join(researchDir, week);
+    const hr = await readJson(path.join(researchDir, "dispatch.json")), handoffs = hr.json && typeof hr.json === "object" ? hr.json : {};
     const names = (await listDir(dir)).filter((e) => e.isFile() && /^skills_.+\.json$/i.test(e.name) && !/\.bak/i.test(e.name)).map((e) => e.name).sort();
     let skipped = 0;
     const agents = [];
@@ -128,8 +129,9 @@ function createService(o) {
       const r = await readJson(path.join(dir, n));
       if (!r.json || !Array.isArray(r.json.items)) { skipped++; continue; }
       const v = await verdicts(week, fromName);
+      const ho = (i) => { const x = handoffs.items && (handoffs.items[week + "|" + fromName + "|" + i.id] || handoffs.items[week + "|" + clip(r.json.agent, 120).trim() + "|" + i.id]); return x ? { agent: clip(x.agent, 80), status: clip(x.taskStatus, 20), started: !!x.started, note: clip(x.note, 300), closedAt: clip(x.closedAt, 40) } : null; };   // 1.167.4: what became of an approval (written by SEC_ApprovalDispatcher)
       const items = r.json.items.slice(0, MAX_ITEMS).map(cleanItem).filter(Boolean)
-        .map((i) => Object.assign(i, { decision: v[i.id] || null }))
+        .map((i) => Object.assign(i, { decision: v[i.id] || null, handoff: v[i.id] && v[i.id].verdict === "approved" ? ho(i) : null }))
         .sort((a, b) => (b.score == null ? -1 : b.score) - (a.score == null ? -1 : a.score));
       const spent = typeof r.json.spentUsd === "number" && Number.isFinite(r.json.spentUsd) ? r.json.spentUsd : null;
       agents.push({ agent: clip(r.json.agent, 120).trim() || fromName, file: fromName, generatedAt: clip(r.json.generatedAt, 40), summary: clip(r.json.summary, 2000), spent, items });

@@ -55,6 +55,8 @@ contextBridge.exposeInMainWorld("api", {
   notifySendFailed: (agentPath, text, info) => ipcRenderer.invoke("notify-send-failed", { agentPath, text, info }),
   clearStaleInput: (agentPath, text) => ipcRenderer.invoke("clear-stale-input", { agentPath, text }),
   listOpenQuestions: () => ipcRenderer.invoke("list-open-questions"),
+  askAttachOpen: (askId, index) => ipcRenderer.invoke("ask-attach-open", askId, index),   // v1.156.0
+  askAttachThumb: (askId, index, big) => ipcRenderer.invoke("ask-attach-thumb", askId, index, !!big),
   resolveOpenQuestion: (id) => ipcRenderer.invoke("resolve-open-question", id),
   sealAnswer: (id, text, via, shown) => ipcRenderer.invoke("seal-answer", id, text, via, shown),
   onAnswerOnceDeliver: (callback) => { ipcRenderer.on("answer-once-deliver", (event, payload) => callback(payload)); }, // v1.152.0 answer from the confirm window
@@ -170,6 +172,10 @@ contextBridge.exposeInMainWorld("api", {
   predictOpen: (agentPath) => ipcRenderer.send("predict-open", agentPath),
   predictPrefsGet: () => ipcRenderer.invoke("predict-prefs-get"),
   predictPrefsSet: (patch) => ipcRenderer.invoke("predict-prefs-set", patch),
+  phonePushGet: () => ipcRenderer.invoke("phone-push-get"),
+  phonePushSet: (patch) => ipcRenderer.invoke("phone-push-set", patch),
+  phonePushRotate: () => ipcRenderer.invoke("phone-push-rotate"),
+  phonePushTest: () => ipcRenderer.invoke("phone-push-test"),
   updateClaudeCli: () => ipcRenderer.invoke("update-claude-cli"),
   onCliUpdateProgress: (cb) => ipcRenderer.on("cli-update-progress", (_e, d) => cb(d)),
 
@@ -349,6 +355,10 @@ contextBridge.exposeInMainWorld("api", {
     sync: () => ipcRenderer.invoke("designs-sync"),   // no argument: main runs the fixed "sync" command of the shared tool
     openSource: (id) => ipcRenderer.invoke("designs-open-source", { id }),
     openReference: (id) => ipcRenderer.invoke("designs-open-reference", { id }),
+  },
+  // v1.165.0 Products (read only). No argument: main reads products.json from the configured folder.
+  products: {
+    load: () => ipcRenderer.invoke("products-load"), model: (id) => ipcRenderer.invoke("products-model", { id }),
   },
   tools: {
     load: () => ipcRenderer.invoke("tools-load"),

@@ -334,10 +334,16 @@ const tick = async (w, advance) => { w.t += advance == null ? 0 : advance; w.g.t
       deliver: async (p, text) => { w.sent.push({ p, text }); return { delivered: true, via: "channel" }; }, storage: { load: () => w.saved, save: (o) => { w.saved = JSON.parse(JSON.stringify(o)); } } });
     w.set([usr(w.t - 400000, "go"), asst(w.t - 300000, "DONE: x")]);
     await tick(w);
-    t("usage hard stop: no nudge, reason shown", () => { assert.strictEqual(w.sent.length, 0); assert.strictEqual(w.g.snapshot("A").why.reason, "usage hard stop (>=95%)"); });
-    hard = false;
-    await tick(w, 70000); await tick(w, 1000);
-    t("usage hard stop lifted: the unchanged transcript is judged again and nudged", () => assert.strictEqual(w.sent.length, 1));
+    t("relentless ignores the usage hard stop (v1.161.1): nudged", () => assert.strictEqual(w.sent.length, 1));
+  }
+  {
+    const w = world({ saved: {} });
+    w.g = G.create({ now: () => w.t, log: (l) => w.logs.push(l), emit: (p, s) => w.emitted.push(s), agents: () => ["A"], limits: { warmupMs: 0 }, usageHardStop: () => true,
+      readTail: () => ({ text: w.lines.join("\n"), partialFirst: false, sig: "s" + w.sigN }), isWorking: () => false, readThrottle: () => null,
+      deliver: async (p, text) => { w.sent.push({ p, text }); return { delivered: true, via: "channel" }; }, storage: { load: () => w.saved, save: (o) => { w.saved = JSON.parse(JSON.stringify(o)); } } });
+    w.set([usr(w.t - 400000, "go"), asst(w.t - 300000, "DONE: x")]);
+    await tick(w);
+    t("plain mode: usage hard stop still blocks", () => assert.strictEqual(w.sent.length, 0));
   }
   // external guard wins even in relentless mode
   {

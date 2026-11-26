@@ -8,7 +8,7 @@
 // even with progress, 20 s between any two nudges fleet-wide, a global and a per-agent switch (persisted).
 // After the cap the agent is marked "stopped - nobody blocked it" (state "stopped", an amber needs-attention state).
 // v1.74.0 relentless mode ("keep working regardless", per agent or fleet, persisted): other verdicts become next-project nudges,
-// higher ceilings (K.LIMITS_RELENTLESS), HOLD and the usage hard stop (deps.usageHardStop) still win, the last 20 decisions per
+// higher ceilings (K.LIMITS_RELENTLESS), HOLD still wins and the usage hard stop (deps.usageHardStop) binds plain mode only (v1.161.1), the last 20 decisions per
 // agent are kept (persisted, only when they change) so the UI can say why an agent is idle.
 "use strict";
 const K = require("./keepGoing");
@@ -241,6 +241,11 @@ function create(deps) {
         if (res && res.aborted) { // a handoff started meanwhile: not a delivery failure, nothing to retry on a timer
           c.consecutive = prev.consecutive; c.lastNudgeAt = prev.lastNudgeAt; c.hashes = prev.hashes; c.recent.pop(); dirty = true; r.deferred = true; save();
           log("keepgoing: nudge to " + p + " cancelled (a handoff started) - not counted as a failure");
+          return;
+        }
+        if (res && res.refusedOnly) { // v1.161.2 (owner 2026-11-15): only refusals (a person typing, a draft in the box...): not a failure, never latches the agent stopped; try again soon
+          c.consecutive = prev.consecutive; c.lastNudgeAt = prev.lastNudgeAt; c.hashes = prev.hashes; c.recent.pop(); dirty = true; r.deferred = true; r.retryAfter = now() + 30000; save();
+          log("keepgoing: nudge to " + p + " refused (a person is at the PC or the box is busy) - not a failure, retrying in 30 s");
           return;
         }
         r.failures = (r.failures || 0) + 1;

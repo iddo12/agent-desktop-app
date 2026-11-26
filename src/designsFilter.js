@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   const words = (q) => String(q || "").toLowerCase().split(/[\s,]+/).map((w) => w.trim()).filter(Boolean);
-  const hay = (e) => [e.label, e.origin, e.name, e.group, e.kind, e.type, e.status, (e.tags || []).join(" "), e.notes, e.reference, e.addedBy].filter((x) => x !== undefined && x !== null && x !== "").join(" \u0001 ").toLowerCase();
+  const hay = (e) => [e.label, e.origin, e.name, e.group, e.kind, e.type, e.status, (e.tags || []).join(" "), e.notes, e.reference, e.addedBy, e.collection, e.creator].filter((x) => x !== undefined && x !== null && x !== "").join(" \u0001 ").toLowerCase();
   const cmpText = (a, b) => String(a || "").localeCompare(String(b || ""), undefined, { sensitivity: "base", numeric: true });
 
   // f = { type:"all|motion|still|transition|effect", group:"" , tag:"", status:"all|draft|approved", q:"" }. Search words are ANDed; "#58" or "58" also matches id 58.
@@ -11,6 +11,8 @@
     const ws = words(f.q);
     const out = (list || []).filter((e) => {
       if (f.type && f.type !== "all" && e.type !== f.type) return false;
+      if (f.src && f.src !== "all" && (f.src === "mine" ? !!e.origin : f.src === "partner" ? e.origin !== "partner" : e.origin !== "collection")) return false;
+      if (f.collection && e.collection !== f.collection) return false;
       if (f.group && e.group !== f.group) return false;
       if (f.tag && !(e.tags || []).includes(f.tag)) return false;
       if (f.status && f.status !== "all" && e.status !== f.status) return false;
@@ -33,13 +35,15 @@
     const g = new Set((list || []).map((e) => e.group)), tg = new Set();
     for (const e of list || []) for (const v of e.tags || []) tg.add(v);
     const out = Object.assign({}, f);
+    const cs = new Set((list || []).map((e) => e.collection)); if (out.collection && !cs.has(out.collection)) out.collection = "";
+    if (out.src === "collections" && !(list || []).some((e) => e.origin === "collection")) out.src = "all";
     if (out.group && !g.has(out.group)) out.group = "";
     if (out.tag && !tg.has(out.tag)) out.tag = "";
     return out;
   }
 
   // own design: "use my design #58"; partner's design (item with origin): "use <partner>'s design M-3" (partner name comes from the configuration)
-const useText = (x, partner) => (x && typeof x === "object" && x.origin ? "use " + (partner || "partner") + "'s design " + (x.label || "") : "use my design #" + (x && typeof x === "object" ? x.id : x));
+const useText = (x, partner) => (x && typeof x === "object" && x.origin === "collection" ? "use design " + (x.label || "") + " from the " + (x.collection || "collection") + " collection" : x && typeof x === "object" && x.origin ? "use " + (partner || "partner") + "'s design " + (x.label || "") : "use my design #" + (x && typeof x === "object" ? x.id : x));
 
   const api = { apply, facets, words, useText, sanitize };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.DesignsFilter = api;

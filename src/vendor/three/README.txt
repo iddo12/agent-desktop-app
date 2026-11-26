@@ -1,0 +1,1 @@
+three.js r170 (MIT, see LICENSE.txt): three.module.min.js + STLLoader, GLTFLoader, OrbitControls, BufferGeometryUtils from examples/jsm, import paths made relative. Source: npm package three@0.170.0. Used only by the My Products 3D viewer.

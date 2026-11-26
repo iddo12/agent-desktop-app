@@ -746,7 +746,7 @@
   function renderMagazine(S) {
     const t = S.snap.top5, sec = el("section", "rm-mag"); sec.setAttribute("aria-label", "This week's stories");
     const mast = el("div", "rm-mast");
-    mast.append(el("span", "rm-kick", "My Research · Week " + S.snap.week.slice(6) + " · Magazine"), el("h2", "", "What the agents found this week"));
+    mast.append(el("span", "rm-kick", "My Research · " + (window.researchFilter && window.researchFilter.weekDates(S.snap.week) || "Week " + S.snap.week.slice(6)) + " · Magazine"), el("h2", "", "What the agents found this week"));
     mast.appendChild(el("p", "", t.state === "curated" ? "The five to read first, " + (t.pickedBy ? "picked by " + t.pickedBy : "picked by the COO") + (t.pickedAt ? " on " + t.pickedAt.slice(0, 10) : "") + ". Pictures come from each story's own source page; charts use only figures written in the finding." : "Not yet curated: a preview only (the first finding of the first five agents, alphabetical). Pictures come from each story's own source page; charts use only figures written in the finding."));
     sec.appendChild(mast);
     if (!t.picks.some((p) => p.finding)) { sec.appendChild(el("p", "rs-muted", "There are no stories to show yet.")); return sec; }

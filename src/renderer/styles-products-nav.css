@@ -1,0 +1,18 @@
+/* Products sidebar entry (v1.165.0). Same look as the My Finance / Tools entries. The view's own styles are in styles-products.css, loaded on first open. */
+.products-nav {
+  margin: 0 12px 8px; padding: 9px 12px; display: flex; align-items: center; gap: 10px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel);
+  color: var(--text); font: inherit; cursor: pointer; text-align: left;
+}
+.products-nav:hover { background: var(--bg-hover); }
+.products-nav.active { border-color: var(--accent); background: var(--bg-active); }
+.products-nav-name { flex: 1; min-width: 0; font-weight: 700; letter-spacing: .06em; font-size: 13px; }
+body:not(.lp-on).argus-open .products-nav, body:not(.lp-on).iris-open .products-nav { display: none; }
+body.lp-f #systems-group .products-nav-name { flex: 1; min-width: 0; font-size: 13px; }
+.products-nav-short { display: none; }
+body.lp-c #systems-group .products-nav-name { display: none; }
+body.lp-c #systems-group .products-nav-short { display: block; flex: none; font-size: 12px; font-weight: 500; letter-spacing: .01em; line-height: 1.1; white-space: nowrap; max-width: 100%; }
+/* an opened Products hides the other views, exactly as My Finance does */
+body.products-open #chat-view, body.products-open #empty-state, body.products-open #library-view, body.products-open #argus-view,
+body.products-open #iris-view, body.products-open #memory-view, body.products-open #daily-view, body.products-open #health-view, body.products-open #tools-view,
+body.products-open #research-view, body.products-open #finance-view, body.products-open #xp-panel { display: none !important; }

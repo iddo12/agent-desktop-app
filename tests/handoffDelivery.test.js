@@ -244,6 +244,17 @@ test("a refused pty send (flagged refused) typed nothing: later attempts may sti
   assert.deepStrictEqual([r.delivered, typed, tries], [true, 1, 3]);
 });
 
+test("v1.161.2: only refusals (person typing) -> refusedOnly, a real failure -> not", async () => {
+  t = 0;
+  const refuse = () => { throw Object.assign(new Error("person typing"), { refused: true }); };
+  const r1 = await deliver("hi", { ...base(), channelSend: async () => ({ ok: false, reason: "x" }), ptySend: refuse, transcriptHas: async () => false });
+  assert.strictEqual(r1.delivered, false); assert.strictEqual(r1.refusedOnly, true);
+  t = 0;
+  const boom = () => { throw new Error("pty gone"); };
+  const r2 = await deliver("hi", { ...base(), channelSend: async () => ({ ok: false, reason: "x" }), ptySend: boom, transcriptHas: async () => false });
+  assert.strictEqual(r2.delivered, false); assert.strictEqual(!!r2.refusedOnly, false);
+});
+
 (async () => {
   let fail = 0;
   for (const [n, f] of tests) {

@@ -14,9 +14,9 @@
   function btn(label, cls, onClick) { const b = el("button", cls || "hi-btn", label); b.type = "button"; b.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); onClick(ev); }); return b; }
   function dt(iso, withTime) { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("en-GB", withTime ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" }); }
   // the card has no separate title: the first sentence of the finding, cut to ~100 characters
-  function titleOf(c) { const t = c.finding.split(/(?<=[.!?:])\s/)[0] || c.finding; return t.length > 100 ? t.slice(0, 97).trimEnd() + "..." : t.replace(/[.:]$/, ""); }
+  function titleOf(c) { const t = c.finding.split(/(?<=[.!?:])\s/)[0] || c.finding; const s = t.length > 100 ? t.slice(0, 97).trimEnd() + "..." : t.replace(/[.:]$/, ""); return /^imp-dream-/.test(String(c.id)) && c.agent ? s.replace(/^Memory hygiene dream pass/, "Memory cleanup for " + c.agent) : s; }
 
-  const FILTERS = [["new", "To decide"], ["approved", "Approved"], ["applied", "Applied, did it work?"], ["rejected", "Rejected"], ["all", "All"]];
+  const FILTERS = [["new", "To decide"], ["approved", "Approved"], ["applied", "Done: did it work?"], ["rejected", "Rejected"], ["all", "All"]];
   const S = { data: null, filter: "new", boxes: new Map(), sending: new Set(), msg: new Map(), open: new Set(), copied: null };
   let bodyEl = null;
 
@@ -39,18 +39,30 @@
   function timeline(c) {
     const st = c.status, step = (done, prog, word) => (done ? "● " : prog ? "◐ " : "○ ") + word;
     const ap = st === "approved", app = st === "applied", fin = st === "worked" || st === "didnt_work";
-    const parts = [step(true, false, "Found"), step(ap || app || fin, false, "Approved"), step(app || fin, ap, "Applied"), step(fin, app, "Did it work?")];
+    const parts = [step(true, false, "Found"), step(ap || app || fin, false, "Approved"), step(app || fin || (ap && !!c.handoff), ap && !c.handoff, "Handed to agent"), step(app || fin, ap && !!c.handoff, "Done"), step(fin, app, "Did it work?")];
     const t = el("div", "hi-tl");
     parts.forEach((p, i) => { if (i) t.appendChild(document.createTextNode("→")); t.appendChild(el("span", "", p)); });
     return t;
   }
 
+  function groupDream(cards) {
+    const dn = cards.filter((c) => /^imp-dream-/.test(String(c.id)) && c.status === "new");
+    if (dn.length < 2) return cards;
+    const line = (c) => { const m = /dream pass \([^)]*\):\s*([^.]*?)(?:,\s*\d+ promotions)/.exec(c.finding || ""); return (c.agent || "?") + ": " + (m ? m[1] : "see PDF"); };
+    const g = Object.assign({}, dn[0], { id: "imp-dream-group", members: dn, finding: "Memory cleanup for all " + dn.length + " agents (22 Nov). " + dn.map(line).join(" | "), proposedFix: "One Yes approves all " + dn.length + ". System Optimization applies each agent's list after a backup; the PDFs are in System Optimization & Maintenance Agent\MemoryHygiene\proposals\.", evidence: [] });
+    return cards.filter((c) => !dn.includes(c)).concat([g]);
+  }
+
   function decide(card, status) {
     const k = card.id;
+    if (card.members) { card.members.forEach((m) => api.improveDecide(m.id, status, "").then((r) => { if (r && r.ok) { m.status = status; m.answeredAt = r.answeredAt || new Date().toISOString(); m.times = Object.assign({}, m.times, { [status]: m.answeredAt }); } })); card.status = status; card.times = Object.assign({}, card.times, { [status]: new Date().toISOString() }); S.filter = status === "approved" ? "approved" : S.filter; S.flash = { id: card.members[0].id, text: "✓ Saved for all " + card.members.length + " agents. Approved ones are handed to System Optimization as tasks within a minute." }; setTimeout(load, 8000); return render(); }
     S.sending.add(k); S.msg.delete(k); render();
     api.improveDecide(card.id, status, "").then((r) => {
       S.sending.delete(k);
-      if (r && r.ok) { card.status = status; card.answeredAt = r.answeredAt || new Date().toISOString(); card.times = Object.assign({}, card.times, { [status]: card.answeredAt }); S.open.delete(k); }
+      if (r && r.ok) { card.status = status; card.answeredAt = r.answeredAt || new Date().toISOString(); card.times = Object.assign({}, card.times, { [status]: card.answeredAt }); S.open.delete(k);
+        if (status === "approved") { S.filter = "approved"; S.flash = { id: k, text: "✓ Yes saved. This is now handed to " + (card.owner || "the agent") + " as a task (it appears below within a minute)." }; setTimeout(load, 8000); setTimeout(load, 70000); }
+        if (status === "rejected") S.flash = { id: k, text: "✓ Saved as No. Nothing will be done." };
+        if (status === "worked" || status === "didnt_work") S.flash = { id: k, text: "✓ Saved. Thank you." }; }
       else S.msg.set(k, { ok: false, text: (r && r.reason) || "Not saved." });
       render();
     }).catch(() => { S.sending.delete(k); S.msg.set(k, { ok: false, text: "Not saved." }); render(); });
@@ -98,6 +110,12 @@
     c.appendChild(head);
     const t = card.status === "approved" ? card.times.approved || card.answeredAt : "";
     c.appendChild(el("p", "hi-by", "Owner: " + (card.owner || card.agent || "?") + (card.status === "approved" && t ? " · you said yes " + dt(t, true) : card.status === "new" && d0() ? " · found " + d0() : "")));
+    if (S.flash && S.flash.id === card.id) { const f = el("p", "hi-state hi-good", S.flash.text); f.setAttribute("role", "status"); c.appendChild(f); }
+    if (card.status === "approved" || card.status === "applied") {
+      const h = card.handoff, o = card.owner || card.agent || "the agent";
+      const line = !h ? "● Waiting to be handed to " + o + " as a task (within a minute)." : h.status === "done" ? "✓ " + h.agent + " finished the task." + (h.note ? " " + h.note : "") : "● Task with " + h.agent + ": " + (h.started ? "in progress" : "waiting for them to start") + ".";
+      c.appendChild(el("p", "hi-handoff", line));
+    }
     if (!isOpen) return c;
     if (card.status === "approved" || card.status === "applied" || card.status === "worked" || card.status === "didnt_work") c.appendChild(timeline(card));
     c.appendChild(el("p", "hi-lab", "What we found")); c.appendChild(auto(el("p", "hi-p", card.finding)));
@@ -136,8 +154,8 @@
     try { navigator.clipboard.writeText(text).then(() => done(true), fallback); } catch (e) { fallback(); }
   }
 
-  const SECTIONS = [["new", "To decide", (c) => c.status === "new"], ["approved", "Approved, waiting for the agent", (c) => c.status === "approved"],
-    ["applied", "Applied: did it work?", (c) => c.status === "applied"], ["closed", "Closed (kept 30 days)", (c) => isClosed(c)]];
+  const SECTIONS = [["new", "To decide", (c) => c.status === "new"], ["approved", "Approved: with the agent", (c) => c.status === "approved"],
+    ["applied", "Done by the agent: did it work?", (c) => c.status === "applied"], ["closed", "Closed (kept 30 days)", (c) => isClosed(c)]];
 
   function render() {
     if (!bodyEl) return;
@@ -167,7 +185,7 @@
     });
     bar.appendChild(btn("Refresh", "hi-btn hi-quiet", () => load()));
     bodyEl.appendChild(bar);
-    const shown = d.cards.filter((c) => visible(c) && matches(c));
+    const shown = groupDream(d.cards.filter((c) => visible(c) && matches(c)));
     if (!shown.length) bodyEl.appendChild(el("p", "hi-note", S.filter === "new" ? "Nothing to decide right now." : "Nothing here."));
     SECTIONS.forEach(([id, word, test]) => {
       const list = shown.filter(test);
@@ -184,6 +202,6 @@
 
   window.improveView = {
     mount(h) { bodyEl = el("div", "hi-root"); h.appendChild(bodyEl); render(); if (!S.data) load(); },
-    unmount() { if (bodyEl && bodyEl.parentNode) bodyEl.parentNode.removeChild(bodyEl); bodyEl = null; S.data = null; S.boxes = new Map(); S.msg = new Map(); S.sending = new Set(); S.open = new Set(); },
+    unmount() { if (bodyEl && bodyEl.parentNode) bodyEl.parentNode.removeChild(bodyEl); bodyEl = null; S.data = null; S.boxes = new Map(); S.msg = new Map(); S.sending = new Set(); S.open = new Set(); S.flash = null; },
   };
 })();

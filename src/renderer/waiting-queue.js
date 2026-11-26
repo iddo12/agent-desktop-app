@@ -94,7 +94,7 @@
   function loadRegistered() {
     if (!window.api || !window.api.listOpenQuestions) return Promise.resolve();
     return Promise.resolve(window.api.listOpenQuestions()).then(function (qs) {
-      var sig = function (l) { return JSON.stringify((l || []).map(function (q) { return [q.id, q.question, q.agent, q.quick, q.context, q.merav, q.created]; })); };   // v1.153.0: repaint when the CONTENT changes, not only the id list
+      var sig = function (l) { return JSON.stringify((l || []).map(function (q) { return [q.id, q.question, q.agent, q.quick, q.context, q.merav, q.created, q.attachments]; })); };   // v1.153.0: repaint when the CONTENT changes, not only the id list
       var a = sig(qs), b = sig(registered);
       registered = Array.isArray(qs) ? qs : []; if (a !== b) refresh();
     }).catch(function () { /* next tick */ });
@@ -120,7 +120,7 @@
       var nm = row.querySelector(".agent-item-name"), img = row.querySelector(".avatar-wrap img"), b = row.querySelector(".xp-needs-badge");
       var name = nm ? nm.textContent.trim() : (row.dataset.folderName || "agent");
       var why = ask ? ask.why : ((b && b.title) || "Waiting for you");
-      out.push({ key: "row:" + (row.dataset.folderName || name), name: name, kind: kind, why: why, status: why, age: ask && ask.reg ? ageOf(ask.reg.created) : "", img: img && img.src, row: row, path: row.dataset.agentPath || "", qid: ask && ask.reg ? ask.reg.id : "", shown: ask && ask.reg ? { question: ask.reg.question, agent: ask.reg.agent, quick: ask.reg.quick || [], context: ask.reg.context || "", merav: !!ask.reg.merav, created: ask.reg.created || "" } : null, ctx: ask && ask.reg ? ask.reg.context : "", quick: ask && ask.reg && ask.reg.quick && ask.reg.quick.length ? ask.reg.quick : null, partner: !!(ask && ask.reg && ask.reg.partner) });
+      out.push({ key: "row:" + (row.dataset.folderName || name), name: name, kind: kind, why: why, status: why, age: ask && ask.reg ? ageOf(ask.reg.created) : "", img: img && img.src, row: row, path: row.dataset.agentPath || "", qid: ask && ask.reg ? ask.reg.id : "", shown: ask && ask.reg ? window.AnswerOncePure.shownOfAsk(ask.reg) : null, attachments: ask && ask.reg && ask.reg.attachments ? ask.reg.attachments : [], qidAtt: ask && ask.reg ? ask.reg.id : "", ctx: ask && ask.reg ? ask.reg.context : "", quick: ask && ask.reg && ask.reg.quick && ask.reg.quick.length ? ask.reg.quick : null, partner: !!(ask && ask.reg && ask.reg.partner) });
     });
     return out;
   }
@@ -236,6 +236,7 @@
     var box = el("div", "wq-answer");
     var who = el("div", "wq-boxhead"); who.appendChild(avatar(it)); var nmx = el("div", "wq-boxname"); nmx.appendChild(el("b", "", firstName(it.name))); if (it.partner) nmx.appendChild(el("i", "wq-partner", window.AppCfg ? window.AppCfg.partner({ upper: true }) : "PARTNER")); who.appendChild(nmx); if (it.age) who.appendChild(el("span", "wq-age", it.age)); box.appendChild(who);
     box.appendChild(el("div", "wq-q", shownQuestion(it)));
+    if (window.AskAttach && it.attachments && it.attachments.length && it.qid) box.appendChild(window.AskAttach.render({ api: window.api, askId: it.qid, attachments: it.attachments }));   // v1.156.0 links / thumbnails
     var cx = it.ctx || ""; var c = ctxCache[it.key];
     if (!cx && c && c.loading) cx = "Reading the agent's last message...";
     if (cx) {

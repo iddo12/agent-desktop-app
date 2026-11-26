@@ -23,6 +23,7 @@ const DELIVER_TIMEOUT_MS = 90 * 1000;
 const KEEP_PROCESSED = 40;
 const MAX_PER_MINUTE = 5;
 const KEEP_PROCESSED_MS = 24 * 3600 * 1000;
+const DEDUPE_MS = 30 * 60 * 1000;          // imp-29b5f4cb83: the same wake_agent message (same dedupeKey) is delivered to an agent once per 30 min
 const SAFE_ID = /^[A-Za-z0-9][\w.-]{0,79}$/;
 
 const sanitizeSource = (s) => String(s == null ? "" : s).replace(/[^\w.-]/g, "").slice(0, 24) || "unknown";
@@ -41,6 +42,7 @@ function parseRequest(raw, fileName, now) {
   const createdAt = Number(o.createdAt);
   if (!(createdAt > 0)) return { ok: false, reason: "no-created-at", id };
   const req = { id, agentPath: o.agentPath, text: o.text, createdAt, source: sanitizeSource(o.source) };
+  if (typeof o.dedupeKey === "string" && /^[0-9a-f]{16,64}$/i.test(o.dedupeKey)) req.dedupeKey = o.dedupeKey.toLowerCase(); // set by wake_agent.py (sha1 of agent+text)
   if (t - createdAt > EXPIRE_MS) return { ok: false, reason: "expired (" + Math.round((t - createdAt) / 1000) + " s old)", id, req };
   return { ok: true, req };
 }
@@ -112,6 +114,14 @@ function createInbox({ dir, deliver, log, now, watch, timeoutMs, maxPerMinute, n
   const cap = maxPerMinute == null ? MAX_PER_MINUTE : maxPerMinute;
   const pre = new Map(); // v1.127.0: file name -> { p: governor wait started when the file was CLAIMED, at } - bounds run concurrently, not one after another
   const seen = new Set(); // file names claimed in this run (a duplicate fs event must not claim twice)
+  const delivered = new Map(); // "agentPath|dedupeKey" -> when it was accepted (or may have been: state unknown); in memory, 30 min
+  const dedupeId = (req) => req.dedupeKey ? String(req.agentPath).toLowerCase() + "|" + req.dedupeKey : "";
+  function alreadyDelivered(req) {
+    const k = dedupeId(req); if (!k) return false;
+    const tNow = clock();
+    for (const [kk, at] of delivered) if (tNow - at > DEDUPE_MS) delivered.delete(kk);
+    return delivered.has(k);
+  }
 
   function finish(id, req, result) {
     const out = { id, agentPath: req ? req.agentPath : "", source: req ? req.source : "", createdAt: req ? req.createdAt : 0,
@@ -151,6 +161,11 @@ function createInbox({ dir, deliver, log, now, watch, timeoutMs, maxPerMinute, n
     }
     const req = parsed.req;
     const claimed = pre.get(name); pre.delete(name);
+    if (alreadyDelivered(req)) { // a repeat of a message this agent already got: report success (it was delivered), do not type it again
+      say("voice-inbox: dropped duplicate " + req.id + " (same dedupeKey already delivered to " + req.agentPath.split(/[\/]/).pop() + ")");
+      finish(req.id, req, { ok: true, duplicate: true, how: "duplicate-dropped" });
+      return;
+    }
     if (typeof governorWait === "function") {
       try {
         const g = await (claimed ? claimed.p : governorWait(req));
@@ -179,6 +194,7 @@ function createInbox({ dir, deliver, log, now, watch, timeoutMs, maxPerMinute, n
     if (nw) req.neverWake = String(nw); // the renderer delivers to a RUNNING session but refuses to start this agent
     const r = await withTimeout(deliver(req), timeoutMs || DELIVER_TIMEOUT_MS);
     const result = r && typeof r === "object" ? r : { ok: false, reason: "no-result" };
+    if (dedupeId(req) && (result.ok || result.reason === "timeout-state-unknown")) delivered.set(dedupeId(req), clock()); // a refusal is not delivery: a retry stays possible
     say("voice-inbox: " + (result.ok ? "accepted" : "NOT delivered (" + result.reason + ")") + " id=" + req.id + " agent=" + (result.agent || req.agentPath.split(/[\\/]/).pop()) +
       " chars=" + req.text.length + " source=" + req.source + (result.how ? " how=" + result.how : ""));
     finish(req.id, req, result);
@@ -302,4 +318,4 @@ function init({ app, ipcMain, getMainWindow, log, now, governor }) {
   return { dir, inbox, active };
 }
 
-module.exports = { init, createInbox, createActiveWriter, parseRequest, activeDoc, sameDoc, sanitizeSource, MAX_TEXT, EXPIRE_MS, DELIVER_TIMEOUT_MS, KEEP_PROCESSED, MAX_PER_MINUTE, writeJsonAtomic };
+module.exports = { DEDUPE_MS, init, createInbox, createActiveWriter, parseRequest, activeDoc, sameDoc, sanitizeSource, MAX_TEXT, EXPIRE_MS, DELIVER_TIMEOUT_MS, KEEP_PROCESSED, MAX_PER_MINUTE, writeJsonAtomic };

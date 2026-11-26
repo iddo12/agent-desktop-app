@@ -225,6 +225,40 @@ t("transition/effect: renderer has both tabs and the clip badge", () => {
   assert.ok(view.includes('["transition", "Transitions"]') && view.includes('["effect", "Effects"]') && view.includes("TWO CLIPS") && view.includes("ONE CLIP"));
 });
 
+// ---- Collections (third-party packs): <root>/<name>/styles.json, ids = num 200001+, own preview folder, creator/licence
+const cols = path.join(tmp, "cols"); fs.mkdirSync(path.join(cols, "pack", "previews"), { recursive: true }); fs.mkdirSync(path.join(cols, "broken"), { recursive: true });
+fs.writeFileSync(path.join(cols, "pack", "previews", "A-001.mp4"), "x");
+fs.writeFileSync(path.join(cols, "broken", "styles.json"), "{not json");
+fs.writeFileSync(path.join(cols, "pack", "styles.json"), JSON.stringify({ collection: "Pack One", creator: "Ann", licence: "MIT", styles: [
+  { id: "A-001", num: 200001, name: "Glass card", preview: "previews/A-001.mp4", tags: ["ai"] },
+  { id: "A-002", num: 200002, name: "Escape", preview: "../../outside.png" },
+  { id: "A-003", num: 5, name: "Low num" }, { id: "A-004", num: 200001, name: "Dup" }, { id: "A-005", name: "No num" }] }));
+t("collections: valid entries only, bad/dup num dropped, broken pack skipped, creator/licence carried, escape = no preview", () => {
+  const c = D.loadCollections(cols);
+  assert.deepStrictEqual(c.map((e) => e.id), [200001, 200002]);
+  assert.strictEqual(c[0].label, "A-001"); assert.strictEqual(c[0].origin, "collection"); assert.strictEqual(c[0].creator, "Ann"); assert.strictEqual(c[0].licence, "MIT");
+  assert.strictEqual(c[0].previewKind, "video"); assert.strictEqual(c[1].previewKind, "none");
+  assert.deepStrictEqual(D.loadCollections(path.join(tmp, "nope")), []);
+});
+t("collections: appended after own list; main list unaffected when folder missing; publicItem exposes fields", () => {
+  const r = D.load(lib, cols); assert.ok(r.items.length === 5 + 2 && r.items[r.items.length - 1].id === 200002);
+  assert.strictEqual(D.load(lib, path.join(tmp, "nope")).items.length, 5);
+  const p = D.publicItem(r.items.find((e) => e.id === 200001)); assert.strictEqual(p.collection, "Pack One"); assert.strictEqual(D.findById(lib, 200001, cols).name, "Glass card");
+});
+t("collections: filter by source/collection, search by label and creator, use-text", () => {
+  const L = D.load(lib, cols).items.map(D.publicItem);
+  assert.deepStrictEqual(F.apply(L, { src: "collections" }).map((e) => e.id), [200001, 200002]);
+  assert.strictEqual(F.apply(L, { src: "mine" }).length, 5); assert.strictEqual(F.apply(L, { src: "partner" }).length, 0);
+  assert.deepStrictEqual(F.apply(L, { q: "a-001" }).map((e) => e.id), [200001]); assert.strictEqual(F.apply(L, { q: "ann" }).length, 2);
+  assert.strictEqual(F.apply(L, { collection: "Pack One" }).length, 2);
+  assert.strictEqual(F.useText(L.find((e) => e.id === 200001), "Merav"), "use design A-001 from the Pack One collection");
+  assert.strictEqual(F.useText({ id: 100003, origin: "partner", label: "M-3" }, "Merav"), "use Merav's design M-3");
+});
+t("collections: config key exists and renderer has Collections tab", () => {
+  assert.ok(fs.readFileSync(path.join(__dirname, "..", "src", "appConfig.js"), "utf8").includes("styleCollections"));
+  assert.ok(fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "designs.js"), "utf8").includes('"Collections"'));
+});
+
 Promise.all(pending).then(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`${n - fails}/${n} passed`);

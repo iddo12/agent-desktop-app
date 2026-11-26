@@ -1,0 +1,15 @@
+/* v1.164.0 Phone alerts: sidebar row + setup dialog */
+#phone-push-row { margin: 4px 0; font-size: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#phone-push-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+#phone-push-row .link-btn { background: none; border: 0; padding: 0; color: #6aa7ff; cursor: pointer; font-size: 12px; text-decoration: underline; }
+.pp-dialog { position: fixed; z-index: 9999; top: 12%; left: 50%; transform: translateX(-50%); width: min(520px, 92vw); max-height: 76vh; overflow: auto; background: #1b1d22; color: #e8e8e8; border: 1px solid #444; border-radius: 8px; box-shadow: 0 8px 32px rgba(0,0,0,.5); font-size: 13px; }
+.pp-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid #333; }
+.pp-body { padding: 10px 14px 14px; }
+.pp-body p, .pp-body ol { margin: 6px 0; line-height: 1.45; }
+.pp-body ol { padding-left: 20px; }
+.pp-topic { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.pp-topic code { background: #0f1013; padding: 4px 8px; border-radius: 4px; overflow-wrap: anywhere; user-select: all; }
+.pp-opts label { display: block; margin: 4px 0; }
+.pp-btns { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.pp-status { min-height: 18px; margin: 4px 0; color: #9fd29f; }
+.pp-body small { color: #aaa; display: block; margin-top: 6px; overflow-wrap: anywhere; }

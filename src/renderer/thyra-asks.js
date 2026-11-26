@@ -14,6 +14,13 @@
     var d = Math.floor(ms / 86400000); return d + (d === 1 ? " day" : " days");
   }
 
+  // exactly what the owner saw, as the seal binds it (attachments only when present, so asks without them are unchanged)
+  function shownOfRow(row) {
+    var o = { question: row.question, agent: row.agent, quick: row.quick || [], context: row.context || "", merav: !!row.merav, created: row.created || "" };
+    if (Array.isArray(row.attachments) && row.attachments.length) o.attachments = row.attachments;
+    return o;
+  }
+
   function create(opts) {
     var api = opts.api, el = opts.el, fmt = opts.fmt, onChange = opts.onChange || function () {}, clock = opts.now || Date.now, later = opts.later || setTimeout;
     var rows = [], showOlder = false, changedAt = 0, lastKey = "", busy = {}, done = [], expanded = {}, errors = {}, drafts = {}, cleared = [], showMaybe = false, showCleared = false;
@@ -43,7 +50,7 @@
       if (!ev || ev.isTrusted !== true) return null;
       if (busy[row.id] || settling()) return null;
       busy[row.id] = true; delete errors[row.id]; onChange();
-      var req = { id: row.id, shown: { question: row.question, agent: row.agent, quick: row.quick || [], context: row.context || "", merav: !!row.merav, created: row.created || "" } };
+      var req = { id: row.id, shown: shownOfRow(row) };
       return Promise.resolve().then(function () { return api.dockAskDismiss(req); }).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
         delete busy[row.id];
         if (r && r.ok) { rows = rows.filter(function (x) { return x.id !== row.id; }); note("Cleared (" + row.agent + "): no answer was sent", false); }
@@ -61,7 +68,7 @@
       if (!text) { errors[row.id] = "Type something first"; onChange(); return null; }
       if (busy[row.id] || settling() || !api.dockAskReply) return null;
       busy[row.id] = true; delete errors[row.id]; onChange();
-      var req = { id: row.id, text: text, keep: !!keep, shown: { question: row.question, agent: row.agent, quick: row.quick || [], context: row.context || "", merav: !!row.merav, created: row.created || "" } };
+      var req = { id: row.id, text: text, keep: !!keep, shown: shownOfRow(row) };
       return Promise.resolve().then(function () { return api.dockAskReply(req); }).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
         delete busy[row.id];
         if (r && r.ok) {
@@ -93,7 +100,7 @@
       if (!ev || ev.isTrusted !== true) return null;                      // scripted clicks never answer anything
       if (busy[row.id] || settling()) return null;
       busy[row.id] = true; delete errors[row.id]; onChange();
-      var req = { id: row.id, label: label, shown: { question: row.question, agent: row.agent, quick: row.quick || [], context: row.context || "", merav: !!row.merav, created: row.created || "" } };
+      var req = { id: row.id, label: label, shown: shownOfRow(row) };
       return Promise.resolve().then(function () { return api.dockAskAnswer(req); }).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
         delete busy[row.id];
         if (r && r.ok) {
@@ -122,8 +129,9 @@
         top.append(el("span", "ap-name", r.agent), el("span", "ap-wait", ageText(r.ageMs)));
         var q = el("div", expanded[r.id] ? "ap-q ap-open" : "ap-q", r.question);
         q.title = r.question + (r.context ? "\n\n" + r.context : ""); q.dir = "auto";
-        q.addEventListener("click", function (ev) { if (!ev.isTrusted) return; if (expanded[r.id]) delete expanded[r.id]; else expanded[r.id] = true; onChange(); });   // full text on click; hover shows it too
+        q.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { if (String(window.getSelection()).length) return; } catch (e) { }   /* v1.162.1: selecting text to copy it must not toggle/redraw */ if (expanded[r.id]) delete expanded[r.id]; else expanded[r.id] = true; onChange(); });   // full text on click; hover shows it too
         item.append(top, q);
+        if (root.AskAttach && r.attachments && r.attachments.length) item.append(root.AskAttach.render({ api: api, askId: r.id, attachments: r.attachments, el: el }));   // v1.156.0 links / thumbnails
         var btns = el("div", "ap-btns"), quick = r.quick || [];
         if (isNote(r)) { var gb = el("button", "ap-qbtn", "Got it"); gb.title = "Clear this note (nothing is sent to the agent)"; gb.disabled = !!busy[r.id] || set; gb.addEventListener("click", function (ev) { dismiss(ev, r); }); btns.append(gb); }
         else if (!quick.length) btns.append(el("span", "ap-msg", "No quick answers: write below or answer in the agent's chat."));

@@ -30,6 +30,7 @@
 <link rel="stylesheet" href="styles-tasklist.css">
 <link rel="stylesheet" href="styles-projects-nav.css">
 <link rel="stylesheet" href="styles-designs-nav.css">
+<link rel="stylesheet" href="styles-products-nav.css">
 <link rel="stylesheet" href="styles-rtl.css">
 <link rel="stylesheet" href="styles-loading.css">
 <link rel="stylesheet" href="styles-topbar.css">
@@ -39,6 +40,7 @@
   <link rel="stylesheet" href="styles-answer-once.css">
   <link rel="stylesheet" href="styles-fleet-pane.css">
   <link rel="stylesheet" href="styles-setup.css">
+  <link rel="stylesheet" href="styles-phone-push.css">
   <link rel="stylesheet" href="styles-bug-report.css">
   <link rel="stylesheet" href="styles-needs-setup.css">
 </head>
@@ -72,6 +74,7 @@
         <select id="plan-select" title="Which Claude subscription plan you're on - used to estimate the 5h usage badge when Anthropic's own real rate_limits figure isn't available yet"></select>
       </div>
       <div id="predict-pref-row" title="After an agent finishes, a likely reply appears as dim text in the message box. Tab (or Right-arrow) puts it in the box, Esc hides it. Nothing is ever sent for you. Uses a few Haiku tokens per suggestion; turn this off to stop all of it."><label><input type="checkbox" id="predict-pref-cb" checked> Predicted replies</label></div>
+      <div id="phone-push-row" title="Sends a short notification to your phone when an agent needs you or finishes. Only the agent's name and 'needs you' or 'finished' are ever sent, never any content. Off by default; each person on each computer has their own switch."><label><input type="checkbox" id="phone-push-cb"> Phone alerts</label> <button id="phone-push-setup" type="button" class="link-btn">Set up&hellip;</button></div>
       <div id="app-version"></div>
       <div id="claude-cli-version"></div>
     </aside>
@@ -281,6 +284,7 @@
   <script src="path-links.js"></script>
   <script src="renderer.js"></script>
   <script src="predict.js"></script>
+  <script src="phone-push.js"></script>
   <script src="../handoffDelivery.js"></script>
   <script src="../handoffLogic.js"></script>
   <script src="../keepGoing.js"></script>
@@ -288,6 +292,7 @@
   <script src="guards.js"></script>
   <script src="unsent-ledger.js"></script>
   <script src="approval-banner.js"></script>
+  <script src="ask-attach.js"></script>
   <script src="thyra-asks.js"></script>
   <script src="approvals-popup.js"></script>
   <script src="header-tasks.js"></script>
@@ -328,6 +333,7 @@
   <script src="contacts-nav.js"></script>
   <script src="projects-nav.js"></script>
   <script src="designs-nav.js"></script>
+  <script src="products-nav.js"></script>
   <script src="fleet-pane.js"></script>
   <script src="bug-report-strings.js"></script>
   <script src="bug-report.js"></script>

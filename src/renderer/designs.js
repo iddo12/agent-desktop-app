@@ -68,7 +68,8 @@
     const body = el("div", "dg-card-body");
     const line = el("div", "dg-card-line");
     line.append(el("b", "dg-name", e.name), el("span", "dg-chip dg-chip-" + e.status, e.status));
-    if (e.origin) line.appendChild(el("span", "dg-chip dg-chip-partner", S.partner || "partner"));
+    if (e.origin === "collection") { const ch = el("span", "dg-chip dg-chip-partner", e.creator || "collection"); ch.title = e.collection + (e.licence ? " (" + e.licence + ")" : ""); line.appendChild(ch); }
+    else if (e.origin) line.appendChild(el("span", "dg-chip dg-chip-partner", S.partner || "partner"));
     body.append(line, el("div", "dg-group", e.group || "(no group)"));
     if (e.tags.length) { const t = el("div", "dg-tags"); e.tags.slice(0, 6).forEach((x) => t.appendChild(el("span", "dg-tag", x))); body.appendChild(t); }
     if (e.palette.length) body.appendChild(renderSwatches(e.palette, false));
@@ -107,6 +108,7 @@
     if (e.palette.length) facts.appendChild(row("Palette", renderSwatches(e.palette, true)));
     if (e.tags.length) { const t = el("div", "dg-tags"); e.tags.forEach((x) => t.appendChild(el("span", "dg-tag", x))); facts.appendChild(row("Tags", t)); }
     if (e.notes) facts.appendChild(row("Notes", val(e.notes)));
+    if (e.origin === "collection") facts.appendChild(row("Collection", val(e.collection + (e.creator ? " by " + e.creator : "") + (e.licence ? " (" + e.licence + " licence)" : ""))));
     if (e.addedBy || e.added) facts.appendChild(row("Added", val([e.addedBy, (e.added || "").slice(0, 10)].filter(Boolean).join(", "))));
     const pcb = clipBadge(e); if (pcb) head.insertBefore(el("span", "dg-clip dg-clip-" + e.kind + " dg-clip-inline", pcb), head.children[2]);
     p.append(head, renderPreview(e, true), actions, facts);
@@ -145,7 +147,16 @@
       const on = (S.f.type || "all") === k;
       const b = btn(l, "dg-seg-b" + (on ? " dg-on" : ""), () => { S.f.type = k; S.onFilter(false); }); b.setAttribute("aria-pressed", on ? "true" : "false"); seg.appendChild(b);
     });
-    const q = el("input", "dg-search"); q.type = "search"; q.placeholder = "Search name, tag, #number, M-number..."; q.value = S.f.q || ""; q.setAttribute("aria-label", "Search designs");
+    if (S.items && S.items.some((e) => e.origin === "collection")) {
+      const sg = el("div", "dg-seg"); sg.setAttribute("role", "group"); sg.setAttribute("aria-label", "Source");
+      [["all", "Everything"], ["mine", "Mine"], ["partner", S.partner || "Partner"], ["collections", "Collections"]].forEach(([k, l]) => {
+        const on = (S.f.src || "all") === k;
+        const b = btn(l, "dg-seg-b" + (on ? " dg-on" : ""), () => { S.f.src = k; S.onFilter(false); }); b.setAttribute("aria-pressed", on ? "true" : "false"); sg.appendChild(b);
+      });
+      bar.appendChild(sg);
+      if ((S.f.src || "all") === "collections") bar.appendChild(selectOf("Collection", "collection", F.facets(S.items.filter((e) => e.origin === "collection"), "collection"), S, "All collections"));
+    }
+    const q = el("input", "dg-search"); q.type = "search"; q.placeholder = "Search name, tag, #number, M-number, MD-001..."; q.value = S.f.q || ""; q.setAttribute("aria-label", "Search designs");
     q.addEventListener("input", () => { S.f.q = q.value; S.onFilter(true); });
     bar.append(seg, selectOf("Group", "group", F.facets(S.items, "group"), S, "All groups"), selectOf("Tag", "tag", F.facets(S.items, "tags"), S, "All tags"),
       selectOf("Status", "status", F.facets(S.items, "status"), S, "Any status"), q);
@@ -180,7 +191,7 @@
   view.append(headHost, split, toast);
   document.getElementById("main-panel").appendChild(view);
 
-  const S = { items: null, shown: null, reason: "", loading: false, canSync: false, partner: "", syncing: false, syncMsg: "", syncOk: false, openId: null, f: { type: "all", group: "", tag: "", status: "", q: "" } };
+  const S = { items: null, shown: null, reason: "", loading: false, canSync: false, partner: "", syncing: false, syncMsg: "", syncOk: false, openId: null, f: { src: "mine", type: "all", group: "", tag: "", status: "", q: "" } };
   let open = false, navEl = null, toastTimer = null, qTimer = null;
 
   function say(msg) { toast.textContent = msg; toast.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.add("hidden"), 2600); }
@@ -212,7 +223,7 @@
     if (typing) { clearTimeout(qTimer); qTimer = setTimeout(() => { recompute(); paintHead(); paintBody(); }, 120); return; }   // typing: redraw cards only, the search box keeps focus
     render();
   };
-  S.onClear = () => { S.f = { type: "all", group: "", tag: "", status: "", q: "" }; render(); };
+  S.onClear = () => { S.f = { src: "mine", type: "all", group: "", tag: "", status: "", q: "" }; render(); };
   S.onOpen = (id) => { S.openId = S.openId === id ? null : id; markSel(); paintPanel(); };
   S.onClosePanel = () => { S.openId = null; markSel(); paintPanel(); };
   S.onCopy = (text) => {

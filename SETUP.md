@@ -25,6 +25,8 @@ Easiest route: open Agent Desktop > Setup and press the button of each feature; 
 - pcHealthScript (file): pc_health.py  [env AGENT_DESKTOP_PC_HEALTH_SCRIPT]
 - toolsCatalogue (file): Tools catalogue (tools.json)  [env AGENT_DESKTOP_TOOLS_CATALOGUE]
 - styleLibrary (folder): My Designs library folder (holds styles.json)  [env AGENT_DESKTOP_STYLE_LIBRARY]
+- styleCollections (folder): My Designs: third-party collections folder (one subfolder per collection, each with styles.json)  [env AGENT_DESKTOP_STYLE_COLLECTIONS]
+- productsLibrary (folder): Products library folder (holds products.json: the physical products we are developing)  [env AGENT_DESKTOP_PRODUCTS_LIBRARY]
 - toolsGradesFile (file): Tools: grades file for the All programs tab (grades.json)  [env AGENT_DESKTOP_TOOLS_GRADES_FILE]
 - toolsBasketLabel (text): Tools: heading of the first group of tools (the one your catalogue marks with basket "acmeco")  [env AGENT_DESKTOP_TOOLS_BASKET_LABEL]
 - financeVault (folder): Finance folder  [env AGENT_DESKTOP_FINANCE_VAULT]
@@ -128,6 +130,10 @@ toolsCatalogue = tools.json (default <sharedTools>/tools/tools.json); toolsAllow
 ### designs - My Designs
 Needs: styleLibrary
 styleLibrary = the folder with styles.json (schema lensvid.style_library: styles[] with id, name, group, type motion|still, kind, tags, preview (relative file: png/jpg/webp/gif/mp4/webm), source, reference, palette, status draft|approved); default <workspaceRoot>/shared_assets/style_library. The page is read only. To let the "Open source folder" button work, the design's source folder must be under the workspace folder or one of openPathRoots / outputRoots.
+
+### products - My Products
+Needs: productsLibrary
+productsLibrary = the folder with products.json (list "products": id int, name, stage idea|cad|prototype|released, summary, notes, images[] relative png/jpg/webp/gif, first = cover, tags[], added); default <workspaceRoot>/shared_assets/products. Read only page; maintain it with shared_tools/products/products.py (add / set-stage / list).
 
 ### library - Library
 Needs: workspaceRoot

@@ -65,6 +65,7 @@ const appUpdate = require("./app-update");
 // consts further down (UI_FLAGS_PATH, SENT_LOG_PATH, the watchdog logs) - they
 // are evaluated at require time, so redirecting later would leave half this
 // instance writing into the live instance's state.
+if (!testMode.TEST_MODE) { try { app.setAppUserModelId("com.owner.agentdesktop"); } catch (e) { /* taskbar grouping only */ } }   // 2026-11-21: own identity so the taskbar button takes the window icon
 if (testMode.TEST_MODE) {
   try {
     // A distinct AppUserModelID keeps Windows from grouping the sandbox under
@@ -1151,7 +1152,7 @@ function createWindow() {
     const mwLater = () => { clearTimeout(mwTimer); mwTimer = setTimeout(mwSave, 500); };
     mw.on("move", mwLater); mw.on("resize", mwLater); mw.on("maximize", mwLater); mw.on("unmaximize", mwLater); mw.on("close", () => { clearTimeout(mwTimer); mwSave(); });
     const mwReapply = () => { try { if (mwBounds && !mw.isDestroyed() && !mw.isMaximized()) mw.setBounds(mwBounds); } catch (e) { /* cosmetic */ } };
-    mw.once("ready-to-show", () => { mwReapply(); setTimeout(mwReapply, 300); if (mwSaved.maximized) { try { mw.maximize(); } catch (e) { /* cosmetic */ } } });
+    mw.once("ready-to-show", () => { try { mw.setIcon(path.join(__dirname, "..", "build", testMode.TEST_MODE && !demo.ON ? "icon-sandbox.ico" : "icon.ico")); } catch (e) { /* icon only: taskbar button was blank 2026-11-21 */ } mwReapply(); setTimeout(mwReapply, 300); if (mwSaved.maximized) { try { mw.maximize(); } catch (e) { /* cosmetic */ } } });
     setTimeout(() => { mwSettled = true; mwSave(); }, 2500);
   }
   // v1.76.0: AGENT_DESKTOP_HIDDEN=1 (sandbox only) keeps the window unshown so a measurement run never
@@ -1735,6 +1736,16 @@ ipcMain.handle("read-long-message", (event, { filePath }) => {
 
 ipcMain.handle("save-long-message", (event, { text }) => {
   fs.mkdirSync(LONG_MESSAGE_DIR, { recursive: true });
+  // 2026-11-21 (Security): these plain files can hold sensitive text (a Health intake sat there 10-10), so drop any older
+  // than 7 days on every save; the bubble just keeps its current text for an old one (read-long-message returns null).
+  try {
+    const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+    for (const f of fs.readdirSync(LONG_MESSAGE_DIR)) {
+      if (!/^message-\d+-[a-z0-9]+\.txt$/.test(f)) continue;
+      const p = path.join(LONG_MESSAGE_DIR, f);
+      if (fs.statSync(p).mtimeMs < cutoff) fs.unlinkSync(p);
+    }
+  } catch (e) { /* cleanup is best effort, never block sending */ }
   const filePath = path.join(LONG_MESSAGE_DIR, `message-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`);
   fs.writeFileSync(filePath, text, "utf-8");
   return filePath;
@@ -3460,6 +3471,7 @@ async function checkApprovalBlocked() {
   }
   notifyApprovalsChanged();
   try { approvalWaitAlerts(now); } catch (e) { logStuckWatchdog("approval-toast: " + (e && e.message)); }
+  try { if (phonePush) phonePush.onScan(approvalPending, states, now); } catch (e) { logStuckWatchdog("phone-push: " + (e && e.message)); }   // v1.164.0
 }
 // v1.162.0 (Merav friction review item 1): after 60 s on a permission prompt the owner gets a toast (click = that agent's tab + the dock)
 // and the lead agent gets one note. Decision logic: src/approvalToast.js. Never answers anything.
@@ -3747,6 +3759,8 @@ function initApprovalsDock() {
       let shotBusy = false, shotGone = 0;
       const shotTimer = setInterval(() => {
         const w = approvalsWin; if (shotBusy || !w || w.isDestroyed()) return;
+        // v1.167.2: a `tasklist` every 3 s on a 700-process PC was constant churn; nothing to do unless THYRA is on top or in capture mode
+        if (!w.__thyraCapture && !w.__thyraWantTop && !w.isAlwaysOnTop()) return;
         shotBusy = true;
         require("child_process").execFile("tasklist", ["/NH", "/FO", "CSV"], { windowsHide: true, timeout: 5000, maxBuffer: 4 * 1024 * 1024 }, (err, out) => {
           shotBusy = false;
@@ -3761,7 +3775,7 @@ function initApprovalsDock() {
             }
           } catch (e) { /* cosmetic */ }
         });
-      }, 3000);
+      }, 8000);
       shotTimer.unref();
     }
     app.on("will-quit", () => { try { globalShortcut.unregisterAll(); } catch (e) { /* quitting */ } });
@@ -4109,29 +4123,15 @@ try {
     loadRelease: () => { try { if (loadGovernor) loadGovernor.unreserve(); } catch (e) { /* cosmetic */ } },
     loadWait: (agentPath) => { if (!loadGovernor) return false; const r = loadGovernor.admit("nudge", { label: path.basename(String(agentPath || "")) }); return !r.ok; }, // v1.127.0: the nudge waits for a slot
     readFile: (f) => fs.readFileSync(f, "utf-8").slice(0, 200000),
-    // v1.74.0: relentless mode still stops at the usage hard stop (7d or 5h >= 95%); fail-open (false) on any error
+    // v1.74.0: the usage hard stop binds plain mode only since v1.161.1; it (7d or 5h >= 95%); fail-open (false) on any error
     usageHardStop: () => {
       try {
         const c = require("./archive").getConfirmedRateLimits();
         // v1.75.3: the stop level is config-driven (userData\hardstop.json {"pct": 99}); default and fallback 95. Delete the file to revert.
         let lim = 95;
         try { const hv = Number(JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "hardstop.json"), "utf-8").replace(/^﻿/, "")).pct); if (hv >= 80 && hv <= 100) lim = hv; } catch (e) { /* no file: 95 */ }
-        const hi = (x) => !!(x && typeof x.usedPct === "number" && x.usedPct >= lim);
-        if (c && (hi(c.sevenDay) || hi(c.fiveHour))) return true;
-        // COO review 2026-10-05: the confirmed reading is often old, so also read the usage model's own estimate
-        // (real reading + usage since) whatever its age, as long as its window has not reset. Either source >= 95% stops.
         const um = JSON.parse(fs.readFileSync(testGuard.usageNowPath(), "utf-8").replace(/^﻿/, ""));
-        const nowMs = Date.now();
-        // 2026-10-06: the model's last real reading was 17 h old when it said 94.7% against a real ~100%. When that reading is
-        // older than 60 min the estimate is only an estimate, so it stops 3 points early (92 for a 95 stop). Missing age = stale.
-        const ageMin = um.lastReading && typeof um.lastReading.ageMin === "number" ? um.lastReading.ageMin : Infinity;
-        const modelLim = ageMin > 60 ? lim - 3 : lim;
-        return ["7d", "5h"].some((k) => {
-          const w = um.windows && um.windows[k];
-          if (!w || typeof w.usedPct !== "number" || w.usedPct < modelLim) return false;
-          if (w.resetsAt && Date.parse(w.resetsAt) < nowMs) return false;
-          return true;
-        });
+        return require("./usageHardStop").hardStop(c, um, lim, Date.now());   // v1.160.1: honours the owner's full-throttle override (7d term ignored)
       } catch (e) { return false; }
     },
     storage: {
@@ -5280,12 +5280,38 @@ ipcMain.handle("list-open-questions", () => {
   try { names = fs.readdirSync(dir); } catch (e) { return out; }
   for (const f of names) {
     if (!/^[\w.-]+\.json$/.test(f)) continue;
-    try { const d = JSON.parse(fs.readFileSync(path.join(dir, f), "utf-8").replace(/^\uFEFF/, "")); if (d && d.id && d.agent && d.question) out.push(d); } catch (e) { /* half-written or bad file: skip */ }
+    try { const d = JSON.parse(fs.readFileSync(path.join(dir, f), "utf-8").replace(/^\uFEFF/, "")); if (d && d.id && d.agent && d.question) { if (d.attachments !== undefined) d.attachments = require("./askAttachments").normalize(d.attachments); out.push(d); } } catch (e) { /* half-written or bad file: skip */ }
   }
   // 2026-11-05: was slice(0,100), which hid every ask past the 100th file name (163 open): the confirm window and inline cards said
   // "already answered or withdrawn" for the newest ones. Newest first, generous cap.
   out.sort((a, b) => String(b.id).localeCompare(String(a.id)));
   return out.slice(0, 1000);
+});
+// v1.156.0 ASK ATTACHMENTS (src/askAttachments.js has the rules): a click on a link / file / folder / image attached to an ask. The renderer sends only {askId, index};
+// main re-reads the ask file through a descriptor and opens what the file says (links: http/https only; files/folders: the same pipeline as clickable paths).
+// In a test instance nothing is launched: opens are recorded in ask-attach-stub.jsonl (userData).
+let askAttachSvc = null;
+function getAskAttachSvc() {
+  if (askAttachSvc) return askAttachSvc;
+  const AA = require("./askAttachments"), { nativeImage } = require("electron");
+  const stub = (rec) => { try { fs.appendFileSync(path.join(app.getPath("userData"), "ask-attach-stub.jsonl"), JSON.stringify(Object.assign({ t: Date.now() }, rec)) + "\n"); } catch (e) { /* ignore */ } };
+  askAttachSvc = AA.createService({
+    readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
+    opener: testMode.TEST_MODE ? { check: (p) => pathOpener.check(p), open: async (p) => { const c = pathOpener.check(p); if (!c.ok) return { ok: false, error: c.why }; stub({ open: c.real, kind: c.kind }); return { ok: true }; } } : pathOpener,
+    openExternal: (u) => { if (testMode.TEST_MODE) { stub({ openExternal: u }); return Promise.resolve(); } return shell.openExternal(u); },
+    image: AA.electronImage(nativeImage),
+    statSize: (p) => fs.statSync(p).size,
+    dims: (p) => AA.fileDims(p),
+  });
+  return askAttachSvc;
+}
+ipcMain.handle("ask-attach-open", async (event, askId, index) => {
+  if (!isApprovalsSender(event)) return { ok: false, error: "not allowed" };
+  return getAskAttachSvc().open(String(askId || ""), index);
+});
+ipcMain.handle("ask-attach-thumb", async (event, askId, index, big) => {
+  if (!isApprovalsSender(event)) return { ok: false, error: "not allowed" };
+  return getAskAttachSvc().thumb(String(askId || ""), index, big === true);
 });
 ipcMain.handle("resolve-open-question", (event, id) => {
   if (!/^[\w-]+$/.test(String(id || ""))) return false;
@@ -5733,6 +5759,18 @@ try {
 } catch (e) {
   console.error("my designs failed to load:", e && e.code);
 }
+// v1.165.0 Products (read only): handler only; the library is read on each open of the page.
+try {
+  require("./productsMain").init({
+    ipcMain,
+    getMainWindow: () => mainWindow,
+    cfg: require("./appConfig"),
+    disabled: () => demo.ON,
+    log: (line) => console.log("[products] " + line),
+  });
+} catch (e) {
+  console.error("products failed to load:", e && e.code);
+}
 ipcMain.handle("approve-telegram-tasks", (event, { ids }) => overview.approveTelegramTasks(ids)); // v1.121.0: bridge folder + python from Setup (feature "telegram")
 
 // v1.76.0: the account-wide usage scan runs in a worker thread (src/usageWorker.js) with its per-file
@@ -5824,7 +5862,12 @@ ipcMain.handle("notify-send-failed", (event, { agentPath, text, info }) => {
   let scr = null;
   try { scr = screenStateFor(agentPath, String(text || "").slice(-40), text); } catch (e) {}
   try {
-    if (Notification.isSupported() && !(scr && scr.cause === "queued")) {
+    // 2026-11-15: a stuck agent with many queued messages fired ~200 toasts in 4 minutes (each retry of each message) - one per agent per 5 min.
+    const nowMs = Date.now();
+    global.__sendFailToastAt = global.__sendFailToastAt || new Map();
+    const toastOk = nowMs - (global.__sendFailToastAt.get(agentPath) || 0) > 5 * 60 * 1000;
+    if (toastOk) global.__sendFailToastAt.set(agentPath, nowMs);
+    if (toastOk && Notification.isSupported() && !(scr && scr.cause === "queued")) {
       const agentName = path.basename(agentPath);
       const preview = (text || "").replace(/\s+/g, " ").trim().slice(0, 120);
       const n = new Notification({
@@ -5898,6 +5941,20 @@ try {
   require("./predictMain").init({ ipcMain, app, getMainWindow: () => mainWindow, privateCliDir, testMode: testMode.TEST_MODE });
 } catch (e) {
   console.error("predict failed to load:", e);
+}
+
+// v1.164.0 PHONE ALERTS: a short ntfy push ("<agent> needs you" / "<agent> finished") when the owner switches it on in the sidebar. Default OFF,
+// per user, text limited to agent name + fixed phrase (src/phonePush.js). A fault here only disables the feature.
+let phonePush = null;
+try {
+  phonePush = require("./phonePushMain").init({
+    ipcMain, app, safeStorage: require("electron").safeStorage, getMainWindow: () => mainWindow, testMode: testMode.TEST_MODE,
+    openQuestionsDir: () => openQuestionsDir(), log: (l) => logStuckWatchdog(l),
+    knownAgents: () => listAgents({ noAvatar: true }).map((a) => a.folderName),
+    agentName: (p) => { try { const a = listAgents({ noAvatar: true }).find((x) => x.path === p); return (a && (a.displayName || a.folderName)) || path.basename(p); } catch (e) { return path.basename(p); } },
+  });
+} catch (e) {
+  console.error("phone alerts failed to load:", e);
 }
 
 try {

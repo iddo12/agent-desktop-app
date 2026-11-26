@@ -8,7 +8,7 @@
 // Protocol agents can use (honoured exactly, no guessing): a final line `BLOCKED: <reason>` or `DONE: <summary>`.
 // v1.74.0 "relentless" mode (the owner's order "keep working regardless", set per agent or fleet-wide from the UI): DONE / BLOCKED /
 // questions / plain reports are answered with a NEXT-PROJECT nudge instead of silence. The only exits are the final line
-// `NOTHING-LEFT: <reason>` (honoured in ALL modes), the fleet throttle HOLD, the usage hard stop (>=95%), and the safety rails.
+// `NOTHING-LEFT: <reason>` (honoured in ALL modes), the fleet throttle HOLD, the usage hard stop (>=95%, plain mode only since v1.161.1), and the safety rails.
 // No I/O here: transcript lines, throttle state and clocks are passed in, so everything is deterministic.
 (function (root) {
   "use strict";
@@ -73,7 +73,7 @@
     retryAfterMs: 3 * 60 * 1000,   // a nudge that never landed is retried after this (max 2 retries)
   };
 
-  // v1.74.0: ceilings in relentless mode - raised, but still ceilings (HOLD and the usage hard stop win over everything)
+  // v1.74.0: ceilings in relentless mode - raised, but still ceilings (HOLD wins over everything; the usage hard stop binds plain mode only since v1.161.1)
   const LIMITS_RELENTLESS = Object.assign({}, LIMITS, {
     maxConsecutive: 12, maxPerWindow: 40, maxAgeMs: 24 * 60 * 60 * 1000, warmupMs: 2 * 60 * 1000, minGapMs: 90 * 1000, globalGapMs: 30 * 1000,
   });
@@ -367,7 +367,9 @@
     if (cls.verdict !== "nudge") return cls;
     if (age < LIMITS.quietMs) return none("settling", { defer: true });
     if (h && !h.systemish && c.now - h.ts < LIMITS.humanQuietMs) return none("a person typed " + Math.round((c.now - h.ts) / 1000) + " s ago", { defer: true });
-    if (c.usageHardStop) return { verdict: "blocked", reason: "usage hard stop (>=95%)" };
+    // v1.161.1 (owner, 2026-11-15): "keep working regardless" means regardless of the weekly budget. Only the owner, Optimization (stop/pause),
+    // a real API wall (rate limit / auth, handled as a halt) or nothing left to do ends it. The usage hard stop applies to plain mode only.
+    if (c.usageHardStop && !rel) return { verdict: "blocked", reason: "usage hard stop (>=95%)" };
     // v1.74.3 (owner, 2026-10-05): the "keep working regardless" order overrides the usage throttle HOLD (it fires at 85% of the week);
     // the usage hard stop above (>= 95%) is the limit instead. The CPU guard hold ("CPUHOLD") protects the PC and wins in every mode.
     if (c.throttle === "CPUHOLD") return { verdict: "blocked", reason: "CPU guard hold: the PC is overloaded" };

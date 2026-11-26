@@ -112,6 +112,12 @@ const FEATURES = [
     agentHelp: "styleLibrary = the folder with styles.json (schema lensvid.style_library: styles[] with id, name, group, type motion|still, kind, tags, preview (relative file: png/jpg/webp/gif/mp4/webm), source, reference, palette, status draft|approved); default <workspaceRoot>/shared_assets/style_library. The page is read only. To let the \"Open source folder\" button work, the design's source folder must be under the workspace folder or one of openPathRoots / outputRoots.",
   },
   {
+    id: "products", group: "daily", title: "My Products", tileId: "products", wired: true, requires: ["productsLibrary"],
+    steps: [step("productsLibrary", "folder", "Products library folder", "The folder that holds products.json and the pictures of the physical products you are developing.")],
+    help: "A gallery of the physical products you are developing (pictures of the product or its CAD design). Tabs: All, Ideas (concept only), CAD (design exists only as CAD), Prototype (a physical prototype exists), Released (on sale). READ FIRST: agents add products with shared_tools/products/products.py; the page is read only.",
+    agentHelp: "productsLibrary = the folder with products.json (list \"products\": id int, name, stage idea|cad|prototype|released, summary, notes, images[] relative png/jpg/webp/gif, first = cover, tags[], added); default <workspaceRoot>/shared_assets/products. Read only page; maintain it with shared_tools/products/products.py (add / set-stage / list).",
+  },
+  {
     id: "library", group: "daily", title: "Library", tileId: "library", wired: true, requires: ["workspaceRoot"],
     steps: [CORE],
     help: "Documents, images and projects your agents made. It looks in the folders under your workspace folder.",

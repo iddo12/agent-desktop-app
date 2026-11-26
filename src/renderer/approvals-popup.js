@@ -31,6 +31,7 @@
     if (k !== shownKey) { shownKey = k; changedAt = Date.now(); setTimeout(draw, 1100); }   // buttons stay disabled for 1 s after the list changes, so a click cannot land on a different set than the one the owner was looking at
     const sig = tab + "|" + lastCounts + "|" + k + "|" + (asks ? asks.sig() : "") + "|" + collapsed + "|" + onTop + "|" + busy + "|" + (Date.now() - changedAt < 1000) + "|" + Array.from(msgs.entries()).join(",");
     if (sig === lastDraw) { b.querySelectorAll(".ap-wait").forEach((w, i) => { if (items[i]) w.textContent = fmt(Date.now() - items[i].since); }); return; }
+    try { const sl = window.getSelection(); if (sl && !sl.isCollapsed && b.contains(sl.anchorNode)) return; } catch (e) { }   // v1.162.1: never repaint under a text selection (it would wipe it before Ctrl+C)
     lastDraw = sig;
     const settling = Date.now() - changedAt < 1000;
     const ae = document.activeElement, keepRid = ae && ae.classList && ae.classList.contains("ap-reply-in") && ae.dataset ? ae.dataset.rid : "", keepSel = keepRid ? [ae.selectionStart, ae.selectionEnd] : null;   // typing must survive a repaint (critic S6)
