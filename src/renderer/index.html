@@ -40,6 +40,7 @@
   <link rel="stylesheet" href="styles-fleet-pane.css">
   <link rel="stylesheet" href="styles-setup.css">
   <link rel="stylesheet" href="styles-bug-report.css">
+  <link rel="stylesheet" href="styles-known-problems.css">
   <link rel="stylesheet" href="styles-needs-setup.css">
 </head>
 <body>
@@ -57,6 +58,7 @@
       <button id="update-available-btn" class="hidden"></button>
       <div id="interfering-service-warning" class="hidden"></div>
       <div id="claude-cli-warning" class="hidden"></div>
+      <div id="known-problems" class="hidden" role="status" aria-live="polite"></div>
       <div id="agent-groups-note" class="hidden">
         <div class="note-body">
           Groups are a <strong>visual aid only</strong>. They don't set which agent
@@ -331,6 +333,8 @@
   <script src="fleet-pane.js"></script>
   <script src="bug-report-strings.js"></script>
   <script src="bug-report.js"></script>
+  <script src="known-problems-strings.js"></script>
+  <script src="known-problems.js"></script>
   <script src="setup-strings.js"></script>
   <script src="setup.js"></script>
   <script src="needs-setup.js"></script>

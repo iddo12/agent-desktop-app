@@ -153,6 +153,12 @@ contextBridge.exposeInMainWorld("api", {
     create: (form) => ipcRenderer.invoke("bug-report-create", form),
     openFolder: () => ipcRenderer.invoke("bug-report-open-folder", {}),
   },
+  knownProblems: { // v1.165.0 Known problems (src/knownProblemsMain.js): only catalog ids go out; the fix address is chosen in main.
+    current: () => ipcRenderer.invoke("known-problems-current", {}),
+    dismiss: (id) => ipcRenderer.invoke("known-problem-dismiss", { id }),
+    fix: (id) => ipcRenderer.invoke("known-problem-fix", { id }),
+    onProblem: (cb) => { const h = (_e, p) => { try { cb(p); } catch (e) { /* listener error stays in the renderer */ } }; ipcRenderer.on("known-problem", h); return () => ipcRenderer.removeListener("known-problem", h); },
+  },
   setUiFlag: (key, value) => ipcRenderer.invoke("ui-flag-set", { key, value }),
   getAppVersion: () => ipcRenderer.invoke("get-app-version"),
   // Update & restart (v1.58.0) - see src/app-update.js.

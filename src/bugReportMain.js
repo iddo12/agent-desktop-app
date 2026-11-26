@@ -127,7 +127,7 @@ function register(deps) {
         const own = path.join(deps.userDataDir, "bug-reports");
         (deps.fs || require("fs")).mkdirSync(own, { recursive: true });
         const w2 = br.write(bundle, own, { fs: deps.fs });
-        if (w2.ok) { state.lastDir = w2.dir; return { ok: true, dir: w2.dir, zip: w2.zip, files: w2.files, fellBack: true, reason: "desktop-blocked" }; }
+        if (w2.ok) { state.lastDir = w2.dir; try { if (deps.reportProblem) deps.reportProblem({ source: "write", code: "EPERM", protectedFolder: true }); } catch (e) { /* v1.165.0 banner is optional */ } return { ok: true, dir: w2.dir, zip: w2.zip, files: w2.files, fellBack: true, reason: "desktop-blocked" }; }
       } catch (e) { /* fall through to the original error */ }
     }
     if (!w.ok) return w.error === "cannot-write" ? { ok: false, error: "cannot-write", hint: w.hint || (state.destDir ? "blocked-by-windows" : undefined) } : w;   // an explicitly picked folder never falls back silently
