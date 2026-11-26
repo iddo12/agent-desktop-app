@@ -133,8 +133,46 @@
       done.append(el("h2", null, T("doneTitle")), el("p", null, T("doneText")));
       if (r.fellBack) done.append(el("p", "br-note", T("fellBack")));
       done.append(l1, l2, row);
+      if (info.canSend && r.sendToken) {   // v1.169.0: optional upload, only after the consent screen below
+        const offerBtn = el("button", "br-btn", T("sendOffer")); offerBtn.type = "button";
+        offerBtn.addEventListener("click", () => showSend(r.sendToken));
+        row.insertBefore(offerBtn, closeBtn);
+      }
       dlg.appendChild(done); open2.focus();
     });
+
+    // v1.169.0 consent screen: every file by name and size, the picture itself, where it goes. One press of Send = one upload.
+    async function showSend(token) {
+      const ci = await api.sendInfo(token);
+      dlg.textContent = "";
+      const box = el("div", "br-done");
+      const smsg = el("div", "br-msg"); smsg.setAttribute("role", "status");
+      const closeBtn = el("button", "br-btn", T("close")); closeBtn.type = "button"; closeBtn.addEventListener("click", close);
+      if (!ci || !ci.ok) { smsg.textContent = err(ci); smsg.className = "br-msg br-bad"; const r0 = el("div", "br-actions"); r0.append(closeBtn); box.append(el("h2", null, T("sendTitle")), smsg, r0); dlg.appendChild(box); closeBtn.focus(); return; }
+      const h2 = el("h2", null, T("sendTitle")); h2.id = "bugreport-title";
+      box.append(h2, el("p", null, T("sendIntro")));
+      const ul = el("ul", "br-sendlist");
+      for (const f of ci.files) {
+        const li = el("li"); const nm = el("code", null, f.name); nm.setAttribute("dir", "ltr");
+        li.append(nm, el("span", null, " " + f.bytes + " " + T("bytes")));
+        if (f.image) { const im = document.createElement("img"); im.className = "br-sendshot"; im.alt = f.name; im.src = f.image; li.append(im); }
+        ul.appendChild(li);
+      }
+      const host = el("code", "br-dest", ci.host); host.setAttribute("dir", "ltr");
+      const l1 = el("div", "br-line"); l1.append(el("span", null, T("sendTo") + " "), host, el("span", null, " " + T("sendTotal") + " " + ci.total + " " + T("bytes")));
+      const go = el("button", "br-btn br-primary", T("sendBtn")); go.type = "button";
+      const back = el("button", "br-btn", T("sendBack")); back.type = "button"; back.addEventListener("click", close);
+      const row = el("div", "br-actions"); row.append(go, back);
+      go.addEventListener("click", async () => {
+        go.disabled = true; back.disabled = true; smsg.textContent = T("sending"); smsg.className = "br-msg";
+        const res = await api.send(token);
+        go.remove(); back.disabled = false; back.textContent = T("close");
+        if (res && res.ok) { box.textContent = ""; const idc = el("code", "br-dest", res.id); idc.setAttribute("dir", "ltr"); const r2 = el("div", "br-actions"); r2.append(closeBtn); box.append(el("h2", null, T("sentTitle")), el("p", null, T("sentText")), idc, r2); closeBtn.focus(); return; }
+        smsg.textContent = err(res) + " " + T("sendFailed"); smsg.className = "br-msg br-bad";
+      });
+      box.append(ul, l1, el("p", "br-note", T("sendKeep")), smsg, row);
+      dlg.appendChild(box); back.focus();
+    }
 
     dlg.append(h, el("p", "br-intro", T("intro")), whatLbl, what, el("div", "br-hint", T("whatHint")), stepsLbl, steps, el("h3", null, T("included")), list, previewBox, dest, msg, actions);
     overlay.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } });
