@@ -20,3 +20,9 @@ Branch `se/known-problems` (Software Engineering, for Security review). Scope: `
 **Verified:** `npm test` passes in full (exit 0). The sandbox smoke (`E:\Claude work\Software Engineering\ad_known_problems\smoke.js`, real Electron in TEST MODE, Playwright clicks) passes 8/8: two cards, Fix writes the stub line, Dismiss, a forged id refused, Hebrew RTL after reload, no page errors. Screenshots at 1400 and 390 were looked at.
 
 **For the AD CLAUDE.md (merger):** "v1.165.0 Known problems: catalog `src/knownProblems.js` (add a row + words in `known-problems-strings.js` en+he + a FIX_TARGETS entry matching SAFE_TARGET); main hook `reportKnownProblem(signal)`; test with `AGENT_DESKTOP_KP_SIMULATE`."
+
+**Node check and limited PATH (Security condition 1, checked 2026-11-26):** the startup check uses `launchEnv.node()`. That tries the appConfig `nodeExe` setting, then `where node.exe`, then the registry (Node.js install folder), then `%ProgramFiles%` / `%ProgramW6432%` / `%LOCALAPPDATA%\Programs\nodejs`. Tested on the owner's PC:
+- PATH cut to `C:\Windows\system32;C:\Windows` (a scheduled-task-like start): node found at `C:\Program Files\nodejs\node.exe`, npm next to it.
+- PATH cut and ProgramFiles/ProgramW6432/LOCALAPPDATA pointed at a missing folder: still found through the registry.
+
+So no false card here. On a clean machine with the installer and no Node.js, the card is correct: the app needs Node for its npm dependency installs (Electron's built-in Node is not a `node.exe` that npm can use). A person who has Node in an unusual folder can set `nodeExe` in Setup, and the card then stops.
