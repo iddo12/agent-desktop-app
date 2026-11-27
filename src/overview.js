@@ -223,6 +223,8 @@ function getAgentOverview(agents, sessionCwdFor, dialogOpenFor) {
       hidden: !!a.hidden,   // v1.140.0 hiddenAgents setting (the all-agents triage view leaves these out)
       state,
       sinceMs: activity.sinceMs,
+      lastToolName: activity.lastToolName || "",   // v1.171.0 heartbeat
+      quietMs: activity.quietMs || 0,
       attention,
       dialogOpen: typeof dialogOpenFor === "function" ? !!dialogOpenFor(a.path) : false,
       context,

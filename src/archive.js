@@ -553,12 +553,12 @@ function blocksFromEntries(fileEntries) {
 // kept going on its own after a prior end_turn (autonomous multi-step work).
 // Non-message entry types (attachment, metadata) are ignored.
 function getSessionActivity(sessionCwd) {
-  const { lastHumanTs, lastEndTurnTs, last, lastSessionId } = memoByFiles(
+  const { lastHumanTs, lastEndTurnTs, last, lastSessionId, lastTool } = memoByFiles(
     "activity:" + sessionCwd,
     findJsonlFiles(sessionCwd),
     () => readActivitySummary(sessionCwd)
   );
-  return finishSessionActivity(lastHumanTs, lastEndTurnTs, last, lastSessionId);
+  return finishSessionActivity(lastHumanTs, lastEndTurnTs, last, lastSessionId, lastTool);
 }
 
 // 2026-10-02: incremental. A live agent's transcript grows every few seconds and can be 16 MB+;
@@ -569,7 +569,7 @@ function getSessionActivity(sessionCwd) {
 // identical to a full re-parse. A shrunk/replaced file (size < offset) restarts from zero.
 const activityFileState = new Map(); // path -> { offset, carryBuf, ino, st: summary }
 function newActivityState() {
-  return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null, latestTs: -Infinity };
+  return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null, latestTs: -Infinity, lastTool: null };
 }
 function foldActivityLine(st, line) {
   if (!line.trim()) return;
@@ -589,6 +589,8 @@ function foldActivityObj(st, obj) {
     const toolBlock = Array.isArray(c) ? c.find((b) => b && b.type === "tool_use") : null;
     const toolUse = !!toolBlock;
     if (st.last == null || ts >= st.last.ts) st.last = { ts, done, toolUse, toolName: toolBlock ? String(toolBlock.name || "") : "" };
+    // v1.171.0 heartbeat: the newest tool call survives its tool_result entry (st.last does not keep the name)
+    if (toolBlock && (st.lastTool == null || ts >= st.lastTool.ts)) st.lastTool = { ts, name: String(toolBlock.name || "") };
   } else if (obj.type === "user") {
     if (obj.origin && obj.origin.kind === "human" && !obj.isMeta) {
       if (st.lastHumanTs == null || ts > st.lastHumanTs) st.lastHumanTs = ts;
@@ -634,12 +636,12 @@ function readActivitySummary(sessionCwd) {
     const st = readActivityFile(ranked[i].jsonlPath);
     if (st && st.latestTs > (best ? best.latestTs : -Infinity)) best = st;
   }
-  if (!best) return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null };
-  return { lastHumanTs: best.lastHumanTs, lastEndTurnTs: best.lastEndTurnTs, last: best.last, lastSessionId: best.lastSessionId };
+  if (!best) return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null, lastTool: null };
+  return { lastHumanTs: best.lastHumanTs, lastEndTurnTs: best.lastEndTurnTs, last: best.last, lastSessionId: best.lastSessionId, lastTool: best.lastTool || null };
 }
 
 const pidCheckMemo = new Map(); // sessionId -> { t, alive } - the daemon pid-file probe, at most once per 3 s per session
-function finishSessionActivity(lastHumanTs, lastEndTurnTs, last, lastSessionId) {
+function finishSessionActivity(lastHumanTs, lastEndTurnTs, last, lastSessionId, lastTool) {
   let working = !!last && !last.done;
 
   // The rule above is a pure transcript heuristic: an assistant tool_use
@@ -696,7 +698,10 @@ function finishSessionActivity(lastHumanTs, lastEndTurnTs, last, lastSessionId) 
   // v1.67.0: how long the still-unanswered tool call has been running (a long foreground Bash/PowerShell
   // command holds every queued message until it ends). Additive fields; nothing else reads them.
   return { working, sinceMs: working ? Math.max(0, Date.now() - startTs) : 0, pendingToolUse,
-    pendingToolName: pendingToolUse ? last.toolName || "" : "", pendingToolAgeMs: pendingToolUse ? Math.max(0, Date.now() - last.ts) : 0 };
+    pendingToolName: pendingToolUse ? last.toolName || "" : "", pendingToolAgeMs: pendingToolUse ? Math.max(0, Date.now() - last.ts) : 0,
+    // v1.171.0 heartbeat (no AI call): the newest tool this turn used and how long the transcript has been quiet
+    lastToolName: working && lastTool && startTs != null && lastTool.ts >= startTs ? lastTool.name : "",
+    quietMs: working && last ? Math.max(0, Date.now() - last.ts) : 0 };
 }
 
 // Cheap companion to getSessionActivity() for the stuck-turn watchdog in
