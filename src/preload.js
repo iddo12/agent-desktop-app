@@ -363,6 +363,8 @@ contextBridge.exposeInMainWorld("api", {
     openSource: (id) => ipcRenderer.invoke("designs-open-source", { id }),
     openReference: (id) => ipcRenderer.invoke("designs-open-reference", { id }),
   },
+  // v1.180.0 Job Costs (read only). No argument: main reads job_costs.json from the configured file.
+  jobCosts: { load: () => ipcRenderer.invoke("jobcosts-load") },
   // v1.165.0 Products (read only). No argument: main reads products.json from the configured folder.
   products: {
     load: () => ipcRenderer.invoke("products-load"), model: (id) => ipcRenderer.invoke("products-model", { id }),

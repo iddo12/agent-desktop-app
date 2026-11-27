@@ -1,0 +1,51 @@
+/* Job Costs view (v1.180.0). Loaded on first open. Sizes and colours are tokens in :root, built on the app's theme variables (light and dark). */
+:root {
+  --jc-surface: var(--bg-panel);
+  --jc-line: var(--border);
+  --jc-text: var(--text);
+  --jc-muted: var(--text-muted);
+  --jc-accent: var(--accent);
+  --jc-warn: var(--health-warning);
+  --jc-bar-bg: var(--bg-hover);
+  --jc-radius: 10px;
+  --jc-max: 980px;
+}
+#jobcosts-view { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg-app); color: var(--jc-text); }
+#jobcosts-view.hidden { display: none; }
+.jc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 10px 16px; border-bottom: 1px solid var(--jc-line); background: var(--jc-surface); }
+.jc-title { font-size: 15px; }
+.jc-sub { color: var(--jc-muted); font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.jc-sp { flex: 1; }
+.jc-btn { font: inherit; color: var(--jc-text); background: var(--jc-surface); border: 1px solid var(--jc-line); border-radius: 8px; height: 30px; padding: 0 12px; cursor: pointer; }
+.jc-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.jc-btn:disabled { opacity: .55; cursor: default; }
+.jc-pri { border-color: var(--jc-accent); }
+.jc-btn:focus-visible, .jc-seg-b:focus-visible { outline: 2px solid var(--jc-accent); outline-offset: 2px; }
+.jc-tabs { padding: 10px 16px; border-bottom: 1px solid var(--jc-line); }
+.jc-seg { display: inline-flex; border: 1px solid var(--jc-line); border-radius: 8px; overflow: hidden; max-width: 100%; }
+.jc-seg-b { font: inherit; color: var(--jc-text); background: transparent; border: 0; padding: 0 14px; height: 30px; cursor: pointer; white-space: nowrap; }
+.jc-seg-b.jc-on { background: var(--bg-active); font-weight: 700; box-shadow: inset 0 -2px 0 var(--jc-accent); }
+.jc-body { flex: 1; overflow: auto; padding: 16px; min-height: 0; }
+.jc-list { display: flex; flex-direction: column; gap: 8px; max-width: var(--jc-max); }
+.jc-row { background: var(--jc-surface); border: 1px solid var(--jc-line); border-radius: var(--jc-radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.jc-row-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.jc-name { flex: 1 1 160px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.jc-val { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.jc-unit { color: var(--jc-muted); font-size: 12px; }
+.jc-chip { font-size: 11px; color: var(--jc-muted); border: 1px solid var(--jc-line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.jc-chip-warn { color: var(--jc-warn); border-color: var(--jc-warn); }
+.jc-bar { height: 8px; border-radius: 4px; background: var(--jc-bar-bg); overflow: hidden; }
+.jc-bar-fill { height: 100%; border-radius: 4px; background: var(--jc-accent); }
+.jc-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--jc-muted); font-size: 12px; min-width: 0; }
+.jc-meta > span { overflow-wrap: anywhere; min-width: 0; }
+.jc-foot { max-width: var(--jc-max); margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--jc-line); color: var(--jc-muted); font-size: 12px; }
+.jc-foot p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.jc-method { font-style: italic; }
+.jc-empty { max-width: 640px; background: var(--jc-surface); border: 1px solid var(--jc-line); border-radius: var(--jc-radius); padding: 16px; }
+.jc-text { color: var(--jc-muted); font-size: 13px; overflow-wrap: anywhere; }
+.jc-pad { padding: 8px 0; }
+@media (max-width: 520px) {
+  .jc-body { padding: 12px; }
+  .jc-head, .jc-tabs { padding-inline: 12px; }
+  .jc-sub { flex-basis: 100%; order: 3; }
+}

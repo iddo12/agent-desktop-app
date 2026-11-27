@@ -5801,6 +5801,18 @@ try {
 } catch (e) {
   console.error("products failed to load:", e && e.code);
 }
+// v1.180.0 Job Costs (read only): handler only; the file is read on each open of the page and on Refresh.
+try {
+  require("./jobCostsMain").init({
+    ipcMain,
+    getMainWindow: () => mainWindow,
+    cfg: require("./appConfig"),
+    disabled: () => demo.ON,
+    log: (line) => console.log("[jobcosts] " + line),
+  });
+} catch (e) {
+  console.error("job costs failed to load:", e && e.code);
+}
 ipcMain.handle("approve-telegram-tasks", (event, { ids }) => overview.approveTelegramTasks(ids)); // v1.121.0: bridge folder + python from Setup (feature "telegram")
 
 // v1.76.0: the account-wide usage scan runs in a worker thread (src/usageWorker.js) with its per-file

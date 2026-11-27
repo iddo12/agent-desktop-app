@@ -43,6 +43,7 @@ const KEYS = {
   styleLibrary: { kind: "folder", label: "My Designs library folder (holds styles.json)", derive: (c) => c.sub("workspaceRoot", "shared_assets", "style_library") },
   styleCollections: { kind: "folder", label: "My Designs: third-party collections folder (one subfolder per collection, each with styles.json)", derive: () => null },
   productsLibrary: { kind: "folder", label: "Products library folder (holds products.json: the physical products we are developing)", derive: (c) => c.sub("workspaceRoot", "shared_assets", "products") },
+  jobCostsFile: { kind: "file", label: "Job Costs file (job_costs.json, written weekly by the usage agent)", derive: (c) => c.sub("workspaceRoot", "shared_state", "job_costs", "job_costs.json") },
   toolsGradesFile: { kind: "file", label: "Tools: grades file for the All programs tab (grades.json)", derive: (c) => c.sub("sharedTools", "tools", "grades.json") },
   toolsBasketLabel: { kind: "text", label: "Tools: heading of the first group of tools (the one your catalogue marks with basket \"acmeco\")", derive: () => null },
   financeVault: { kind: "folder", autoCreate: true, label: "Finance folder", derive: (c) => c.userSub("finance-vault") },

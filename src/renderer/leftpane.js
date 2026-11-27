@@ -37,6 +37,7 @@
     reviews: [["path", { d: "M9 12l2 2 4-4M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" }]],
     designs: [["rect", { x: "3", y: "3", width: "8", height: "8", rx: "1.5" }], ["rect", { x: "13", y: "3", width: "8", height: "8", rx: "1.5" }], ["rect", { x: "3", y: "13", width: "8", height: "8", rx: "1.5" }], ["circle", { cx: "17", cy: "17", r: "4" }]],
     products: [["path", { d: "M12 3l8 4.5v9L12 21l-8-4.5v-9z" }], ["path", { d: "M4 7.5l8 4.5 8-4.5M12 12v9" }]],
+    jobcosts: [["ellipse", { cx: "9", cy: "6", rx: "6", ry: "2.5" }], ["path", { d: "M3 6v4c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V6M3 10v4c0 1.4 2.7 2.5 6 2.5" }], ["circle", { cx: "16.5", cy: "16.5", r: "4.5" }], ["path", { d: "M16.5 14.5v2l1.5 1" }]],
     tools: [["path", { d: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z" }]],
     research: [["circle", { cx: "11", cy: "11", r: "6" }], ["path", { d: "M20 20l-4.2-4.2" }]],
     finance: [["rect", { x: "3", y: "6", width: "18", height: "13", rx: "2" }], ["path", { d: "M3 10h18M16 14.5h2" }]],
