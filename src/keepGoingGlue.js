@@ -239,7 +239,7 @@ function create(deps) {
     c.recent = (c.recent || []).filter((x) => t - x < Lx.windowMs);
     if (c.consecutive >= Lx.maxConsecutive) { markStopped(p, c.consecutive + " nudges in a row did not help"); record(p, "none", "stopped: " + c.consecutive + " nudges in a row did not help"); done(); save(); return; }
     if (c.recent.length >= Lx.maxPerWindow) { markStopped(p, c.recent.length + " nudges in " + Math.round(Lx.windowMs / 3600000) + " h"); record(p, "none", "stopped: " + c.recent.length + " nudges in " + Math.round(Lx.windowMs / 3600000) + " h"); done(); save(); return; }
-    if (t < (r.retryAfter || 0) || t - (c.lastNudgeAt || 0) < (d.gapMs ? Math.max(Lx.minGapMs, LR.holdBlockedGapMs || d.gapMs) : Lx.minGapMs) || t - lastGlobalNudgeAt < Lx.globalGapMs) { r.deferred = true; if (dirty) save(); return; }
+    if (t < (r.retryAfter || 0) || t - (c.lastNudgeAt || 0) < (d.gapMs ? Math.max(Lx.minGapMs, d.gapMs) : Lx.minGapMs) || t - lastGlobalNudgeAt < Lx.globalGapMs) { r.deferred = true; if (dirty) save(); return; }
     // v1.127.0 load governor: too many agents are working (or the PC is slow): the nudge waits for a slot, re-judged on the next tick, never dropped
     try { if (deps.loadWait && deps.loadWait(p)) { r.deferred = true; if (dirty) save(); return; } } catch (e) { /* fail-open: nudge */ }
 

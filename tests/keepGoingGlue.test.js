@@ -489,6 +489,19 @@ const tick = async (w, advance) => { w.t += advance == null ? 0 : advance; w.g.t
     t("agent cap hold: nudged again after 30 min", () => assert.strictEqual(w.sent.length, 2));
   }
   {
+    // realistic p: main.js passes the ptySessions key = the agent FOLDER path (sessionCwdPath maps to .claude-session only for transcripts)
+    const SE = "D:\\Dropbox\\Claude stuff\\Software Engineering Agent";
+    for (const pth of [SE, SE + "\\"]) {
+      const sent = [], logs = [];
+      const g = G.create({ log: (l) => logs.push(l), now: () => Date.parse("2026-10-03T12:00:00Z"), agents: () => [pth], limits: { warmupMs: 0 },
+        readTail: () => ({ text: [usr(Date.parse("2026-10-03T11:53:00Z"), "go"), asst(Date.parse("2026-10-03T11:54:00Z"), "x\n\nBLOCKED: capped")].join("\n"), sig: "s" }),
+        isWorking: () => false, readThrottle: () => "GO", readAgentCaps: () => ({ "Software Engineering Agent": { state: "hold" } }),
+        deliver: async (p, text) => { sent.push(text); return { delivered: true }; }, storage: { load: () => null, save: () => {} } });
+      g.setRelentless(pth, true); g.tick(); await new Promise((r) => setImmediate(r));
+      t("agent cap hold fires for the real agent folder path " + JSON.stringify(pth), () => { assert.strictEqual(sent.length, 1); assert.ok(logs.some((l) => /agent cap HOLD \+ BLOCKED: 30-min back-off/.test(l)), logs.join(" | ")); });
+    }
+  }
+  {
     const w = world({ throttle: "SLOW", freeze: false });
     w.g.setRelentless("A", true);
     w.set([usr(w.t - 400000, "go"), asst(w.t - 300000, "x\n\nBLOCKED: waiting on SE")]);
