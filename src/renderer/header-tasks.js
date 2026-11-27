@@ -705,8 +705,8 @@
       let hbLabel = "", hbQuiet = false;
       try {
         if (!qLabel && a && window.LeftPane && window.LeftPane.heartbeatLabel) {
-          hbLabel = window.LeftPane.heartbeatLabel(state, a.lastToolName, a.quietMs);
-          hbQuiet = !!hbLabel && window.LeftPane.heartbeatQuiet(a.quietMs);
+          hbLabel = window.LeftPane.heartbeatLabel(state, a.lastToolName, a.quietMs, a.pendingTool);
+          hbQuiet = !!hbLabel && window.LeftPane.heartbeatQuiet(a.quietMs, a.pendingTool);
         }
       } catch (e) { /* cosmetic */ }
       const key = state + "|" + needs.kind + "|" + needs.why + "|" + qLabel + "|" + hbLabel + "|" + hbQuiet;

@@ -133,15 +133,17 @@
   // v1.171.0 heartbeat (Iddo 2026-11-27: replaces the agents' 2-minute status lines): what a working agent is doing
   // right now, from its transcript only (no AI call). "" = show nothing. Quiet for HEARTBEAT_QUIET_MS or more = amber.
   const HEARTBEAT_QUIET_MS = 5 * 60000;
-  function heartbeatLabel(state, toolName, quietMs) {
+  // pendingTool (Security review note 1): a tool call still running (long command, sub-agent) reads "running X", never amber.
+  function heartbeatLabel(state, toolName, quietMs, pendingTool) {
     if (state !== "working") return "";
     const s = Math.max(0, Math.floor((Number(quietMs) || 0) / 1000));
     const age = s < 60 ? s + " s" : Math.floor(s / 60) + " min";
-    const parts = String(toolName || "").split("__");   // mcp__server__tool -> tool
-    const tool = parts[parts.length - 1].replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 24);
+    const short = (n) => { const parts = String(n || "").split("__"); return parts[parts.length - 1].replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 24); };   // mcp__server__tool -> tool
+    if (pendingTool) return "working · running " + (short(pendingTool) || "tool") + " · " + age;
+    const tool = short(toolName);
     return "working" + (tool ? " · " + tool : "") + " · last step " + age + " ago";
   }
-  function heartbeatQuiet(quietMs) { return (Number(quietMs) || 0) >= HEARTBEAT_QUIET_MS; }
+  function heartbeatQuiet(quietMs, pendingTool) { return !pendingTool && (Number(quietMs) || 0) >= HEARTBEAT_QUIET_MS; }
 
   return { heartbeatLabel, heartbeatQuiet, HEARTBEAT_QUIET_MS, queuedLabel, countText, legendInitial, comingLine, stateWord, stateShape, needsWord, healthWord, LAYOUTS, LAYOUT_LABELS, parsePct, memoryLine, dockModel, DEFAULT_LAYOUT, SYSTEMS, SOON, LEGEND, normalizeLayout, parseCollapsed, serializeCollapsed, planTiles };
 });

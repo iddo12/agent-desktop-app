@@ -32,13 +32,20 @@ t("quiet: amber from 5 minutes", () => {
   assert.strictEqual(LP.heartbeatQuiet(300000), true);
   assert.strictEqual(LP.heartbeatQuiet(undefined), false);
 });
+t("pending tool (Security note 1): 'running X', grey even after 5 min", () => {
+  assert.strictEqual(LP.heartbeatLabel("working", "Grep", 420000, "Bash"), "working · running Bash · 7 min");
+  assert.strictEqual(LP.heartbeatLabel("working", "", 9000, "mcp__x__navigate"), "working · running navigate · 9 s");
+  assert.strictEqual(LP.heartbeatQuiet(900000, "Bash"), false);
+  assert.strictEqual(LP.heartbeatQuiet(900000, ""), true);
+  assert.strictEqual(LP.heartbeatLabel("ready", "", 9000, "Bash"), "");
+});
 t("renderer wiring: heartbeat line only when nothing is queued, text via textContent", () => {
   const ht = fs.readFileSync(path.join(root, "renderer", "header-tasks.js"), "utf8");
   assert.ok(/!qLabel && a && window\.LeftPane && window\.LeftPane\.heartbeatLabel/.test(ht));
   assert.ok(/h\.textContent = hbLabel/.test(ht));
   assert.ok(!/innerHTML\s*=\s*hbLabel/.test(ht));
   const ov = fs.readFileSync(path.join(root, "overview.js"), "utf8");
-  assert.ok(/lastToolName: activity\.lastToolName/.test(ov) && /quietMs: activity\.quietMs/.test(ov));
+  assert.ok(/lastToolName: activity\.lastToolName/.test(ov) && /quietMs: activity\.quietMs/.test(ov) && /pendingTool: activity\.pendingToolUse/.test(ov));
 });
 
 // Transcript fixture: a fake home with one session folder.
