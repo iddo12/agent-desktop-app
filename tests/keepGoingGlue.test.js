@@ -21,7 +21,7 @@ function world(extra) {
     readTail: () => ({ text: w.lines.join("\n"), partialFirst: false, sig: "s" + w.sigN }),
     isWorking: () => w.working, getHalt: () => w.halt, isPaused: () => w.paused,
     deliver: async (p, text) => { w.sent.push({ p, text }); return { delivered: true, via: "channel" }; },
-    readThrottle: () => w.throttle, limits: { warmupMs: 0 }, readFile: () => w.file,
+    readThrottle: () => w.throttle, limits: { warmupMs: 0 }, readFile: () => w.file, readBacklogFreeze: () => w.freeze, readAgentCaps: () => w.caps,
     storage: { load: () => w.saved, save: (o) => { w.saved = JSON.parse(JSON.stringify(o)); } },
   });
   return w;
@@ -455,6 +455,45 @@ const tick = async (w, advance) => { w.t += advance == null ? 0 : advance; w.g.t
     w.set([usr(ts, "go"), apiErr(ts + 1000, SG), usr(w.t, w.sent[0].text), asst(w.t + 1000, "", true), res(w.t + 2000), apiErr(w.t + 3000, SG)]);
     await tick(w, 200000);
     t("progress after a safeguard nudge resets the streak (nudged again, not stopped)", () => { assert.strictEqual(w.sent.length, 2); assert.strictEqual(w.g.getSettings().stopped.length, 0); });
+  }
+
+  // ---- v1.172.0: HOLD + BLOCKED: -> 30-min back-off; backlog freeze -> no backlog wording
+  {
+    const w = world({ throttle: "HOLD", freeze: true });
+    w.g.setRelentless("A", true);
+    const t0 = w.t - 400000;
+    w.set([usr(t0, "go"), asst(t0 + 1000, "Waiting on the hold.\n\nBLOCKED: fleet throttle HOLD")]);
+    await tick(w);
+    t("HOLD + BLOCKED: first nudge still goes (relentless overrides HOLD)", () => assert.strictEqual(w.sent.length, 1));
+    t("backlog freeze: the nudge names the freeze and not the task board", () => {
+      assert.ok(/BACKLOG FREEZE/.test(w.sent[0].text)); assert.ok(!/--board|next open task/.test(w.sent[0].text));
+    });
+    w.set([usr(t0, "go"), asst(t0 + 1000, "x\n\nBLOCKED: fleet throttle HOLD"), usr(w.t, "[hid:x] " + w.sent[0].text), asst(w.t + 1000, "Still held.\n\nBLOCKED: HOLD, nothing allowed")]);
+    await tick(w, 100000);
+    t("HOLD + BLOCKED: no second nudge after 100 s (old gap was 90 s)", () => assert.strictEqual(w.sent.length, 1));
+    await tick(w, 20 * 60 * 1000);
+    t("HOLD + BLOCKED: none after ~22 min either", () => assert.strictEqual(w.sent.length, 1));
+    await tick(w, 9 * 60 * 1000);
+    t("HOLD + BLOCKED: nudged again once 30 min have passed", () => assert.strictEqual(w.sent.length, 2));
+  }
+  {
+    const w = world({ throttle: "GO", freeze: false, caps: { A: { state: "hold" } } });
+    w.g.setRelentless("A", true);
+    const t0 = w.t - 400000;
+    w.set([usr(t0, "go"), asst(t0 + 1000, "x\n\nBLOCKED: my cap is on hold")]);
+    await tick(w);
+    w.set([usr(t0, "go"), asst(t0 + 1000, "x\n\nBLOCKED: my cap is on hold"), usr(w.t, "[hid:x] " + w.sent[0].text), asst(w.t + 1000, "y\n\nBLOCKED: still capped")]);
+    await tick(w, 5 * 60 * 1000);
+    t("agent cap hold (agentCaps[A].state hold) + BLOCKED: 30-min back-off", () => assert.strictEqual(w.sent.length, 1));
+    await tick(w, 26 * 60 * 1000);
+    t("agent cap hold: nudged again after 30 min", () => assert.strictEqual(w.sent.length, 2));
+  }
+  {
+    const w = world({ throttle: "SLOW", freeze: false });
+    w.g.setRelentless("A", true);
+    w.set([usr(w.t - 400000, "go"), asst(w.t - 300000, "x\n\nBLOCKED: waiting on SE")]);
+    await tick(w);
+    t("no freeze: the normal next-project text (task board) is sent", () => { assert.strictEqual(w.sent.length, 1); assert.strictEqual(w.sent[0].text, K.NEXT_PROJECT_TEXT); });
   }
 
   console.log((n - fails) + "/" + n + " keepGoingGlue tests passed");

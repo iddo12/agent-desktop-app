@@ -43,6 +43,12 @@
   function modeParagraph(ctx) {
     const who = whoOf(ctx);
     const needs = ctx && ctx.ownerName ? "NEEDS " + String(ctx.ownerName).toUpperCase() : "NEEDS USER";
+    // v1.172.0 (owner 2026-11-27): while fleetThrottle.backlogFreeze is set, the nudge never points the agent at its backlog / "next task"
+    if (ctx && ctx.backlogFreeze) {
+      return "Mode: " + who + " ordered keep-working-regardless, but a BACKLOG FREEZE is on: do not start backlog or new tool work. " +
+        "Only continue work " + who + " asked for or must-do work in your own area. If the fleet throttle is SLOW, keep it cheap, no fan-outs. " +
+        "Never publish, send, push, delete or merge without approval. If none is left, reply with exactly one final line `NOTHING-LEFT: backlog freeze`.";
+    }
     const list = ctx && ctx.tasksTool
       ? "Run `python \"" + ctx.tasksTool + "\" --agent \"<your agent folder name>\" --list`, "
       : "Open your own task list (your handoff file or task tool), ";
@@ -76,6 +82,8 @@
   // v1.74.0: ceilings in relentless mode - raised, but still ceilings (HOLD wins over everything; the usage hard stop binds plain mode only since v1.161.1)
   const LIMITS_RELENTLESS = Object.assign({}, LIMITS, {
     maxConsecutive: 12, maxPerWindow: 40, maxAgeMs: 24 * 60 * 60 * 1000, warmupMs: 2 * 60 * 1000, minGapMs: 90 * 1000, globalGapMs: 30 * 1000,
+    // v1.172.0 (owner OK 2026-11-27): fleet throttle HOLD + the agent's last reply ends 'BLOCKED:' -> wake it at most every 30 min, not every 90 s
+    holdBlockedGapMs: 30 * 60 * 1000,
   });
 
   const READ_ONLY_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "ToolSearch", "TodoWrite", "TaskList", "TaskGet"]);
@@ -321,7 +329,8 @@
 
   // ---------------------------------------------------------------- the decision
   // c: { now, enabled, paused, working, halt (getHaltInfo result|null), parsed (parseTail result), throttle ("GO"|"SLOW"|"HOLD"|null),
-  //      mission ({active, since, firstTurnDone}|null), relentless (bool, v1.74.0), usageHardStop (bool, v1.74.0) }
+  //      mission ({active, since, firstTurnDone}|null), relentless (bool, v1.74.0), usageHardStop (bool, v1.74.0),
+  //      agentHold (bool, v1.172.0: this agent's usage cap is "hold"), backlogFreeze (bool, v1.172.0) }
   // Returns { verdict, reason, kind?, defer? } - defer: would nudge later (settling / human typing), re-check without waiting for new transcript data.
   // kind "next-project" = the relentless-mode nudge (see NEXT_PROJECT_TEXT; reason "question" variant picks the question text).
   function decide(c) {
@@ -375,6 +384,13 @@
     if (c.throttle === "CPUHOLD") return { verdict: "blocked", reason: "CPU guard hold: the PC is overloaded" };
     if (c.throttle === "LOADSLOW") return { verdict: "blocked", reason: "load governor: the PC is under heavy load, nudges paused until it recovers" }; // v1.127.0
     if (c.throttle === "HOLD" && !rel) return { verdict: "blocked", reason: "fleet throttle is HOLD" };
+    if (c.agentHold && !rel) return { verdict: "blocked", reason: "agent usage cap is HOLD" }; // v1.172.0: usage_now.json agentCaps[agent].state "hold"
+    // v1.172.0: relentless still overrides HOLD, but an agent that already said BLOCKED: is woken at most every 30 min (gapMs, applied by the glue)
+    // while the fleet throttle is HOLD, its own usage cap is "hold", or the throttle is SLOW with a backlog freeze on (Optimization 27 Nov: pings every 1-3 min)
+    const backoff = c.throttle === "HOLD" ? "HOLD" : c.agentHold ? "agent cap HOLD" : c.throttle === "SLOW" && c.backlogFreeze ? "SLOW + backlog freeze" : null;
+    if (backoff && rel && proto && proto.kind === "blocked") {
+      return { verdict: "nudge", kind: kind || "next-project", reason: cls.reason + " (" + backoff + " + BLOCKED: 30-min back-off)", question, mission: missionOn, gapMs: LIMITS_RELENTLESS.holdBlockedGapMs };
+    }
     if (kind) return { verdict: "nudge", kind, reason: cls.reason, question, mission: missionOn };
     return { verdict: "nudge", reason: cls.reason, mission: missionOn };
   }

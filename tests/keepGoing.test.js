@@ -318,6 +318,26 @@ t("relentless: usage HOLD is overridden (Alex 2026-10-05); usage hard stop and C
   assert.strictEqual(r.verdict, "blocked"); assert.strictEqual(r.reason, "usage hard stop (>=95%)");
   assert.strictEqual(K.decide(REL(endWith("DONE: x"), { throttle: "SLOW" })).verdict, "nudge"); // SLOW does not stop an order
 });
+t("v1.172.0: relentless + HOLD + BLOCKED: -> nudge with the 30-min gap; DONE/SLOW keep the normal gap", () => {
+  let r = K.decide(REL(endWith("Paused.\n\nBLOCKED: throttle HOLD"), { throttle: "HOLD" }));
+  assert.strictEqual(r.verdict, "nudge"); assert.strictEqual(r.kind, "next-project"); assert.strictEqual(r.gapMs, 30 * 60 * 1000);
+  r = K.decide(REL(endWith("DONE: x"), { throttle: "HOLD" })); assert.strictEqual(r.verdict, "nudge"); assert.strictEqual(r.gapMs, undefined);
+  r = K.decide(REL(endWith("x\n\nBLOCKED: y"), { throttle: "SLOW" })); assert.strictEqual(r.gapMs, undefined);
+  r = K.decide(Object.assign(REL(endWith("x\n\nBLOCKED: y"), { throttle: "HOLD" }), { relentless: false })); assert.strictEqual(r.verdict, "blocked");
+  r = K.decide(REL(endWith("x\n\nBLOCKED: y"), { agentHold: true })); assert.strictEqual(r.gapMs, 30 * 60 * 1000); // (c) agent cap hold
+  r = K.decide(Object.assign(REL(endWith(END), { agentHold: true }), { relentless: false })); assert.strictEqual(r.reason, "agent usage cap is HOLD");
+  r = K.decide(REL(endWith("x\n\nBLOCKED: y"), { throttle: "SLOW", backlogFreeze: true })); assert.strictEqual(r.gapMs, 30 * 60 * 1000); // (d)
+  r = K.decide(REL(endWith("DONE: y"), { throttle: "SLOW", backlogFreeze: true })); assert.strictEqual(r.gapMs, undefined);
+});
+t("v1.172.0: backlog freeze texts never point at the backlog, stay short, keep NOTHING-LEFT", () => {
+  const T = K.texts(Object.assign({ backlogFreeze: true }, OWNER_CTX));
+  for (const k of ["nextProject", "nextProjectQuestion"]) {
+    assert.ok(/BACKLOG FREEZE/.test(T[k]), k); assert.ok(!/--board|--list|next open task/.test(T[k]), k);
+    assert.ok(/NOTHING-LEFT: backlog freeze/.test(T[k]), k); assert.ok(T[k].length + 16 < 1000, k);
+  }
+  assert.ok(/--board/.test(K.texts(OWNER_CTX).nextProject)); // no freeze: unchanged
+  assert.ok(/BACKLOG FREEZE/.test(K.resumePromptText("/h.md", null, true, Object.assign({ backlogFreeze: true }, OWNER_CTX))));
+});
 t("relentless: external guard still wins (never nudged into push/send)", () => {
   const r = K.decide(REL(endWith("Report ready.\n\nNext: sending the report to the client.")));
   assert.strictEqual(r.verdict, "none");

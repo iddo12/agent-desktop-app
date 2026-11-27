@@ -4144,6 +4144,9 @@ try {
       try { const lb = loadGovernor && loadGovernor.nudgeBlock(); if (lb) return lb; } catch (e) { /* governor is optional */ } // v1.127.0: "LOADSLOW" while the PC lags
       try { const tf = throttleFile(); if (!tf) return null; const j = readJsonFile(tf); return j && j.fleetThrottle && j.fleetThrottle.state; } catch (e) { return null; }
     },
+    // v1.172.0 (owner 2026-11-27): fleetThrottle.backlogFreeze set -> nudge texts never point at the backlog (fail-open: false)
+    readBacklogFreeze: () => { try { const tf = throttleFile(); if (!tf) return false; const j = readJsonFile(tf); return !!(j && j.fleetThrottle && j.fleetThrottle.backlogFreeze); } catch (e) { return false; } },
+    readAgentCaps: () => { try { const tf = throttleFile(); if (!tf) return null; const j = readJsonFile(tf); return (j && j.agentCaps) || null; } catch (e) { return null; } }, // v1.172.0: per-agent caps, 'hold' = HOLD for that agent
     loadRelease: () => { try { if (loadGovernor) loadGovernor.unreserve(); } catch (e) { /* cosmetic */ } },
     loadWait: (agentPath) => { if (!loadGovernor) return false; const r = loadGovernor.admit("nudge", { label: path.basename(String(agentPath || "")) }); return !r.ok; }, // v1.127.0: the nudge waits for a slot
     readFile: (f) => fs.readFileSync(f, "utf-8").slice(0, 200000),
