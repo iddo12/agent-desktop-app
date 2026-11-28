@@ -1,3 +1,10 @@
+## v1.172.0 - Keep-going: 30-min back-off for BLOCKED agents during a HOLD; no backlog wording during a backlog freeze (2026-11-27, Security, Optimization's ask relayed from Iddo; NOT live; rollback: git revert)
+- keepGoing.js decide(): relentless mode still overrides the fleet throttle HOLD, but when the agent's last reply ends 'BLOCKED:' under HOLD the nudge carries gapMs = LIMITS_RELENTLESS.holdBlockedGapMs (30 min) instead of the 90 s minGap (Specs was woken 5 times in 6 min on 27 Nov 05:39-05:45). DONE/other endings and SLOW keep 90 s; plain mode HOLD still blocks.
+- modeParagraph(ctx): with ctx.backlogFreeze the next-project / question / resume texts say BACKLOG FREEZE, drop the task list / --board wording, and end on `NOTHING-LEFT: backlog freeze`.
+- keepGoingGlue.js: deps.readBacklogFreeze (cached 60 s) merged into ctxNow(); the per-agent gap uses d.gapMs when set. main.js: readBacklogFreeze reads usage_now.json fleetThrottle.backlogFreeze (fail-open false).
+- Optimization add-on (same day): the 30-min back-off also applies when usage_now.json agentCaps[<agent folder>].state is "hold" (plain mode: blocked "agent usage cap is HOLD") and when the throttle is SLOW with backlogFreeze on (main.js readAgentCaps, glue agentHold(p) cached 60 s).
+- Tests: keepGoing 116/116, keepGoingGlue 93/93; rest of npm test green except the pre-existing skillsTab renderer timer failure (also on main). Needs second review + Confirm-Restart + full restart.
+
 ## v1.167.1 - My Products: empty stage tab falls back to All, other list's count in the header (2026-11-21, Security; NOT live): after a load/refresh a remembered stage tab with 0 items for the list becomes All (an explicit click on an empty tab is kept); switching Products/Personal use already reset to All; header adds "N personal items in the other list".
 
 ## v1.167.0 - My Products: "Personal use" list (2026-11-21, Security, Iddo's ask; NOT live; rollback: git revert)
