@@ -48,7 +48,7 @@
   // v1.176.0: an empty or unreadable recorder file (a webcam mic that has not woken up, a click-and-stop-at-once) used to show
   // Chromium's raw "Unable to decode audio data". Name the microphone and say what happened instead (same wording as the main mic button).
   function emptyMessage(blob, micLabel) {
-    return 'The recording was empty (' + blob.size + ' bytes) - the microphone "' + (micLabel || "default") + '" gave no audio. Try again and speak for a second or two before stopping, or choose another microphone in Setup > Voice.';
+    return 'The recording was empty (' + blob.size + ' bytes) - the microphone "' + (micLabel || "default") + '" gave no audio. Try again and speak for a second or two before stopping, or pick another microphone with "Choose microphone" on the chat mic button.';
   }
 
   async function transcribe(blob, micLabel) {
@@ -82,7 +82,14 @@
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder !== "function") return { ok: false, error: "Recording is not available in this window." };
       try { const eng = window.api.voiceEngine ? await window.api.voiceEngine() : null; if (eng && eng.needsSetup) return { ok: false, error: "Voice typing is not set up on this computer yet. Open Setup > Voice to pick a speech program and model." }; } catch (e) { /* ask again later */ }
       try { if (window.api.voiceWarm) window.api.voiceWarm(); } catch (e) { /* the model just loads later */ }
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // v1.176.0 (review): use the microphone remembered by the main mic button's "Choose microphone" (voiceMicId), as renderer.js does;
+      // before, My Daily always took Windows' default, so choosing another mic never helped here.
+      let micId = ""; try { micId = (window.localStorage && window.localStorage.getItem("voiceMicId")) || ""; } catch (e) { /* no storage */ }
+      if (micId) {
+        try { stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: micId } } }); }
+        catch (e) { stream = null; /* the remembered microphone is gone: fall back to the default (renderer.js forgets it) */ }
+      }
+      if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
       return { ok: false, error: micMessage(e) };
     }
