@@ -10,4 +10,9 @@ ok(/thank you\|thanks/i.test(src) && /peak2 < 0\.02/.test(src), "near-silence ha
 ok(/async function showMicChooser/.test(src) && /enumerateDevices/.test(src), "mic chooser lists real input devices");
 ok(!/logitech|rode/i.test(src.slice(src.indexOf("async function showMicChooser"), src.indexOf("async function showMicChooser") + 2500)), "no hard-coded hardware names");
 ok(/\^you\[,\.\]\?\s\+\(\?=\[A-Z/.test(src) || /invents a lowercase "you"/.test(src), "a lone leading lowercase you is stripped");
+// v1.173.0: an empty/undecodable recorder file (a webcam microphone) falls back to the raw samples and never shows Chromium's raw decode error.
+ok(/async function tapToPcm16k\(tap\)/.test(src), "raw-sample fallback converter exists");
+ok(/blob\.size >= 1500/.test(src) && /pcm = await tapToPcm16k\(rec\.tap\)/.test(src), "tiny recordings skip decoding and use the raw capture");
+ok(/The recording was empty/.test(src) && /label: "Choose microphone", fn: showMicChooser/.test(src), "empty recording explains itself and offers the microphone chooser");
+ok(/tp\.ac\.close\(\)\.catch/.test(src) && /rec\.tap\.ac\.close\(\)\.catch/.test(src) && /startTap\.ac\.close\(\)\.catch/.test(src), "raw capture is released at stop, after transcription and when starting fails");
 console.log("voiceMic.test.js: " + n + "/" + n + " passed");

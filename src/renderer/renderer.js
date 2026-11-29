@@ -4791,6 +4791,19 @@ async function blobToPcm16k(blob) {
   return (await off.startRendering()).getChannelData(0);
 }
 
+// Raw samples captured next to the recorder (see startVoiceRecording) -> 16 kHz mono, or null when nothing was captured.
+async function tapToPcm16k(tap) {
+  if (!tap || !tap.n) return null;
+  const all = new Float32Array(tap.n);
+  let o = 0; for (const b of tap.bufs) { all.set(b, o); o += b.length; }
+  const rate = 16000;
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(all.length / tap.rate * rate)), rate);
+  const buf = off.createBuffer(1, all.length, tap.rate);
+  buf.copyToChannel(all, 0);
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  return (await off.startRendering()).getChannelData(0);
+}
+
 function pcmToWavChunks(pcm) {
   const rate = 16000;
   const chunkLen = VOICE_CHUNK_SECONDS * rate;
@@ -4819,13 +4832,14 @@ const VOICE_SETUP_MSG = "Voice typing is not set up on this computer yet. It nee
 async function voiceNeedsSetup() { try { const e = window.api.voiceEngine ? await window.api.voiceEngine() : null; return !!(e && e.needsSetup); } catch (e) { return false; } }
 const voiceSetupAction = () => ({ label: "Set up", fn: () => { if (window.setupView && window.setupView.open) window.setupView.open(); } });
 async function startVoiceRecording() {
+  let startTap = null;
   try {
     if (await voiceNeedsSetup()) { voiceNote(VOICE_SETUP_MSG, 0, voiceSetupAction()); return; }
     try { if (window.api.voiceWarm) window.api.voiceWarm(); } catch (e) {} // load the model while speaking
     // v1.99.1: a remembered microphone (chosen with "Choose microphone"); otherwise Windows' default. On 2026-10-08 the default flipped to a
     // silent channel after a restart and the speech engine "heard" the word "you" in the silence.
     let micId = ""; try { micId = localStorage.getItem("voiceMicId") || ""; } catch (e) {}
-    let stream;
+    let stream; startTap = null;
     try {
       stream = micId ? await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: micId } } }) : await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
@@ -4835,7 +4849,19 @@ async function startVoiceRecording() {
     }
     const micLabel = (stream.getAudioTracks()[0] && stream.getAudioTracks()[0].label) || "the default microphone";
     const recorder = new MediaRecorder(stream);
-    const rec = { stream, recorder, chunks: [], timer: null, target: activeAgentPath, micLabel };   // v1.85.2: the agent you started recording in gets the text, wherever you are when it is ready
+    // Second, independent capture of the same microphone as raw samples. Some microphones (a webcam's) give MediaRecorder an empty or unreadable
+    // file ("Unable to decode audio data"); the raw samples then still carry the speech. Used only when the recorder file fails.
+    let tap = null;
+    try {
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      const sp = ac.createScriptProcessor(4096, 1, 1);
+      const mute = ac.createGain(); mute.gain.value = 0;
+      tap = startTap = { ac, sp, bufs: [], n: 0, rate: ac.sampleRate };
+      sp.onaudioprocess = (ev) => { const d = ev.inputBuffer.getChannelData(0); tap.bufs.push(new Float32Array(d)); tap.n += d.length; };
+      ac.createMediaStreamSource(stream).connect(sp); sp.connect(mute); mute.connect(ac.destination);
+      if (ac.state === "suspended") ac.resume().catch(() => {});
+    } catch (e) { if (tap) { try { tap.ac.close().catch(() => {}); } catch (e2) {} } tap = null; }
+    const rec = { stream, recorder, chunks: [], timer: null, target: activeAgentPath, micLabel, tap };   // v1.85.2: the agent you started recording in gets the text, wherever you are when it is ready
     recorder.ondataavailable = (e) => { if (e.data && e.data.size) rec.chunks.push(e.data); };
     recorder.onstop = () => finishVoiceRecording(rec);
     recorder.start();
@@ -4844,6 +4870,7 @@ async function startVoiceRecording() {
     voiceInputBtn.classList.add("recording");
     voiceNote("Recording... click the mic again to stop and transcribe", VOICE_REC_MAX_MS);
   } catch (e) {
+    if (startTap) { try { startTap.ac.close().catch(() => {}); } catch (e2) {} }
     voiceRec = null;
     voiceInputBtn.classList.remove("recording");
     voiceNote("Could not use the microphone: " + e.message + " (check Windows Settings > Privacy > Microphone allows desktop apps)", 10000);
@@ -4856,6 +4883,8 @@ function stopVoiceRecording() {
   voiceInputBtn.classList.remove("recording");
   try { voiceRec.recorder.stop(); } catch (e) {}
   voiceRec.stream.getTracks().forEach((t) => t.stop());
+  const tp = voiceRec.tap;   // stop collecting now (a stopped track only yields silence); the samples stay for the fallback
+  if (tp) { try { tp.sp.onaudioprocess = null; tp.sp.disconnect(); tp.ac.close().catch(() => {}); } catch (e) {} }
 }
 
 // v1.59.5: the recording is saved to disk (voice-save) BEFORE transcription, and a failure
@@ -4869,7 +4898,22 @@ async function finishVoiceRecording(rec) {
     voiceNote("Transcribing...", 60000);
     voiceInputBtn.disabled = true;
     const blob = new Blob(rec.chunks, { type: rec.recorder.mimeType || "audio/webm" });
-    const pcm = await blobToPcm16k(blob);
+    console.log(`[voice] recording: ${blob.size} bytes, ${blob.type || "unknown type"}, ${rec.chunks.length} chunk(s), mic "${rec.micLabel}"`);
+    // An empty/near-empty recording (a webcam microphone that has not woken up yet, a click-and-stop-at-once) cannot be decoded and used to show
+    // Chromium's raw "Unable to decode audio data". Say what happened and offer the microphone chooser instead.
+    let pcm = null;
+    if (blob.size >= 1500) {
+      try { pcm = await blobToPcm16k(blob); } catch (de) { console.warn("[voice] recorder file could not be decoded:", de && de.message, blob.size, blob.type); }
+    }
+    if (!pcm) {   // the recorder file was empty or unreadable: fall back to the raw samples captured alongside it
+      try { pcm = await tapToPcm16k(rec.tap); if (pcm) console.log("[voice] used the direct audio capture instead of the recorder file (" + pcm.length + " samples at 16 kHz)"); }
+      catch (te) { console.warn("[voice] direct capture failed:", te && te.message); }
+    }
+    if (rec.tap) rec.tap.bufs = [];
+    if (!pcm || pcm.length < 4000) {
+      voiceNote('The recording was empty (' + blob.size + ' bytes) - the microphone "' + (rec.micLabel || "default") + '" gave no audio. Try again and speak for a second or two before stopping, or choose another microphone.', 0, { label: "Choose microphone", fn: showMicChooser });
+      return;
+    }
     // v1.99.1: digital silence (nothing came from the microphone) must never reach the speech engine: it invents words ("you", "Thank you").
     let peak = 0; for (let i = 0; i < pcm.length; i++) { const a = Math.abs(pcm[i]); if (a > peak) peak = a; }
     if (pcm.length > 8000 && peak < 0.004) {
@@ -4882,6 +4926,7 @@ async function finishVoiceRecording(rec) {
   } catch (e) {
     voiceNote("Voice input error: " + e.message, 10000);
   } finally {
+    if (rec.tap) { try { rec.tap.sp.onaudioprocess = null; rec.tap.sp.disconnect(); rec.tap.ac.close().catch(() => {}); } catch (e) {} rec.tap.bufs = []; }
     voiceInputBtn.disabled = false;
   }
 }
