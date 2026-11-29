@@ -9,11 +9,12 @@ const usageNow = path.join(home, "um", "usage_now.json");
 process.env.AGENT_DESKTOP_THROTTLE_FILE = usageNow;
 const archive = require(path.join(__dirname, "..", "src", "archive.js"));
 const iso = (ms) => new Date(ms).toISOString();
-let n = 0;
+let n = 0, clock = 0;
 function check(name, doc, want) {
   n++;
   if (doc === null) { try { fs.unlinkSync(usageNow); } catch (e) {} } else fs.writeFileSync(usageNow, "\uFEFF" + JSON.stringify(doc));
-  const w = archive.getUsageWindows();
+  clock += 120000; const real = Date.now; Date.now = () => real() + clock;   // step past the 60 s memo
+  let w; try { w = archive.getUsageWindows(); } finally { Date.now = real; }
   assert.strictEqual(w.fiveHourNotApplicable, want, name);
 }
 const now = Date.now();

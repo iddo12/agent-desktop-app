@@ -1354,7 +1354,14 @@ function usageModelFallback(kind) {
 
 // v1.177.0: Optimization marks windows.5h.notApplicable in usage_now.json when the plan has no 5-hour limit
 // (Max 20x, Iddo 2026-11-30). The bar stays (the plan may change back) but reads "no limit". Needs a file < 24 h old.
+let fiveNaMemo = { at: 0, v: false };
 function fiveHourNotApplicable() {
+  const n = Date.now();
+  if (n - fiveNaMemo.at < 60000) return fiveNaMemo.v;
+  fiveNaMemo = { at: n, v: fiveHourNotApplicableUncached() };
+  return fiveNaMemo.v;
+}
+function fiveHourNotApplicableUncached() {
   try {
     const d = JSON.parse(fs.readFileSync(require("./testGuard").usageNowPath(), "utf-8").replace(/^\uFEFF/, ""));
     if (!(Date.now() - Date.parse(d.at) <= 24 * 3600 * 1000)) return false;
