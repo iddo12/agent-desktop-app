@@ -2726,7 +2726,7 @@ setInterval(updateCacheStatus, 30000);
 const PLAN_FIVE_HOUR_ESTIMATES = {
   pro: { label: "Pro", fiveHourMessages: 45 },
   max5x: { label: "Max 5x", fiveHourMessages: 225 },
-  max20x: { label: "Max 20x", fiveHourMessages: 900 },
+  max20x: { label: "Ultra", fiveHourMessages: 900 },   // v1.173.1: Iddo 2026-11-30, the plan is shown as "Ultra" (stored id stays max20x)
 };
 // v1.121.0: there is NO built-in default plan any more. The plan comes from the configuration layer (planTier, set in Setup or in
 // app-config.json) or from the person's own pick in the Plan dropdown; with neither, the plan is "not set" (null) and the 5h fallback

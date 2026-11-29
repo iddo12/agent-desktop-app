@@ -1,3 +1,6 @@
+## v1.173.1 - Plan label: the max20x plan shows as "Ultra" (2026-11-30, Security, Iddo's ask relayed by Optimization; NOT live; rollback: git revert)
+- renderer.js PLAN_FIVE_HOUR_ESTIMATES.max20x.label "Max 20x" -> "Ultra" (the 5-h badge and the Plan dropdown, which is built from the same table). The stored id planTier/app-config stays max20x, so no config change is needed.
+
 ## v1.172.0 - Keep-going: 30-min back-off for BLOCKED agents during a HOLD; no backlog wording during a backlog freeze (2026-11-27, Security, Optimization's ask relayed from Iddo; NOT live; rollback: git revert)
 - keepGoing.js decide(): relentless mode still overrides the fleet throttle HOLD, but when the agent's last reply ends 'BLOCKED:' under HOLD the nudge carries gapMs = LIMITS_RELENTLESS.holdBlockedGapMs (30 min) instead of the 90 s minGap (Specs was woken 5 times in 6 min on 27 Nov 05:39-05:45). DONE/other endings and SLOW keep 90 s; plain mode HOLD still blocks.
 - modeParagraph(ctx): with ctx.backlogFreeze the next-project / question / resume texts say BACKLOG FREEZE, drop the task list / --board wording, and end on `NOTHING-LEFT: backlog freeze`.
