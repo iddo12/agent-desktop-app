@@ -1037,10 +1037,12 @@ function updateTerminalMask() {
     const term = session && session.term;
     const screen = term && term.element && term.element.querySelector(".xterm-screen");
     if (screen && term.rows > 0) {
-      const b = term.buffer.active, lines = [];
-      for (let y = b.viewportY; y < b.viewportY + term.rows; y++) { const l = b.getLine(y); lines.push(l ? l.translateToString(true) : ""); }
+      // only the bottom SCAN_ROWS rows can hold the box: translate just those (busy agents repaint every frame)
+      const b = term.buffer.active, lines = [], skip = Math.max(0, term.rows - window.TerminalMask.SCAN_ROWS);
+      for (let y = b.viewportY + skip; y < b.viewportY + term.rows; y++) { const l = b.getLine(y); lines.push(l ? l.translateToString(true) : ""); }
+      const top = window.TerminalMask.findInputBoxTop(lines);
       const sr = screen.getBoundingClientRect();
-      const g = window.TerminalMask.maskGeometry(window.TerminalMask.findInputBoxTop(lines), sr.top, sr.height / term.rows, terminalBottomMaskEl.getBoundingClientRect().bottom);
+      const g = window.TerminalMask.maskGeometry(top < 0 ? -1 : top + skip, sr.top, sr.height / term.rows, terminalBottomMaskEl.getBoundingClientRect().bottom);
       if (g.show) height = g.height;
     }
   } catch (e) { height = 0; /* cosmetic: never let the mask break the terminal */ }

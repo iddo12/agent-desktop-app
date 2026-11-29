@@ -42,6 +42,15 @@ t("a quoted '> ' under a divider higher up never beats the real box below", () =
   const rows = [R, "> quoted text in output", R, ...pad(20), R, "> ", R, "  footer"];
   assert.strictEqual(M.findInputBoxTop(rows), rows.length - 4);
 });
+t("review: markdown hr / blockquote / hr with live output after it is not the box", () => {
+  const rows = [...pad(4), "answer text", R, "> quoted line", R, "more answer", "● PowerShell(cmd)", "  ⎿  Running…", "", "✻ Running…", "x", "y", "z"];
+  assert.strictEqual(M.findInputBoxTop(rows), -1);
+  const dashes = "-".repeat(40);
+  assert.strictEqual(M.findInputBoxTop([...pad(4), dashes, "> a", dashes, "out 1", "out 2", "out 3", "out 4", "out 5"]), -1);
+});
+t("trailing blank rows under the footer are free", () => {
+  assert.strictEqual(M.findInputBoxTop([...pad(4), "out", R, "> ", R, "  footer", "", "", "", "", "", ""]), 5);
+});
 t("a box higher than the bottom 16 rows is not the input box", () => {
   const rows = [R, "> ", R, ...pad(30)];
   assert.strictEqual(M.findInputBoxTop(rows), -1);
@@ -64,7 +73,7 @@ t("wiring: CSS no longer fixes 92px, renderer re-places the mask on render/scrol
   const js = fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "renderer.js"), "utf8");
   assert.ok(/term\.onRender\(/.test(js) && /term\.onScroll\(/.test(js));
   assert.ok(/function refitActiveTerminal\(\)[\s\S]{0,400}scheduleTerminalMask\(\)/.test(js));
-  assert.ok(/TerminalMask\.findInputBoxTop/.test(js));
+  assert.ok(/TerminalMask\.findInputBoxTop/.test(js) && /TerminalMask\.SCAN_ROWS/.test(js));
   const html = fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "index.html"), "utf8");
   assert.ok(html.indexOf("../terminalMask.js") > 0 && html.indexOf("../terminalMask.js") < html.indexOf("renderer.js\""));
 });
