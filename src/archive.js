@@ -1354,6 +1354,25 @@ function usageModelFallback(kind) {
 
 // v1.128.4: the per-session file is rewritten about once a second by ~70 status lines, so every read waits on locks/scanning:
 // profiled 2026-10-16 at 17.8 s of main-thread blocking per 40 s (worst freeze 18 s). Reuse one answer for 10 s.
+// v1.177.0: last plan change / Full reset (ms), from plan_epoch.json beside the configured usage_now.json; 0 = unknown. Cached 60 s.
+let planEpochMemo = { at: 0, v: 0 };
+function planEpochMs() {
+  const n = Date.now();
+  if (n - planEpochMemo.at < 60000) return planEpochMemo.v;
+  let v = 0;
+  try {
+    const u = require("./testGuard").usageNowPath();
+    if (u) {
+      const pe = JSON.parse(fs.readFileSync(path.join(path.dirname(u), "plan_epoch.json"), "utf-8").replace(/^\uFEFF/, ""));
+      v = Math.max(Date.parse(pe.planChangedAt) || 0, Date.parse(pe.fullResetAt) || 0);
+    }
+  } catch (e) {
+    v = 0;
+  }
+  planEpochMemo = { at: n, v };
+  return v;
+}
+
 let confirmedRlMemo = { at: 0, v: null };
 function getConfirmedRateLimits() {
   const n = Date.now();
@@ -1382,18 +1401,40 @@ function getConfirmedRateLimitsFromStatusLine() {
   // changed live session that has a value for it and whose window hasn't reset.
   try {
     const bySess = readJsonFile(path.join(os.homedir(), ".claude", "agent-desktop-rate-limits-by-session.json"));
-    const live = Object.values(bySess || {})
+    // v1.177.0 (2026-11-30): a session that started before the last plan change / Full reset keeps reporting the OLD plan's
+    // seven_day (95-96% after the 29 Nov Max 20x upgrade, while every newer session and claude.ai said 2%), with the same reset
+    // time, and "newest change wins" made the badge flip. Same rule as the Optimization sampler: ignore sessions first seen
+    // before plan_epoch.json (next to the configured usage_now.json).
+    const epoch = planEpochMs();
+    const all = Object.values(bySess || {});
+    const preEpoch = epoch > 0 && all.some((e) => e && e.firstSeenAt && Date.parse(e.firstSeenAt) < epoch);
+    const live = all
       .filter((e) => e && e.changedAt && e.firstSeenAt && Date.parse(e.changedAt) > Date.parse(e.firstSeenAt))
+      .filter((e) => !(epoch > 0) || Date.parse(e.firstSeenAt) >= epoch)
       .sort((a, b) => Date.parse(b.changedAt) - Date.parse(a.changedAt));
     const pick = (pk, rk) => {
       const e = live.find((x) => typeof x[pk] === "number" && !(x[rk] && x[rk] < nowSec0));
       if (!e) return null;
       return { usedPct: e[pk], resetsAt: e[rk] || null, ageSeconds: Math.max(0, Math.round(nowSec0 - Date.parse(e.changedAt) / 1000)), source: "session" };
     };
-    const fiveHour = pick("p5", "r5");
-    const sevenDay = pick("p7", "r7");
-    if (fiveHour || sevenDay) {
-      const legacy = getLegacyRateLimits();
+    // After a known epoch every session first seen since then reports the new plan, so the "changed since first seen" proof
+    // is not needed (most sessions sit unchanged at 2% and would be dropped). Within one window the % only rises, so an idle
+    // session can only be LOW: take the highest value among them, aged by the newest time any of them was heard (seenAt).
+    const pickPost = (pk, rk) => {
+      const ok = all.filter((x) => x && typeof x[pk] === "number" && x.firstSeenAt && Date.parse(x.firstSeenAt) >= epoch && !(x[rk] && x[rk] < nowSec0));
+      if (!ok.length) return null;
+      const rNew = ok.reduce((m, x) => Math.max(m, x[rk] || 0), 0);
+      const same = ok.filter((x) => (x[rk] || 0) === rNew);
+      const top = same.reduce((m, x) => (x[pk] > m[pk] ? x : m), same[0]);
+      const heard = same.reduce((m, x) => Math.max(m, Date.parse(x.seenAt || x.changedAt) || 0), 0);
+      return { usedPct: top[pk], resetsAt: rNew || null, ageSeconds: Math.max(0, Math.round(nowSec0 - heard / 1000)), source: "session" };
+    };
+    const fiveHour = epoch > 0 ? pickPost("p5", "r5") : pick("p5", "r5");
+    const sevenDay = epoch > 0 ? pickPost("p7", "r7") : pick("p7", "r7");
+    // The single cache is written by every session, pre-epoch ones too, so it cannot be trusted while any of them is around:
+    // then a missing window stays null and the usage model's fallback answers instead.
+    if (fiveHour || sevenDay || preEpoch) {
+      const legacy = preEpoch ? { fiveHour: null, sevenDay: null } : getLegacyRateLimits();
       return { fiveHour: fiveHour || legacy.fiveHour, sevenDay: sevenDay || legacy.sevenDay };
     }
   } catch (e) {
