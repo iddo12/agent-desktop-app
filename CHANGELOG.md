@@ -1,3 +1,8 @@
+## v1.176.0 - My Daily voice button: clear message naming the microphone when the recording is empty or unreadable (2026-11-30, Security; promised to Merav's COO via IRIS 29 Nov; branch fix/mic-empty-recording in E:/Claude work/Security/ad-mic-empty, NOT merged, NOT live; numbered after the pending v1.175.0 finance blur; rollback: git revert)
+- daily-voice.js transcribe(blob, micLabel): a file under 1500 bytes, a decode failure or zero samples now returns 'The recording was empty (N bytes) - the microphone "<label>" gave no audio ...' (same wording as the main mic button since v1.173.0) instead of Chromium's raw 'Unable to decode audio data'. Logs size/type/mic to the console; the mic label comes from the stream's audio track.
+- The main mic button (renderer.js finishVoiceRecording) already had this plus the raw-capture fallback since v1.173.0; this closes the My Daily path.
+- Tests: tests/dailyVoiceEmpty.test.js (4, in npm test). Needs a second review + Confirm-Restart + full restart; then tell Merav's COO (IRIS thread SOm4W174zd2N) for her one 4-step test.
+
 ## v1.174.0 - Heartbeat line: a working agent shows its current tool and the time since its last step, no AI call (2026-11-30, Software Engineering; Iddo approved the task 2026-11-27; Security review SHIP 2026-11-30 after rebase; built as 1.171.0 on se/heartbeat; NOT live; rollback: git revert)
 - archive.js keeps the newest tool name for the current turn (survives tool_result, newest wins); finishSessionActivity reports lastToolName only when lastTool.ts >= the turn start.
 - overview.js passes lastToolName + pendingTool; leftpane.js heartbeatLabel() -> "working · Bash · last step 12 s ago", "running Bash · 7 min" (grey) while a tool call is open, amber after 5 quiet minutes.
