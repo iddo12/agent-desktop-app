@@ -366,7 +366,7 @@ t("hebrew: the Hebrew synthetic feed validates; Hebrew labels pass through every
   assert.ok(heb(R.homeView(he, "all", { today: "2026-10-16" })) > 0);
   assert.strictEqual(FP.pageView(he, "cards", "business", { today: "2026-10-16" }).cards[0].label, "כרטיס עסקי (Max)");
   const fin = fs.readFileSync(path.join(SRC, "renderer", "finance.js"), "utf8");
-  assert.ok(/el\("bdi", "", s\.label\)/.test(fin) && /el\("bdi", "", l\)/.test(fin) && /el\("bdi", "", b\.label\)/.test(fin), "stale strip, needs-you strip and balance names are bidi islands");
+  assert.ok(/el\("bdi", "(mf-name)?", s\.label\)/.test(fin) && /el\("bdi", "(mf-name)?", l\)/.test(fin) && /el\("bdi", "", b\.label\)/.test(fin), "stale strip, needs-you strip and balance names are bidi islands");
 });
 t("sources page: a hint to Setup (financeLoginLinks) when no login links are set; no hint when one is; the text has no literal address", () => {
   const none = FP.pageView(good(), "sources", "all", { today: "2026-10-16" });

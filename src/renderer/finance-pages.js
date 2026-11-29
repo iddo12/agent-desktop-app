@@ -139,15 +139,15 @@
       const ev = card("Expected vs received", P.expected_vs_received[0] && P.expected_vs_received[0].as_of);
       if (P.expected_vs_received.length) {
         const [a, b] = P.expected_vs_received;
-        const line = (r, label) => { const d = el("div", "mf-home-per"); d.appendChild(el("div", "", label + " (" + periodWord(r.period) + "): received " + grp(r.received) + " of " + grp(r.expected)));
+        const line = (r, label) => { const d = el("div", "mf-home-per"); d.appendChild(el("div", "mf-per-amt", label + " (" + periodWord(r.period) + "): received " + grp(r.received) + " of " + grp(r.expected)));
           const bar = el("div", "mf-bar2"), i = el("i", label === "This period" ? "mf-bar-now" : "mf-bar-prev"); i.style.width = Math.min(100, r.expected ? Math.round((r.received / r.expected) * 100) : 0) + "%"; bar.appendChild(i); d.appendChild(bar);
-          d.appendChild(el("p", "mf-note", "Still expected: " + grp(Math.max(0, r.expected - r.received)))); return d; };
+          d.appendChild(el("p", "mf-note mf-per-amt", "Still expected: " + grp(Math.max(0, r.expected - r.received)))); return d; };
         ev.appendChild(line(a, "This period")); if (b) ev.appendChild(line(b, "Last period"));
       } else ev.appendChild(empty("No expected-vs-received figures."));
       const cu = card("By currency", P.as_of);
       cu.appendChild(P.by_currency.length ? table([{ t: "Currency" }, { t: "Original", num: 1 }, { t: "NIS", num: 1 }], P.by_currency.map((r) => [r.currency, money(r.currency, r.amt), nisCell(r.nis)])) : empty("No income rows."));
       cols.append(ev, cu); root.appendChild(cols);
-      const k = card("By client, kind and month (total " + grp(P.total) + " NIS)", P.as_of);
+      const k = card("By client, kind and month", P.as_of); k.appendChild(el("p", "mf-note mf-per-amt", "Total " + grp(P.total) + " NIS"));
       k.appendChild(P.by_client.length ? table([{ t: "Source" }, { t: "Kind" }, { t: "Month" }, { t: "NIS", num: 1 }, { t: "Share", num: 1 }, { t: "Currency" }],
         P.by_client.map((r) => [{ node: auto(el("span", "", r.party)) }, r.kind, periodWord(r.month), nisCell(r.nis), r.share + "%", r.currencies.join(", ")])) : empty("No income rows in this view."));
       if (P.by_client_total > P.by_client.length) k.appendChild(el("p", "mf-note", "Showing " + P.by_client.length + " of " + P.by_client_total + " rows."));
@@ -184,7 +184,7 @@
       if (!P.periods.length) { root.appendChild(empty("No VAT figures in this view (VAT is a business figure).")); return root; }
       const c = P.periods[0], hero = card("Period " + c.period, c.as_of);
       hero.appendChild(el("div", "mf-big", grp(c.result) + (c.result >= 0 ? " refund" : " to pay")));
-      hero.appendChild(el("p", "mf-note", "Charged " + grp(c.charged) + " · Input " + grp(c.input) + " · File by " + shortDay(c.file_by) + (P.periods[1] ? " · Last period: " + (P.periods[1].result >= 0 ? "refund " : "to pay ") + grp(P.periods[1].result) : "")));
+      hero.appendChild(el("p", "mf-note mf-per-amt", "Charged " + grp(c.charged) + " · Input " + grp(c.input) + " · File by " + shortDay(c.file_by) + (P.periods[1] ? " · Last period: " + (P.periods[1].result >= 0 ? "refund " : "to pay ") + grp(P.periods[1].result) : "")));
       if (c.to_check) hero.appendChild(btn(c.to_check + " item" + (c.to_check === 1 ? "" : "s") + " to check before this is final (open the list)", () => S.go("fqueue")));
       if (P.periods.every((r) => !r.input)) hero.appendChild(el("p", "mf-note mf-warn", "▲ Incomplete: input VAT (VAT on expenses) is 0 in every period, because expense VAT is not captured yet. These results show only VAT charged and are not final."));
       root.appendChild(hero);
@@ -204,7 +204,7 @@
           return [{ node: auto(el("span", "", b.label)) }, money(b.currency, b.amount), nisCell(b.nis), s ? { node: el("span", s.fresh ? "" : "mf-stale", (s.fresh ? "" : "▲ ") + shortDay(s.last_import_date) + (s.fresh ? "" : ", " + s.age_days + " days")) } : "", { node: cell }]; })
         .concat([{ cls: "mf-total", cells: ["Total in NIS, as of " + shortDay(P.as_of), "", nisCell(P.total_nis), "", ""] }])) : empty("No accounts in this view."));
       const hasBal = new Set(P.balances.map((b) => b.source)), nob = P.sources.filter((s) => !hasBal.has(s.id));
-      if (nob.length) k.appendChild(el("p", "mf-note", "No balance in the export (so not in the total): " + nob.map((s) => s.label).join(", ") + "."));
+      if (nob.length) k.appendChild(el("p", "mf-note mf-per-amt", "No balance in the export (so not in the total): " + nob.map((s) => s.label).join(", ") + "."));
       root.appendChild(k);
       const tiles = el("div", "mf-tiles4");
       for (const [key, label] of [["matched", "Matched"], ["unmatched", "Unmatched"], ["needs_check", "Needs check"]]) {

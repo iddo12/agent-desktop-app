@@ -355,3 +355,9 @@ button.mf-tile-val { text-decoration: underline; }
 .mf-btn.mf-btn-on { background: var(--fin-accent); border-color: var(--fin-accent); color: var(--fin-on-accent); }
 .mf-period input[type="month"] { font: inherit; font-size: 14px; height: 34px; color: var(--fin-text); background: var(--fin-surface); border: 1px solid var(--fin-hair); border-radius: 8px; padding: 0 8px; }
 .mf-note.mf-warn { color: var(--fin-watch); font-weight: 600; }
+
+/* PRIVACY MODE (v1.175.0): amounts and names blurred until clicked. Keep this list in step with SENS in finance.js. */
+#finance-view.mf-private .mf-body :is(td, .mf-tile-n, .mf-tile-s, .mf-trend, .mf-tile-val, .mf-st, .mf-big, .mf-bar-v, .mf-col-net, .mf-cbar-v, .mf-cbar-prev, .mf-acc-nm, .mf-acc-n, .mf-pill, .mf-rc-b, .mf-rc-n, .mf-per-amt, .mf-name, .mf-cbar-p, .mf-hchart) { filter: blur(6px); user-select: none; cursor: pointer; transition: filter .15s; }
+#finance-view.mf-private .mf-body :is(.mf-tile-n, .mf-acc-n, .mf-big):not(.mf-shown) { filter: blur(.35em); }
+#finance-view.mf-private .mf-body .mf-shown { filter: none; user-select: text; cursor: auto; }
+@media (prefers-reduced-motion: reduce) { #finance-view.mf-private .mf-body :is(td, .mf-tile-n, .mf-tile-s, .mf-trend, .mf-tile-val, .mf-st, .mf-big, .mf-bar-v, .mf-col-net, .mf-cbar-v, .mf-cbar-prev, .mf-acc-nm, .mf-acc-n, .mf-pill, .mf-rc-b, .mf-rc-n, .mf-per-amt, .mf-name, .mf-cbar-p, .mf-hchart) { transition: none; } }

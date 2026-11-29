@@ -1,3 +1,9 @@
+## v1.175.0 - My Finance privacy mode: every amount and name blurred until clicked (2026-11-30, Security; task my-finance-blurred-until-click-values-privacy-mo, owner ask 2026-10-22; second review SHIP WITH FIXES, fixes applied; NOT live; rollback: git revert)
+- finance.js: SENS selector list (cells, tiles, bar values, chart, account cards, receipts, money notes tagged .mf-per-amt, names .mf-name). View is private on load, open, tab change (onTab/go/onShowTx) and close.
+- Click or Enter/Space on a blurred item (capture phase) only reveals it for 30 s; the first click never also opens the button under it. Header "Reveal all (60 s)" / "Blur again". Month-bar tooltips say "Click the number" while private.
+- styles-finance.css: blur(6px), bigger blur(.35em) on the big numbers so digit count is not readable; unblurred with .mf-shown.
+- Screen readers still get the text (aria-labels kept). Tests: tests/financeBlur.test.js (9, in npm test); finance.test.js timer guard 2 -> 4; finance-feed bdi regex. Sandbox smoke E:\Claude work\Securityd-finance-blur-sandbox\smoke.js 15/15. Needs Iddo push yes + full restart.
+
 ## v1.174.0 - Heartbeat line: a working agent shows its current tool and the time since its last step, no AI call (2026-11-30, Software Engineering; Iddo approved the task 2026-11-27; Security review SHIP 2026-11-30 after rebase; built as 1.171.0 on se/heartbeat; NOT live; rollback: git revert)
 - archive.js keeps the newest tool name for the current turn (survives tool_result, newest wins); finishSessionActivity reports lastToolName only when lastTool.ts >= the turn start.
 - overview.js passes lastToolName + pendingTool; leftpane.js heartbeatLabel() -> "working · Bash · last step 12 s ago", "running Bash · 7 min" (grey) while a tool call is open, amber after 5 quiet minutes.

@@ -71,6 +71,8 @@
     t.append(el("b", "mf-title", "My Finance"), el("span", "mf-sub", "🔒 Private: stays on this PC. No bank or card connection."));
     head.appendChild(t);
     head.appendChild(el("span", "mf-sp"));
+    const rv = btn("👁 Reveal all (60 s)", "mf-btn mf-reveal", () => S.onReveal()); rv.title = "Amounts and names are blurred; click one to see it, or reveal all for 60 s";
+    head.appendChild(rv);
     head.appendChild(btn("📂 Open drop folder", "mf-btn", () => S.onOpenFolder("drop")));
     head.appendChild(btn("Refresh", "mf-btn", () => S.onRefresh()));
     const c = btn("Close", "mf-btn", () => close()); c.title = "Close My Finance (Esc)";
@@ -214,11 +216,11 @@
     if (v.vat) {
       const r = v.vat.current;
       c.appendChild(el("div", "mf-big", grp(r.result) + (r.result >= 0 ? " refund" : " to pay")));
-      const p = el("p", "mf-note"); p.append(document.createTextNode("Charged " + grp(r.charged) + " · Input " + grp(r.input) + " · "));
+      const p = el("p", "mf-note"); p.append(el("span", "mf-per-amt", "Charged " + grp(r.charged) + " · Input " + grp(r.input)), document.createTextNode(" · "));
       p.appendChild(r.to_check ? goLink(S, r.to_check + " to check", "fqueue", null, "mf-linkbtn mf-chip") : el("span", "mf-chip mf-chip-ok", "✓ nothing to check"));
       p.append(document.createTextNode(" · File by " + shortDay(r.file_by)));
       c.appendChild(p);
-      if (v.vat.previous) c.appendChild(el("p", "mf-note", "Last period (" + v.vat.previous.period + "): charged " + grp(v.vat.previous.charged) + ", input " + grp(v.vat.previous.input) + ", " + (v.vat.previous.result >= 0 ? "refund " : "to pay ") + grp(v.vat.previous.result) + "."));
+      if (v.vat.previous) c.appendChild(el("p", "mf-note mf-per-amt", "Last period (" + v.vat.previous.period + "): charged " + grp(v.vat.previous.charged) + ", input " + grp(v.vat.previous.input) + ", " + (v.vat.previous.result >= 0 ? "refund " : "to pay ") + grp(v.vat.previous.result) + "."));
     } else c.appendChild(el("p", "mf-muted", "No VAT figures in this view."));
     if (v.invoices) {
       const h = el("h3", "mf-home-h"); h.append(goLink(S, "Invoices ›", "finvoices", null, "mf-linkbtn mf-title-link")); if (v.invoices.as_of) h.append(el("small", "mf-asof", "as of " + shortDay(v.invoices.as_of))); c.appendChild(h);
@@ -296,14 +298,14 @@
     if (v.stale.length) {
       const n = el("div", "mf-need mf-need-w"); n.setAttribute("role", "note");
       n.appendChild(el("b", "", "▲ Stale data: "));
-      v.stale.forEach((s, i) => { if (i) n.appendChild(document.createTextNode(", ")); n.append(el("bdi", "", s.label), document.createTextNode(" " + s.age_days + " days")); });   // each name is its own bidi island (Hebrew names must not reorder the list)
+      v.stale.forEach((s, i) => { if (i) n.appendChild(document.createTextNode(", ")); n.append(el("bdi", "mf-name", s.label), document.createTextNode(" " + s.age_days + " days")); });   // each name is its own bidi island (Hebrew names must not reorder the list)
       n.append(document.createTextNode(". "), goLink(S, "Refresh checklist", "fsources"));
       root.appendChild(n);
     }
     if (v.needs) {
       const n = el("div", "mf-need"); n.setAttribute("role", "note");
       n.appendChild(el("b", "", v.needs.count ? "Needs you: " + v.needs.count + "." : "Nothing needs you ✓"));
-      v.needs.labels.forEach((l, i) => { n.appendChild(document.createTextNode(i ? "; " : " ")); n.appendChild(el("bdi", "", l)); });
+      v.needs.labels.forEach((l, i) => { n.appendChild(document.createTextNode(i ? "; " : " ")); n.appendChild(el("bdi", "mf-name", l)); });
       n.appendChild(document.createTextNode(" "));
       if (v.needs.count) n.appendChild(goLink(S, "Review", "fqueue"));
       root.appendChild(n);
@@ -386,7 +388,7 @@
         const w = el("div", "mf-barw");
         w.appendChild(el("span", "mf-bar-v", grp(v)));
         const bar = el("div", "mf-bar mf-bar-" + k); bar.style.height = Math.max(2, Math.round((v / max) * 190)) + "px";
-        bar.title = (k === "in" ? "Money in " : "Money out ") + monShort(m.month) + ": " + nis(v);
+        bar.title = isPrivate() ? "Click the number above the bar to see it" : (k === "in" ? "Money in " : "Money out ") + monShort(m.month) + ": " + nis(v);
         w.appendChild(bar); bars.appendChild(w);
       }
       col.appendChild(bars);
@@ -767,6 +769,43 @@
   view.append(headHost, bannerHost, tabsHost, bodyHost, toast);
   document.getElementById("main-panel").appendChild(view);
 
+  // ================================================================ PRIVACY MODE (v1.175.0, owner ask 2026-10-22)
+  // Every amount and name is blurred until clicked, so a screenshot, ScreenGuide or a screen share shows that a page HAS data without
+  // showing it. A click (or Enter/Space) reveals that one item for 30 s; "Reveal all" lifts the blur for 60 s. Opening the view, changing
+  // tab and closing turn it back on. Keep SENS in step with the .mf-private rule in styles-finance.css (tests/financeBlur.test.js checks).
+  const SENS = "td, .mf-tile-n, .mf-tile-s, .mf-trend, .mf-tile-val, .mf-st, .mf-big, .mf-bar-v, .mf-col-net, .mf-cbar-v, .mf-cbar-prev, .mf-acc-nm, .mf-acc-n, .mf-pill, .mf-rc-b, .mf-rc-n, .mf-per-amt, .mf-name, .mf-cbar-p, .mf-hchart";
+  const ONE_MS = 30000, ALL_MS = 60000;
+  let revealAllTimer = null, oneTimers = [];
+  const isPrivate = () => view.classList.contains("mf-private");
+  function syncRevealBtn() { const b = headHost.querySelector(".mf-reveal"); if (b) { b.textContent = isPrivate() ? "👁 Reveal all (60 s)" : "🙈 Blur again"; b.setAttribute("aria-pressed", isPrivate() ? "false" : "true"); } }
+  function privacyOn() {
+    clearTimeout(revealAllTimer); revealAllTimer = null;
+    for (const x of oneTimers) clearTimeout(x); oneTimers = [];
+    view.classList.add("mf-private");
+    for (const n of bodyHost.querySelectorAll(".mf-shown")) n.classList.remove("mf-shown");
+    syncRevealBtn();
+  }
+  function revealAll() { view.classList.remove("mf-private"); clearTimeout(revealAllTimer); revealAllTimer = setTimeout(() => { if (open) privacyOn(); }, ALL_MS); syncRevealBtn(); }
+  // the blurred items around the target, innermost first (a value cell can sit inside a blurred card)
+  function blurredChain(target) {
+    const out = [];
+    for (let n = target && target.closest ? target.closest(SENS) : null; n && bodyHost.contains(n); n = n.parentElement ? n.parentElement.closest(SENS) : null) if (!n.classList.contains("mf-shown")) out.push(n);
+    return out;
+  }
+  // capture phase: the first click on a blurred item only reveals it (it never also opens the link or button under it)
+  function onPrivacyHit(e) {
+    if (!isPrivate()) return;
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    const chain = blurredChain(e.target);
+    if (!chain.length) return;
+    e.preventDefault(); e.stopPropagation();
+    for (const n of chain) n.classList.add("mf-shown");
+    oneTimers.push(setTimeout(() => { for (const n of chain) n.classList.remove("mf-shown"); }, ONE_MS));
+  }
+  bodyHost.addEventListener("click", onPrivacyHit, true);
+  bodyHost.addEventListener("keydown", onPrivacyHit, true);
+  view.classList.add("mf-private");
+
   const pagesApi = window.financePages ? window.financePages.build({ el, auto, grp, orig, shortDay, MON, homeCard, loginLink, freshMark }) : null;
   const FTABS = { fcards: 1, finvoices: 1, fincome: 1, fexpenses: 1, fvat: 1, faccounts: 1, fqueue: 1, fpackage: 1, frates: 1, fsources: 1, fcash: 1 };
   const S = { snap: null, feed: null, pages: {}, pf: {}, pq: {}, scope: "all", tab: "home", txq: {}, txRes: null, txHost: null, imp: null, catMonth: null };
@@ -791,6 +830,7 @@
   S.onScope = (k) => { if (S.scope === k) return; S.scope = k; S.feed = null; S.pages = {}; S.pq = {}; render(); loadCurrent(); };
   S.go = (tab, filter) => {
     if (!FTABS[tab]) { S.onTab(tab); return; }
+    privacyOn();
     S.pq[tab] = { offset: 0, filter: filter || null }; S.pages[tab] = null; S.tab = tab; S.pf[tab] = null;
     if (api.setPrefs) api.setPrefs({ tab }).catch(() => {});
     render(); loadPage(tab); bodyHost.scrollTop = 0;
@@ -804,7 +844,7 @@
 
   function render() {
     headHost.textContent = ""; bannerHost.textContent = ""; tabsHost.textContent = ""; bodyHost.textContent = ""; S.txHost = null;
-    headHost.appendChild(renderHeader(S));
+    headHost.appendChild(renderHeader(S)); syncRevealBtn();
     const b = S.tab === "home" ? null : renderBanner(S); if (b) bannerHost.appendChild(b);
     tabsHost.appendChild(renderTabs(S));
     bodyHost.setAttribute("aria-labelledby", "mf-tab-" + S.tab);
@@ -841,8 +881,10 @@
     }).catch(() => { if (open) { S.snap = { ok: false, reason: "The ledger could not be read." }; render(); } });
   }
 
+  S.onReveal = () => (isPrivate() ? revealAll() : privacyOn());
   S.onTab = (id) => {
     if (S.tab === id) return;
+    privacyOn();
     S.tab = id; render();
     if (id === "home") loadFeed();
     if (FTABS[id] && !S.pages[id]) loadPage(id);
@@ -860,7 +902,7 @@
     render(); loadTx();
     if (focus) { const n = bodyHost.querySelector('[aria-label="' + focus.replace(/["\\]/g, "") + '"]'); if (n) n.focus(); }
   };
-  S.onShowTx = (q) => { S.txq = Object.assign({}, q); S.txRes = null; S.tab = "transactions"; if (api.setPrefs) api.setPrefs({ tab: "transactions" }).catch(() => {}); render(); loadTx(); bodyHost.scrollTop = 0; };
+  S.onShowTx = (q) => { privacyOn(); S.txq = Object.assign({}, q); S.txRes = null; S.tab = "transactions"; if (api.setPrefs) api.setPrefs({ tab: "transactions" }).catch(() => {}); render(); loadTx(); bodyHost.scrollTop = 0; };
   S.onRefresh = () => { S.snap = null; S.imp = null; render(); refresh(); };
   S.onImportScan = () => { S.imp = null; render(); loadImport(); };
   S.onOpenFolder = (which) => { api.openFolder(which).then((r) => { if (!r || !r.ok) say((r && r.reason) || "The folder could not be opened."); }).catch(() => say("The folder could not be opened.")); };
@@ -885,6 +927,7 @@
     if (window.viewManager) window.viewManager.closeAll();
     open = true;
     document.body.classList.add("finance-open");
+    privacyOn();
     view.classList.remove("hidden");
     if (navEl) navEl.classList.add("active");
     document.addEventListener("click", onDocClick, true);
@@ -901,7 +944,7 @@
     document.body.classList.remove("finance-open");
     view.classList.add("hidden");
     if (navEl) navEl.classList.remove("active");
-    clearTimeout(searchTimer); clearTimeout(toastTimer);
+    clearTimeout(searchTimer); clearTimeout(toastTimer); privacyOn();
     if (api.closed) api.closed().catch(() => {});
     S.snap = null; S.feed = null; S.pages = {}; S.pf = {}; S.pq = {}; feedSeq++; pageSeq++; S.txRes = null; S.imp = null; S.txq = {}; S.txHost = null; S.catMonth = null;
     headHost.textContent = ""; bannerHost.textContent = ""; tabsHost.textContent = ""; bodyHost.textContent = ""; toast.textContent = ""; toast.classList.add("hidden");   // nothing from the ledger stays in the page

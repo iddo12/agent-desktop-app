@@ -463,7 +463,7 @@ t("guards: no network, no credentials, no console output, no shell/eval/storage/
 t("guards: lightness - lazy view and css, only the nav at startup, no intervals/observers, two timers; wiring in every shared file", () => {
   for (const f of files()) assert.ok(!/setInterval|requestAnimationFrame|MutationObserver|IntersectionObserver/.test(strip(fs.readFileSync(f, "utf8"))), path.basename(f));
   const view = strip(fs.readFileSync(path.join(SRC, "renderer", "finance.js"), "utf8"));
-  assert.strictEqual((view.match(/setTimeout\(/g) || []).length, 2, "the search debounce and the toast fade only");
+  assert.strictEqual((view.match(/setTimeout\(/g) || []).length, 4, "the search debounce, the toast fade and the two one-shot privacy re-blur timers (v1.175.0) only");
   assert.ok(/api\.closed\(\)/.test(view), "closing the view tells main to drop the cached ledger");
   const html = fs.readFileSync(path.join(SRC, "renderer", "index.html"), "utf8");
   assert.ok(html.includes("finance-nav.js") && html.includes("styles-finance-nav.css") && !/"finance\.js"/.test(html) && !html.includes("styles-finance.css"));
