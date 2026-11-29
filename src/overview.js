@@ -223,9 +223,9 @@ function getAgentOverview(agents, sessionCwdFor, dialogOpenFor) {
       hidden: !!a.hidden,   // v1.140.0 hiddenAgents setting (the all-agents triage view leaves these out)
       state,
       sinceMs: activity.sinceMs,
-      lastToolName: activity.lastToolName || "",   // v1.171.0 heartbeat
+      lastToolName: activity.lastToolName || "",   // v1.174.0 heartbeat
       quietMs: activity.quietMs || 0,
-      pendingTool: activity.pendingToolUse ? activity.pendingToolName || "tool" : "",   // v1.171.0 (Security note 1): a long command is not quiet
+      pendingTool: activity.pendingToolUse ? activity.pendingToolName || "tool" : "",   // v1.174.0 (Security note 1): a long command is not quiet
       attention,
       dialogOpen: typeof dialogOpenFor === "function" ? !!dialogOpenFor(a.path) : false,
       context,

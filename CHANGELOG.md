@@ -1,3 +1,9 @@
+## v1.174.0 - Heartbeat line: a working agent shows its current tool and the time since its last step, no AI call (2026-11-30, Software Engineering; Iddo approved the task 2026-11-27; Security review SHIP 2026-11-30 after rebase; built as 1.171.0 on se/heartbeat; NOT live; rollback: git revert)
+- archive.js keeps the newest tool name for the current turn (survives tool_result, newest wins); finishSessionActivity reports lastToolName only when lastTool.ts >= the turn start.
+- overview.js passes lastToolName + pendingTool; leftpane.js heartbeatLabel() -> "working · Bash · last step 12 s ago", "running Bash · 7 min" (grey) while a tool call is open, amber after 5 quiet minutes.
+- Renderer uses textContent only; tool names stripped to [A-Za-z0-9_.-], max 24. No transcript summary, no model call: it reuses the existing 10-s activity pass.
+- Tests: tests/heartbeat.test.js (in npm test). Needs Confirm-Restart + full restart. Once live, the root CLAUDE.md 2-minute status line can go (Iddo 2026-11-27).
+
 ## v1.173.1 - Plan label: the max20x plan shows as "Ultra" (2026-11-30, Security, Iddo's ask relayed by Optimization; NOT live; rollback: git revert)
 - renderer.js PLAN_FIVE_HOUR_ESTIMATES.max20x.label "Max 20x" -> "Ultra" (the 5-h badge and the Plan dropdown, which is built from the same table). The stored id planTier/app-config stays max20x, so no config change is needed.
 

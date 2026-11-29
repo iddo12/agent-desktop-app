@@ -130,7 +130,7 @@
     return "busy, " + n + " queued" + (m >= 2 ? " · " + m + " min" : "");
   }
 
-  // v1.171.0 heartbeat (Iddo 2026-11-27: replaces the agents' 2-minute status lines): what a working agent is doing
+  // v1.174.0 heartbeat (Iddo 2026-11-27: replaces the agents' 2-minute status lines): what a working agent is doing
   // right now, from its transcript only (no AI call). "" = show nothing. Quiet for HEARTBEAT_QUIET_MS or more = amber.
   const HEARTBEAT_QUIET_MS = 5 * 60000;
   // pendingTool (Security review note 1): a tool call still running (long command, sub-agent) reads "running X", never amber.

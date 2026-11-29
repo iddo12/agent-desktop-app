@@ -589,7 +589,7 @@ function foldActivityObj(st, obj) {
     const toolBlock = Array.isArray(c) ? c.find((b) => b && b.type === "tool_use") : null;
     const toolUse = !!toolBlock;
     if (st.last == null || ts >= st.last.ts) st.last = { ts, done, toolUse, toolName: toolBlock ? String(toolBlock.name || "") : "" };
-    // v1.171.0 heartbeat: the newest tool call survives its tool_result entry (st.last does not keep the name)
+    // v1.174.0 heartbeat: the newest tool call survives its tool_result entry (st.last does not keep the name)
     if (toolBlock && (st.lastTool == null || ts >= st.lastTool.ts)) st.lastTool = { ts, name: String(toolBlock.name || "") };
   } else if (obj.type === "user") {
     if (obj.origin && obj.origin.kind === "human" && !obj.isMeta) {
@@ -699,7 +699,7 @@ function finishSessionActivity(lastHumanTs, lastEndTurnTs, last, lastSessionId, 
   // command holds every queued message until it ends). Additive fields; nothing else reads them.
   return { working, sinceMs: working ? Math.max(0, Date.now() - startTs) : 0, pendingToolUse,
     pendingToolName: pendingToolUse ? last.toolName || "" : "", pendingToolAgeMs: pendingToolUse ? Math.max(0, Date.now() - last.ts) : 0,
-    // v1.171.0 heartbeat (no AI call): the newest tool this turn used and how long the transcript has been quiet
+    // v1.174.0 heartbeat (no AI call): the newest tool this turn used and how long the transcript has been quiet
     lastToolName: working && lastTool && startTs != null && lastTool.ts >= startTs ? lastTool.name : "",
     quietMs: working && last ? Math.max(0, Date.now() - last.ts) : 0 };
 }

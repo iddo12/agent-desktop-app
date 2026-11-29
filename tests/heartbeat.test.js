@@ -1,4 +1,4 @@
-// node tests/heartbeat.test.js - v1.171.0 heartbeat (no AI call): last tool + quiet time from the transcript, and the left-pane label.
+// node tests/heartbeat.test.js - v1.174.0 heartbeat (no AI call): last tool + quiet time from the transcript, and the left-pane label.
 "use strict";
 const fs = require("fs");
 const os = require("os");

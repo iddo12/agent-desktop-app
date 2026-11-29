@@ -701,7 +701,7 @@
           qLabel = window.LeftPane.queuedLabel(!!(ses.busy || ses.transcriptWorking), n, ses.busyStartedAt ? Date.now() - ses.busyStartedAt : 0);
         }
       } catch (e) { /* cosmetic */ }
-      // v1.171.0 heartbeat: a working agent with nothing queued shows its current tool and the time since its last step
+      // v1.174.0 heartbeat: a working agent with nothing queued shows its current tool and the time since its last step
       let hbLabel = "", hbQuiet = false;
       try {
         if (!qLabel && a && window.LeftPane && window.LeftPane.heartbeatLabel) {
