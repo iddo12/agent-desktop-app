@@ -1402,15 +1402,16 @@ html.app-idle *, html.app-idle *::before, html.app-idle *::after { animation-pla
    whatever terminal size it's given (border lines + placeholder text) - it's
    pixels rendered onto xterm's canvas by the CLI itself, not a DOM element,
    so it can't be selectively removed - only masked. Redundant now that the
-   real chat-input box below handles composing messages. Covers a fixed
-   ~5 terminal rows; tall enough for the box, deliberately not much taller
-   so it doesn't risk covering the tail end of real output too. */
+   real chat-input box below handles composing messages. v1.178.0: the
+   height is set by renderer.js updateTerminalMask() to cover exactly the
+   CLI's input box (src/terminalMask.js finds it); 0 when no box is on
+   screen. A fixed 92px here hid the running tool box above it. */
 #terminal-bottom-mask {
   position: absolute;
   left: 16px;
   right: 16px;
   bottom: 12px;
-  height: 92px;
+  height: 0;
   /* Must match the xterm theme background set in renderer.js (dark), not the
      light app chrome. */
   background: #1a1e26;

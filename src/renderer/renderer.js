@@ -917,6 +917,9 @@ function getOrCreateSession(agent) {
     term.onData((data) => {
       window.api.sendInput(agent.path, data);
     });
+    // v1.178.0: re-place the bottom mask after each repaint/scroll of the agent on screen (one rAF per frame at most)
+    term.onRender(() => { if (activeAgentPath === agent.path) scheduleTerminalMask(); });
+    term.onScroll(() => { if (activeAgentPath === agent.path) scheduleTerminalMask(); });
   }
   return session;
 }
@@ -965,6 +968,7 @@ function showTerminalFor(agent) {
     session.fitAddon.fit();
     const { cols, rows } = session.term;
     try { session.term.refresh(0, Math.max(0, rows - 1)); } catch (e) { /* repaint after a re-attach; cosmetic */ }
+    scheduleTerminalMask();
 
     if (!session.started) {
       startSessionPty(agent, session, cols, rows);
@@ -1016,6 +1020,35 @@ function refitActiveTerminal() {
   session.fitAddon.fit();
   const { cols, rows } = session.term;
   sendResizeIfChanged(session, activeAgentPath, cols, rows);
+  scheduleTerminalMask();
+}
+
+// v1.178.0: the bottom mask covers exactly Claude Code's own input box (found in the visible rows by src/terminalMask.js),
+// not a fixed 92 px that also hid the running tool box above it. No box on screen -> no mask. Height 0 (never display:none)
+// when hidden, so the mask's own bottom edge stays measurable.
+const terminalBottomMaskEl = document.getElementById("terminal-bottom-mask");
+let terminalMaskFrame = 0;
+function updateTerminalMask() {
+  terminalMaskFrame = 0;
+  if (!terminalBottomMaskEl || !window.TerminalMask) return;
+  const session = activeAgentPath ? terminals.get(activeAgentPath) : null;
+  let height = 0;
+  try {
+    const term = session && session.term;
+    const screen = term && term.element && term.element.querySelector(".xterm-screen");
+    if (screen && term.rows > 0) {
+      const b = term.buffer.active, lines = [];
+      for (let y = b.viewportY; y < b.viewportY + term.rows; y++) { const l = b.getLine(y); lines.push(l ? l.translateToString(true) : ""); }
+      const sr = screen.getBoundingClientRect();
+      const g = window.TerminalMask.maskGeometry(window.TerminalMask.findInputBoxTop(lines), sr.top, sr.height / term.rows, terminalBottomMaskEl.getBoundingClientRect().bottom);
+      if (g.show) height = g.height;
+    }
+  } catch (e) { height = 0; /* cosmetic: never let the mask break the terminal */ }
+  const want = height + "px";
+  if (terminalBottomMaskEl.style.height !== want) terminalBottomMaskEl.style.height = want;
+}
+function scheduleTerminalMask() {
+  if (!terminalMaskFrame) terminalMaskFrame = requestAnimationFrame(updateTerminalMask);
 }
 
 window.addEventListener("resize", refitActiveTerminal);
