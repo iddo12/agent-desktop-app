@@ -1352,6 +1352,18 @@ function usageModelFallback(kind) {
   }
 }
 
+// v1.177.0: Optimization marks windows.5h.notApplicable in usage_now.json when the plan has no 5-hour limit
+// (Max 20x, Iddo 2026-11-30). The bar stays (the plan may change back) but reads "no limit". Needs a file < 24 h old.
+function fiveHourNotApplicable() {
+  try {
+    const d = JSON.parse(fs.readFileSync(require("./testGuard").usageNowPath(), "utf-8").replace(/^\uFEFF/, ""));
+    if (!(Date.now() - Date.parse(d.at) <= 24 * 3600 * 1000)) return false;
+    return !!(d.windows && d.windows["5h"] && d.windows["5h"].notApplicable === true);
+  } catch (e) {
+    return false;
+  }
+}
+
 // v1.128.4: the per-session file is rewritten about once a second by ~70 status lines, so every read waits on locks/scanning:
 // profiled 2026-10-16 at 17.8 s of main-thread blocking per 40 s (worst freeze 18 s). Reuse one answer for 10 s.
 // v1.177.0: last plan change / Full reset (ms), from plan_epoch.json beside the configured usage_now.json; 0 = unknown. Cached 60 s.
@@ -1609,7 +1621,7 @@ function buildResetInfo(confirmed) {
   let model = null;
   try {
     const p = require("./testGuard").usageNowPath();
-    if (p) model = JSON.parse(fs.readFileSync(p, "utf-8").replace(/^﻿/, ""));
+    if (p) model = JSON.parse(fs.readFileSync(p, "utf-8").replace(/^\uFEFF/, ""));
   } catch (e) { model = null; }
   const lr = model && model.lastReading && typeof model.lastReading === "object" ? model.lastReading : null;
   const lrMs = lr && lr.at ? Date.parse(lr.at) : NaN;
@@ -1709,6 +1721,7 @@ function getUsageWindows() {
     // actual reported percentage rather than an estimate against a
     // community-sourced message-count guess.
     fiveHourConfirmed: confirmed.fiveHour,
+    fiveHourNotApplicable: fiveHourNotApplicable(),
     sevenDayConfirmed: confirmed.sevenDay,
     monthly: buildMonthlyUsage(dailyMessageCounts, earliestTimestampMs, now, confirmed.sevenDay, messagesInLast7d),
     resetInfo: buildResetInfo(confirmed),

@@ -2842,6 +2842,11 @@ async function refreshUsageWindows() {
     if (pct >= 90) fiveHourUsageEl.classList.add("critical");
     else if (pct >= 70) fiveHourUsageEl.classList.add("warning");
     if (age.stale) fiveHourUsageEl.classList.add("stale");
+  } else if (windows.fiveHourNotApplicable) {
+    // v1.177.0: no 5-hour limit on this plan (usage model says so); keep the bar in case the plan changes back.
+    fiveHourUsageEl.textContent = "5h: no limit";
+    fiveHourUsageEl.title = "Your current Claude plan has no 5-hour rate limit (per the usage model). The bar stays so it comes back if the plan changes.";
+    fiveHourUsageEl.classList.remove("hidden", "warning", "critical", "stale");
   } else {
     const effectivePlanId = await getEffectivePlanId();
     const plan = effectivePlanId ? PLAN_FIVE_HOUR_ESTIMATES[effectivePlanId] : null;
