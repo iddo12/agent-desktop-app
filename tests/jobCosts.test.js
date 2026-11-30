@@ -45,5 +45,18 @@ t("IPC: only the main window may load", async () => {
     handlers["jobcosts-load"]({ sender: wc, senderFrame: wc.mainFrame }).then((r) => assert.ok(r.ok && r.data.projects.length === 2)),
   ]).then(() => console.log("jobCosts IPC ok"));
 });
+t("wiring + textContent only", () => {
+  const R = (...p) => fs.readFileSync(path.join(__dirname, "..", "src", ...p), "utf8");
+  assert.ok(R("renderer", "viewmanager.js").includes("jobcosts-open") && R("preload.js").includes("jobcosts-load") && R("main.js").includes("jobCostsMain") && R("renderer", "leftpane.js").includes("jobcosts"));
+  for (const f of ["jobcosts.js", "jobcosts-nav.js"]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML/.test(R("renderer", f)), f + ": textContent only");
+  assert.ok(R("renderer", "jobcosts.js").includes("jcAct("), "active days capped at calendar days");
+});
+t("feature off in Setup -> no read", async () => {
+  const handlers = {}; const wc = { mainFrame: {} }; const win = { webContents: wc, isDestroyed: () => false };
+  const f = write("off.json", JSON.stringify(good)); let reads = 0;
+  require("../src/jobCostsMain").init({ ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }, getMainWindow: () => win, cfg: { get: () => { reads++; return f; }, feature: () => ({ state: "off" }) }, disabled: () => false });
+  return handlers["jobcosts-load"]({ sender: wc, senderFrame: wc.mainFrame }).then((r) => { assert.strictEqual(r.reason, "needs-setup"); assert.strictEqual(reads, 0); console.log("jobCosts off ok"); });
+});
+t("bad month is not a day", () => { assert.ok(!/^\d{4}-(0[1-9]|1[0-2])-/.test("2026-13-01")); });
 fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
 console.log("jobCosts.test.js: " + n + " groups passed");

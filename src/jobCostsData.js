@@ -8,7 +8,7 @@ const fs = require("fs");
 const MAX_FILE = 2 * 1024 * 1024;
 const MAX_PROJECTS = 500;
 const MAX_JOBS = 200;
-const DAY_RX = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_RX = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const clip = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").slice(0, n).trim();
 const num = (v, max) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.min(n, max == null ? 1e6 : max) : 0; };
 const int = (v, max) => Math.round(num(v, max));

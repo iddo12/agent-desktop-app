@@ -42,6 +42,7 @@
     return list;
   }
 
+  const jcAct = (p) => (typeof p.calendarDays === "number" && typeof p.activeDays === "number" && p.activeDays > p.calendarDays ? p.calendarDays : p.activeDays);
   function renderProjects(D) {
     const list = el("div", "jc-list"); list.setAttribute("role", "list");
     const max = D.projects.reduce((m, p) => Math.max(m, p.pctOfWeek), 0);
@@ -57,7 +58,7 @@
       top.append(v, el("span", "jc-unit", "of a week so far"));
       const meta = el("div", "jc-meta");
       const range = p.firstDay && p.lastDay ? " (" + dayText(p.firstDay) + (p.firstDay !== p.lastDay ? " → " + dayText(p.lastDay) : "") + ")" : "";
-      meta.append(el("span", "", p.activeDays + " active " + (p.activeDays === 1 ? "day" : "days") + " of " + p.calendarDays + range),
+      meta.append(el("span", "", jcAct(p) + " active " + (jcAct(p) === 1 ? "day" : "days") + " of " + p.calendarDays + range),
         el("span", "", p.sessions + " sessions" + (p.helperSessions ? " + " + p.helperSessions + " helpers" : "")));
       if (p.topAgents.length) meta.appendChild(el("span", "", p.topAgents.map((a) => shortAgent(a.agent) + " " + pct(a.pctOfWeek)).join(", ")));
       r.append(top, bar(p.pctOfWeek, max), meta);
@@ -112,7 +113,7 @@
     const seg = el("div", "jc-seg"); seg.setAttribute("role", "tablist"); seg.setAttribute("aria-label", "Show");
     [["price", "Price list", S.data.jobTypes.length], ["projects", "Projects", S.data.projects.length]].forEach(([k, label, n]) => {
       const on = S.tab === k;
-      const b = btn(label + " (" + n + ")", "jc-seg-b" + (on ? " jc-on" : ""), () => { if (on) return; S.tab = k; try { localStorage.setItem("jobcosts.tab", k); } catch (e) { /* ignore */ } render(); b.focus(); });
+      const b = btn(label + " (" + n + ")", "jc-seg-b" + (on ? " jc-on" : ""), () => { if (on) return; S.tab = k; try { localStorage.setItem("jobcosts.tab", k); } catch (e) { /* ignore */ } render(); const nb = tabHost.querySelector('[data-tab="' + k + '"]') || tabHost.querySelector(".jc-on"); if (nb) nb.focus(); });
       b.setAttribute("role", "tab"); b.setAttribute("aria-selected", on ? "true" : "false"); b.dataset.tab = k; seg.appendChild(b);
     });
     const bar = el("div", "jc-tabs"); bar.appendChild(seg); tabHost.appendChild(bar);
@@ -125,11 +126,11 @@
     } else if (S.reason) bodyHost.appendChild(renderEmpty(S.reason));
     else bodyHost.appendChild(el("p", "jc-text jc-pad", S.loading ? "Loading..." : ""));
   }
-  function render() { paintHead(); paintTabs(); paintBody(); const b = tabHost.querySelector(".jc-on"); if (b && document.activeElement === document.body) { /* keep page focus as is */ } }
+  function render() { paintHead(); paintTabs(); paintBody(); }
 
   function refresh() {
     if (S.loading) return Promise.resolve();
-    S.loading = true; paintHead();
+    S.loading = true; paintHead(); if (!S.data) paintBody();
     return api.load().then((r) => {
       if (r && r.ok && r.data) { S.data = r.data; S.reason = ""; } else { S.data = null; S.reason = (r && r.reason) || "unreadable"; }
     }).catch(() => { S.data = null; S.reason = "unreadable"; }).then(() => { S.loading = false; if (open) render(); });

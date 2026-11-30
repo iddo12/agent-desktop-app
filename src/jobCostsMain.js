@@ -16,6 +16,8 @@ function init({ ipcMain, getMainWindow, cfg, disabled, log }) {
     if (!guard(event)) { say("jobcosts-load refused: not the main window"); return { ok: false, reason: "unreadable" }; }
     try {
       if (disabled && disabled()) return { ok: false, reason: "needs-setup" };
+      let st = null; try { st = cfg.feature ? cfg.feature("jobCosts").state : null; } catch (e) { st = null; }
+      if (st === "off") return { ok: false, reason: "needs-setup" };   // switched off in Setup: do not read the file
       return J.load(file());
     } catch (e) { say("jobcosts-load failed: code=" + (e && e.code ? e.code : "unknown")); return { ok: false, reason: "unreadable" }; }
   });
