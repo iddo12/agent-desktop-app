@@ -552,14 +552,16 @@ function blocksFromEntries(fileEntries) {
 // assistant `tool_use` turn about to run tools, or an assistant turn that
 // kept going on its own after a prior end_turn (autonomous multi-step work).
 // Non-message entry types (attachment, metadata) are ignored.
-function getSessionActivity(sessionCwd) {
-  const { lastHumanTs, lastEndTurnTs, last, lastSessionId, lastTool, bgRunning } = memoByFiles(
+function getSessionActivity(sessionCwd, nowMs) {
+  const { lastHumanTs, lastEndTurnTs, last, lastSessionId, lastTool, bgTimes } = memoByFiles(
     "activity:" + sessionCwd,
     findJsonlFiles(sessionCwd),
     () => readActivitySummary(sessionCwd)
   );
   const r = finishSessionActivity(lastHumanTs, lastEndTurnTs, last, lastSessionId, lastTool);
-  r.bgRunning = bgRunning || 0;
+  // v1.181.5 (Optimization re-review): aged AFTER the memo - a dead session's file stops changing, so a count
+  // computed inside the memo would never drop its 3 h old entries.
+  r.bgRunning = countBgRunning(bgTimes, nowMs);
   return r;
 }
 
@@ -641,11 +643,12 @@ function foldBackgroundNotice(st, text) {
 // v1.181.5 safety cap: a session reset or killed mid-job never writes the end notification; an entry older than
 // BG_MAX_AGE_MS no longer counts (same window as countLiveSubagents' toolWin).
 const BG_MAX_AGE_MS = 3 * 3600 * 1000;
-function countBgRunning(bg, now) {
-  if (!bg || !bg.size) return 0;
+function countBgRunning(bg, now) {   // bg: a Map id -> start ms, or an array of start ms
+  const times = !bg ? [] : bg instanceof Map ? Array.from(bg.values()) : bg;
+  if (!times.length) return 0;
   const cutoff = (now == null ? Date.now() : now) - BG_MAX_AGE_MS;
   let n = 0;
-  for (const t of bg.values()) if (!(Number(t) < cutoff)) n++;
+  for (const t of times) if (!(Number(t) < cutoff)) n++;
   return n;
 }
 function readActivityFile(jsonlPath) {
@@ -680,8 +683,8 @@ function readActivitySummary(sessionCwd) {
     const st = readActivityFile(ranked[i].jsonlPath);
     if (st && st.latestTs > (best ? best.latestTs : -Infinity)) best = st;
   }
-  if (!best) return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null, lastTool: null, bgRunning: 0 };
-  return { lastHumanTs: best.lastHumanTs, lastEndTurnTs: best.lastEndTurnTs, last: best.last, lastSessionId: best.lastSessionId, lastTool: best.lastTool || null, bgRunning: countBgRunning(best.bg) };
+  if (!best) return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null, lastTool: null, bgTimes: [] };
+  return { lastHumanTs: best.lastHumanTs, lastEndTurnTs: best.lastEndTurnTs, last: best.last, lastSessionId: best.lastSessionId, lastTool: best.lastTool || null, bgTimes: best.bg ? Array.from(best.bg.values()) : [] };
 }
 
 const pidCheckMemo = new Map(); // sessionId -> { t, alive } - the daemon pid-file probe, at most once per 3 s per session
