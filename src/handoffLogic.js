@@ -5,8 +5,20 @@
 
   // ONE line, nothing else. The hid marker is added by HandoffDelivery.deliver (body = marker + " " + text).
   function handoffPrompt(file, opts) {
+    const killed = opts && opts.killedSubagents > 0 ? opts.killedSubagents : 0;
     return "First save durable lessons to memory, then write " + file + " LAST (sections LESSONS, OPEN NOW, STATE, KEY FACTS)" +
-      (opts && opts.interrupted ? "; in STATE say what was in flight" : "") + ", then reply only: Handoff saved";
+      (opts && opts.interrupted ? "; in STATE say what was in flight" : "") +
+      (killed ? "; " + killed + " background sub-agent(s) still run and this reset kills them: in STATE list them and what to re-run" : "") +
+      ", then reply only: Handoff saved";
+  }
+
+  // 2026-11-30: an automatic handoff resets the session, which kills its background sub-agents. Defer while any are live,
+  // but never past the ceiling (the handoff-writing turn still needs room in the 200K window).
+  // -> "go" (none live) | "defer" | "go-kill" (live ones, but at/over the ceiling: hand off anyway, the prompt says so)
+  const SUBAGENT_DEFER_CEILING = 185000;
+  function subagentDecision(tokens, liveCount, ceiling) {
+    if (!(liveCount > 0)) return "go";
+    return tokens >= (ceiling || SUBAGENT_DEFER_CEILING) ? "go-kill" : "defer";
   }
   function nudgePrompt(file) {
     return "Handoff file " + file + " is still not written: write it with a tool now, then reply only: Handoff saved";
@@ -157,7 +169,7 @@
     return !flow || flow.phase === "saving" || flow.phase === "failed" || flow.phase === "done";
   }
 
-  const api = { mayClearOnRestart, haltPausesFlow, flowTimeoutKind, FLOW_LIMIT_MS, FLOW_HARD_CAP_MS, REQUIRED_SECTIONS, flowHoldsMessages, mayNudge, restoreRoute, draftInInputBox, boxHoldsNudge, handoffPrompt, nudgePrompt, fileReady, estimateSecs, progressText, serializeHeld, parseHeld };
+  const api = { subagentDecision, SUBAGENT_DEFER_CEILING, mayClearOnRestart, haltPausesFlow, flowTimeoutKind, FLOW_LIMIT_MS, FLOW_HARD_CAP_MS, REQUIRED_SECTIONS, flowHoldsMessages, mayNudge, restoreRoute, draftInInputBox, boxHoldsNudge, handoffPrompt, nudgePrompt, fileReady, estimateSecs, progressText, serializeHeld, parseHeld };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.HandoffLogic = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

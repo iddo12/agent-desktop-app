@@ -60,6 +60,7 @@
   // Now agentPath -> { at, count }: a retry is allowed after a cool-down (10 min, doubling per
   // attempt, capped at 1 h) and only if the agent is idle, still over the line and has no live flow.
   const autoHandedOff = new Map();
+  const killedSubagents = new Map();             // agentPath -> live sub-agents an over-the-ceiling auto-handoff will kill (prompt note)
   const MAX_AUTO_ATTEMPTS = 3;                   // loop safeguard: at most 3 automatic handoff attempts per agent per run
   const RETRY_BASE_MS = 10 * 60 * 1000;
   const RETRY_MAX_MS = 60 * 60 * 1000;
@@ -345,7 +346,7 @@
         const raw = t;
         if (t && window.guardUsageIsStale(a.path, u)) t = 0;
         // v1.54.3: re-arm once the agent is back under the warning line (a real, finished reset).
-        if (t && t < CONTEXT_WARN_TOKENS) { autoHandedOff.delete(a.path); forcedInterrupts.delete(a.path); attachFailedAt.delete(a.path); }
+        if (t && t < CONTEXT_WARN_TOKENS) { autoHandedOff.delete(a.path); forcedInterrupts.delete(a.path); attachFailedAt.delete(a.path); killedSubagents.delete(a.path); }
         nearHandoff.set(a.path, t >= AUTO_HANDOFF_TOKENS);
         if (t >= AUTO_HANDOFF_TOKENS) eligible.push({ a, t });
         else if (raw >= AUTO_HANDOFF_TOKENS) glog(a.displayName, "stale", a.displayName + " " + Math.round(raw / 1000) + "K: skipped, usage predates our last reset (stale)");
@@ -370,6 +371,13 @@
         // v1.111.2: an agent halted by an API/login error cannot write a handoff; do not let it hold the fleet's single flow slot
         const lim0 = await window.api.getLimitStatus(a.path).catch(() => null);
         if (lim0 && lim0.halt && !window.HandoffLogic.haltPausesFlow(lim0.halt)) { glog(nm, "halted", nm + " " + k + ": skipped, halted by " + (lim0.halt.error || lim0.halt.kind) + " (not a usage limit)"); continue; }
+        // 2026-11-30: a reset kills the session's background sub-agents (Specs lost ~670K tokens of them on 30 Nov). Defer while
+        // any are live, up to the ceiling; past it hand off anyway and tell the agent in the prompt so the resume can re-run them.
+        const subs = await window.api.getLiveSubagents(a.path).catch(() => null);
+        const liveSubs = subs && subs.count > 0 ? subs.count : 0;
+        const subDec = window.HandoffLogic.subagentDecision(t, liveSubs);
+        if (subDec === "defer") { glog(nm, "subagents", nm + " " + k + ": deferred, " + liveSubs + " sub-agent(s) live (hands off anyway at " + Math.round(window.HandoffLogic.SUBAGENT_DEFER_CEILING / 1000) + "K)"); continue; }
+        const killNow = subDec === "go-kill" ? liveSubs : 0;   // set just before startFlow below, consumed once by handoffPrompt
         const prior = autoHandedOff.get(a.path);
         if (prior) {
           const fl = flows.get(a.path);
@@ -415,6 +423,7 @@
             "(lessons saved to memory first, old conversation kept in History).",
           [{ label: "Dismiss", onClick: () => render() }]
         );
+        if (killNow) killedSubagents.set(a.path, killNow); else killedSubagents.delete(a.path);
         startFlow(a.path, false, "auto-handoff " + k);
         return;                                   // only ever one per pass
       } catch (e) {
@@ -490,7 +499,9 @@
   // The person's name for agent-facing prompts comes from the configuration layer (AppCfg.owner), never from this file.
   function ownerName() { return window.AppCfg ? window.AppCfg.owner() : "the user"; }
   function handoffPrompt(agentPath) {
-    if (window.HandoffLogic) return window.HandoffLogic.handoffPrompt(agentPath.replace(/[\\/]+$/, "") + String.fromCharCode(92) + "handoff_latest.md", { interrupted: forcedInterrupts.has(agentPath) });
+    const killed = killedSubagents.get(agentPath) || 0;
+    killedSubagents.delete(agentPath);   // one-shot: a later manual handoff must not inherit the auto sweep's kill note
+    if (window.HandoffLogic) return window.HandoffLogic.handoffPrompt(agentPath.replace(/[\\/]+$/, "") + String.fromCharCode(92) + "handoff_latest.md", { interrupted: forcedInterrupts.has(agentPath), killedSubagents: killed });
     const file = agentPath.replace(/[\\/]+$/, "") + "\\handoff_latest.md";
     return (
       "[Agent Desktop - planned context reset] " + ownerName() + " approved resetting this session to cut usage. " +

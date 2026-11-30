@@ -44,6 +44,7 @@ const {
   getLatestTranscriptMtimeMs,
   getLatestActivityMs,
   getSubagentActivityMs,
+  countLiveSubagents,
   getLatestTranscriptSizeBytes,
   getLastRealProgressMs,
   getHaltInfo,
@@ -5539,6 +5540,8 @@ ipcMain.on("perf-log", (event, { lines }) => {
 });
 
 ipcMain.handle("get-session-activity", (event, { agentPath }) => getSessionActivity(sessionCwdPath(agentPath)));
+// 2026-11-30: live background sub-agents of the newest session (the auto-handoff sweep defers while any run)
+ipcMain.handle("get-live-subagents", (event, { agentPath }) => countLiveSubagents(sessionCwdPath(agentPath)));
 // v1.155.12: does this agent have a person request nobody has answered yet? (Restart agents skips such agents.) Unknown = null.
 ipcMain.handle("agent-has-open-request", (event, { agentPath }) => {
   try {
