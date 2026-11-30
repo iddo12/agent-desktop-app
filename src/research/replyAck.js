@@ -19,8 +19,8 @@ const markerLine = (id) => "<!-- reply-id: " + id + " -->";
 
 // split a notes file into "## ..." blocks: [{start, end, head, body}]
 function blocks(text) {
-  const t = String(text || ""), out = [], rx = /^## .*$/gm; let m, last = null;
-  while ((m = rx.exec(t))) { if (last) last.end = m.index; last = { start: m.index, end: t.length, head: m[0] }; out.push(last); }
+  const t = String(text || ""), out = []; let last = null;
+  for (const m of t.matchAll(/^## .*$/gm)) { if (last) last.end = m.index; last = { start: m.index, end: t.length, head: m[0] }; out.push(last); }
   out.forEach((b) => { b.body = t.slice(b.start, b.end); });
   return out;
 }
@@ -33,7 +33,7 @@ function stateOfBody(body) {
 // state of the note with this id in the file text; {state:"missing"} when the block is gone
 function ackFor(fileText, id) {
   if (!ID_RX.test(String(id))) return { state: "missing", detail: "" };
-  for (const b of blocks(fileText)) { const m = MARK_RX.exec(b.body); if (m && m[1] === id) return stateOfBody(b.body); }
+  for (const b of blocks(fileText)) { const m = b.body.match(MARK_RX); if (m && m[1] === id) return stateOfBody(b.body); }
   return { state: "missing", detail: "" };
 }
 // every note from the owner that is not answered yet (with or without an id), for the watcher / audit
@@ -43,7 +43,7 @@ function unanswered(fileText, ownerRx) {
   for (const b of blocks(fileText)) {
     if (!rx.test(b.head)) continue;
     const s = stateOfBody(b.body); if (s.state === "answered") continue;
-    const m = MARK_RX.exec(b.body), d = /^## (\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?/.exec(b.head);
+    const m = b.body.match(MARK_RX), d = b.head.match(/^## (\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?/);
     out.push({ id: m ? m[1] : null, head: b.head.slice(3, 160), state: s.state, date: d ? d[1] + (d[2] ? " " + d[2] : "") : "" });
   }
   return out;
