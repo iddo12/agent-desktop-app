@@ -1348,7 +1348,7 @@
     const ideas = card(colC, "Ideas this week", null, () => openDetail("Ideas this week", ideasDetail(recsFor())));
     const recs = data.recommendations || {};
     if (recs.items && recs.items.length) {
-      // Date range, not a bare week code (COO/Iddo 2026-11-21): "2026-W47" -> "16-22 Nov 2026 (W47)"; old text if the formatter is not loaded yet.
+      // Date range, not a bare week code (owner request 2026-11-21): "2026-W47" -> "16-22 Nov 2026 (W47)"; old text if the formatter is not loaded yet.
       const rf = window.researchFilter;
       ideas.appendChild(el("div", "argus-item-meta", rf && rf.weekLabel ? rf.weekLabel(recs.week) : "Week " + recs.week));
       for (const set of recs.items) {
