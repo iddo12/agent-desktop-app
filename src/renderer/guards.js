@@ -209,6 +209,7 @@
       } catch (e) { console.error("guards restoreParkedQueues", e); }
     }
   }
+  window.guardsIsFlowOwnMessage = isFlowOwnMessage; // v1.181.4: renderer's background queue sweep
   window.guardsParkQueue = parkQueue;           // sandbox tests drive these directly
   window.guardsRestoreParked = restoreParkedQueues;
   window.guardsParkedState = () => Array.from(parkedQueues.entries());

@@ -169,7 +169,21 @@
     return !flow || flow.phase === "saving" || flow.phase === "failed" || flow.phase === "done";
   }
 
-  const api = { subagentDecision, SUBAGENT_DEFER_CEILING, mayClearOnRestart, haltPausesFlow, flowTimeoutKind, FLOW_LIMIT_MS, FLOW_HARD_CAP_MS, REQUIRED_SECTIONS, flowHoldsMessages, mayNudge, restoreRoute, draftInInputBox, boxHoldsNudge, handoffPrompt, nudgePrompt, fileReady, estimateSecs, progressText, serializeHeld, parseHeld };
+  // v1.181.4: an agent NOT on screen never refreshes session.transcriptWorking (rebuildChatView runs for the shown agent only),
+  // so a message queued for it while busy (the auto-handoff prompt, 8 times since 29 Nov: Specs, Video Editing) waited forever
+  // behind a stale "working". The renderer's background sweep reads the transcript activity and asks this whether to send the
+  // head of the queue. idleReads = consecutive sweeps (>= 6 s apart) that saw the turn ended: 2 are needed, so a prompt is never
+  // typed in the ~4 s Stop-hook window right after end_turn; a pty that keeps drawing (spinner of a background task) gets 4.
+  function bgQueueDrain(s) {
+    if (!s || s.isActive || !s.started || !s.queueLen || s.holding || s.dialogOpen) return "skip";
+    if (s.flowActive && !s.headIsFlowOwn) return "skip"; // during a handoff only the flow's own prompt may go to the old session
+    if (s.working) return "wait";
+    if ((s.idleReads || 0) < 2) return "wait";
+    if (s.busy && (s.idleReads || 0) < 4) return "wait";
+    return "drain";
+  }
+
+  const api = { subagentDecision, bgQueueDrain, SUBAGENT_DEFER_CEILING, mayClearOnRestart, haltPausesFlow, flowTimeoutKind, FLOW_LIMIT_MS, FLOW_HARD_CAP_MS, REQUIRED_SECTIONS, flowHoldsMessages, mayNudge, restoreRoute, draftInInputBox, boxHoldsNudge, handoffPrompt, nudgePrompt, fileReady, estimateSecs, progressText, serializeHeld, parseHeld };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.HandoffLogic = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
