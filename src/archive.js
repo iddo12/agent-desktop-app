@@ -789,6 +789,54 @@ function getSubagentActivityMs(sessionCwd) {
   return best;
 }
 
+// 2026-11-30: how many background sub-agents of the agent's NEWEST session are still running. A reset (auto-handoff) kills them,
+// so the handoff sweep defers while any are live (Optimization, 30 Nov: 8 Specs handoffs in 70 min killed ~670K tokens of
+// sub-agent work). Live = the sub-agent transcript changed within windowMs AND its last message entry is not a finished
+// assistant turn (end_turn / stop_sequence). Only the file tail is read. Returns { count, newestMs } (count 0 on any error).
+function subagentTailFinished(tailText) {
+  const lines = String(tailText || "").split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i].trim();
+    if (!l || l[0] !== "{") continue;
+    let o;
+    try { o = JSON.parse(l); } catch (e) { continue; }   // first line of the tail may be cut mid-object
+    if (o.type === "assistant" && o.message) return o.message.stop_reason === "end_turn" || o.message.stop_reason === "stop_sequence";
+    if (o.type === "user") return false;
+  }
+  return false;
+}
+function countLiveSubagents(sessionCwd, nowMs, windowMs) {
+  const now = nowMs == null ? Date.now() : nowMs;
+  const win = windowMs == null ? 15 * 60 * 1000 : windowMs;
+  const out = { count: 0, newestMs: null };
+  try {
+    let newest = null;
+    for (const jsonlPath of findJsonlFiles(sessionCwd)) {
+      try { const m = cachedStat(jsonlPath).mtimeMs; if (!newest || m > newest.m) newest = { jsonlPath, m }; } catch (e) { /* skip */ }
+    }
+    if (!newest) return out;
+    const dir = path.join(newest.jsonlPath.slice(0, -".jsonl".length), "subagents");
+    let names;
+    try { names = fs.readdirSync(dir); } catch (e) { return out; }
+    for (const n of names) {
+      if (!n.endsWith(".jsonl")) continue;
+      const fp = path.join(dir, n);
+      try {
+        const st = fs.statSync(fp);
+        if (now - st.mtimeMs > win) continue;
+        const len = Math.min(st.size, 65536);
+        const buf = Buffer.alloc(len);
+        const fd = fs.openSync(fp, "r");
+        try { fs.readSync(fd, buf, 0, len, st.size - len); } finally { fs.closeSync(fd); }
+        if (subagentTailFinished(buf.toString("utf-8"))) continue;
+        out.count++;
+        if (out.newestMs == null || st.mtimeMs > out.newestMs) out.newestMs = st.mtimeMs;
+      } catch (e) { /* gone or unreadable */ }
+    }
+  } catch (e) { return { count: 0, newestMs: null }; }
+  return out;
+}
+
 // Newest sign of life of this agent: its own transcript OR any of its sub-agents' transcripts.
 function getLatestActivityMs(sessionCwd) {
   const own = getLatestTranscriptMtimeMs(sessionCwd);
@@ -2068,6 +2116,8 @@ module.exports = {
   getSessionActivity,
   getLatestTranscriptMtimeMs,
   getSubagentActivityMs,
+  countLiveSubagents,
+  subagentTailFinished,
   getLatestActivityMs,
   getLatestTranscriptSizeBytes,
   loadUsageFileCache,

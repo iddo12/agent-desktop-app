@@ -60,6 +60,7 @@
   // Now agentPath -> { at, count }: a retry is allowed after a cool-down (10 min, doubling per
   // attempt, capped at 1 h) and only if the agent is idle, still over the line and has no live flow.
   const autoHandedOff = new Map();
+  const killedSubagents = new Map();             // agentPath -> live sub-agents an over-the-ceiling auto-handoff will kill (prompt note)
   const MAX_AUTO_ATTEMPTS = 3;                   // loop safeguard: at most 3 automatic handoff attempts per agent per run
   const RETRY_BASE_MS = 10 * 60 * 1000;
   const RETRY_MAX_MS = 60 * 60 * 1000;
@@ -370,6 +371,13 @@
         // v1.111.2: an agent halted by an API/login error cannot write a handoff; do not let it hold the fleet's single flow slot
         const lim0 = await window.api.getLimitStatus(a.path).catch(() => null);
         if (lim0 && lim0.halt && !window.HandoffLogic.haltPausesFlow(lim0.halt)) { glog(nm, "halted", nm + " " + k + ": skipped, halted by " + (lim0.halt.error || lim0.halt.kind) + " (not a usage limit)"); continue; }
+        // 2026-11-30: a reset kills the session's background sub-agents (Specs lost ~670K tokens of them on 30 Nov). Defer while
+        // any are live, up to the ceiling; past it hand off anyway and tell the agent in the prompt so the resume can re-run them.
+        const subs = await window.api.getLiveSubagents(a.path).catch(() => null);
+        const liveSubs = subs && subs.count > 0 ? subs.count : 0;
+        const subDec = window.HandoffLogic.subagentDecision(t, liveSubs);
+        if (subDec === "defer") { glog(nm, "subagents", nm + " " + k + ": deferred, " + liveSubs + " sub-agent(s) live (hands off anyway at " + Math.round(window.HandoffLogic.SUBAGENT_DEFER_CEILING / 1000) + "K)"); continue; }
+        if (subDec === "go-kill") killedSubagents.set(a.path, liveSubs); else killedSubagents.delete(a.path);
         const prior = autoHandedOff.get(a.path);
         if (prior) {
           const fl = flows.get(a.path);
@@ -490,7 +498,7 @@
   // The person's name for agent-facing prompts comes from the configuration layer (AppCfg.owner), never from this file.
   function ownerName() { return window.AppCfg ? window.AppCfg.owner() : "the user"; }
   function handoffPrompt(agentPath) {
-    if (window.HandoffLogic) return window.HandoffLogic.handoffPrompt(agentPath.replace(/[\\/]+$/, "") + String.fromCharCode(92) + "handoff_latest.md", { interrupted: forcedInterrupts.has(agentPath) });
+    if (window.HandoffLogic) return window.HandoffLogic.handoffPrompt(agentPath.replace(/[\\/]+$/, "") + String.fromCharCode(92) + "handoff_latest.md", { interrupted: forcedInterrupts.has(agentPath), killedSubagents: killedSubagents.get(agentPath) || 0 });
     const file = agentPath.replace(/[\\/]+$/, "") + "\\handoff_latest.md";
     return (
       "[Agent Desktop - planned context reset] " + ownerName() + " approved resetting this session to cut usage. " +
