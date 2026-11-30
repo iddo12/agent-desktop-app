@@ -135,7 +135,7 @@
     }).catch(() => { S.data = null; S.reason = "unreadable"; }).then(() => { S.loading = false; if (open) render(); });
   }
 
-  const onDocKey = (e) => { if (e.key === "Escape" && !(e.target && e.target.tagName === "INPUT")) close(); };
+  const onDocKey = (e) => { if (e.key === "Escape" && !(e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable))) close(); };
   function openView() {
     if (open) return;
     open = true;
