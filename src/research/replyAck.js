@@ -25,7 +25,8 @@ function blocks(text) {
   return out;
 }
 function stateOfBody(body) {
-  const ans = body.match(/^>\s*ANSWERED\b(.*)$/im), rd = body.match(/^>\s*READ\b(.*)$/im);
+  // upper case + a date: a quoted "> Read the PDF" line inside the owner's own text never counts
+  const ans = body.match(/^>[ \t]*ANSWERED[ \t]+(\d{4}-\d{2}-\d{2}.*)$/m), rd = body.match(/^>[ \t]*READ[ \t]+(\d{4}-\d{2}-\d{2}.*)$/m);
   if (ans) return { state: "answered", detail: ans[1].trim().slice(0, 300) };
   if (rd) return { state: "read", detail: rd[1].trim().slice(0, 120) };
   return { state: "unread", detail: "" };

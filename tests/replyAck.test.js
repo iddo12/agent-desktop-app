@@ -27,6 +27,17 @@ let res;
     assert.strictEqual(RA.ackFor(t, "rw-202611301000-aaaaaa").state, "unread"); assert.strictEqual(RA.ackFor(t, "rw-202611301100-bbbbbb").state, "answered");
     assert.strictEqual(RA.ackFor(t, "rw-000000000000-cccccc").state, "missing"); assert.strictEqual(RA.ackFor(t, "../x").state, "missing");
   });
+  ok("owner's own quoted lines never count as READ / ANSWERED", () => {
+    const id = "rw-202611301000-aaaaaa";
+    const t = "## 2026-11-30 10:00 - from Iddo via My Research (x)
+" + RA.markerLine(id) + "
+
+> Read the PDF first
+> Answered already? no
+> ANSWERED maybe
+";
+    assert.strictEqual(RA.ackFor(t, id).state, "unread");
+  });
   ok("renderer shows ack states", () => { const s = fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "research.js"), "utf8"); assert(/answered by/.test(s) && /not read yet/.test(s)); });
   console.log(n + " passed");
 })().catch((e) => { console.error(e); process.exit(1); });
