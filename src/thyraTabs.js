@@ -6,12 +6,13 @@
 const fs = require("fs");
 const path = require("path");
 const L = require("./tasklist/tasklistLogic");
+const { isSyncConflictCopy } = require("./syncConflict");
 
 const MAX_STORE_BYTES = 4 * 1024 * 1024, MAX_AGENTS = 120, MAX_TASKS_PER_AGENT = 80, MAX_IDEAS = 400, MAX_REG_FILES = 3000, MAX_REG_BYTES = 200 * 1024;
 const DEFAULT_DESTINATIONS = ["My Tools", "Product Development", "Software Engineering", "LensVid tools"];
 const clip = L.clip;
 const oneLine = (s, n) => clip(String(s == null ? "" : s), n * 2).replace(/\s+/g, " ").trim().slice(0, n);
-const isConflict = (n) => /conflicted copy/i.test(n) || /\.(lock|tmp|bak)/i.test(n);
+const isConflict = (n) => isSyncConflictCopy(n) || /\.(lock|tmp|bak)/i.test(n);
 const readJson = (f, max) => { const st = fs.statSync(f); if (!st.isFile() || st.size > (max || MAX_STORE_BYTES)) return null; return JSON.parse(fs.readFileSync(f, "utf8").replace(/^﻿/, "")); };
 
 // ---- task stores ----

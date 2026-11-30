@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const L = require("./tasklistLogic");
+const { isSyncConflictCopy } = require("../syncConflict");
 const MAX_STORE_BYTES = 4 * 1024 * 1024;
 const MAX_ROWS = 400;
 
@@ -36,7 +37,7 @@ function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHin
 
   function agentNames() {
     const d = storeDir(); if (!d) return null;
-    try { return fs.readdirSync(d).filter((f) => /\.json$/i.test(f) && !/\.tmp$/i.test(f)).map((f) => f.slice(0, -5)).filter((n) => L.AGENT_OK.test(n)).sort((a, b) => a.localeCompare(b)).slice(0, 200); }
+    try { return fs.readdirSync(d).filter((f) => /\.json$/i.test(f) && !/\.tmp$/i.test(f) && !isSyncConflictCopy(f)).map((f) => f.slice(0, -5)).filter((n) => L.AGENT_OK.test(n)).sort((a, b) => a.localeCompare(b)).slice(0, 200); }
     catch (e) { return e && e.code === "ENOENT" ? [] : null; }
   }
   function readStore(agent) {

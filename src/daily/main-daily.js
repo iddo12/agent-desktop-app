@@ -23,6 +23,7 @@ const triMain = require("./triage-main");
 const triModel = require("./triage-model");
 const { execFile } = require("child_process");
 const { withFsRetry } = require("../fsRetry");
+const { isSyncConflictCopy } = require("../syncConflict");
 const emailDismiss = require("./emaildismiss");
 const C = require("./contract");
 const dailyConfig = require("./dailyConfig");
@@ -213,7 +214,7 @@ function init({ ipcMain: rawIpc, cfg, dataDir, safeStorage, openExternal, testMo
     let names = [];
     const taskDirNow = taskDir();
     if (!taskDirNow) return { tasks: [], source: "missing" };
-    try { names = (await fs.promises.readdir(taskDirNow)).filter((n) => n.endsWith(".json")); } catch (e) { return { tasks: [], source: "missing" }; }
+    try { names = (await fs.promises.readdir(taskDirNow)).filter((n) => n.endsWith(".json") && !isSyncConflictCopy(n)); } catch (e) { return { tasks: [], source: "missing" }; }
     skippedTaskFiles = 0;
     const stores = await Promise.all(names.map(async (n) => {
       try {
@@ -409,7 +410,7 @@ function init({ ipcMain: rawIpc, cfg, dataDir, safeStorage, openExternal, testMo
       let names = [];
       const taskDirNow = taskDir();
       if (!taskDirNow) return { stores: [], skipped: 0 };
-      try { names = (await fs.promises.readdir(taskDirNow)).filter((n) => n.endsWith(".json")); } catch (e) { return { stores: [], skipped: 0 }; }
+      try { names = (await fs.promises.readdir(taskDirNow)).filter((n) => n.endsWith(".json") && !isSyncConflictCopy(n)); } catch (e) { return { stores: [], skipped: 0 }; }
       let skipped = 0;
       const stores = await Promise.all(names.map(async (n) => {
         try {
