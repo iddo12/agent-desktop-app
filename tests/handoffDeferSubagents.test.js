@@ -52,7 +52,7 @@ assert.strictEqual(archive.subagentTailState(said("continue please") + "\n"), "r
 const cwd = path.join(root, "AgentS", ".claude-session");
 const proj = path.join(home, ".claude", "projects", archive.encodeProjectPath(cwd));
 fs.mkdirSync(proj, { recursive: true });
-assert.deepStrictEqual(archive.countLiveSubagents(cwd), { count: 0, newestMs: null }, "no transcript");
+assert.deepStrictEqual(archive.countLiveSubagents(cwd), { count: 0, newestMs: null, recent: 0, files: [] }, "no transcript");
 const now = Date.now(), T = now / 1000;
 const oldSid = "11111111-aaaa", sid = "22222222-bbbb";
 fs.writeFileSync(path.join(proj, oldSid + ".jsonl"), asst("end_turn") + "\n");
@@ -82,12 +82,22 @@ fs.utimesSync(path.join(sub, "agent-longbash.jsonl"), T - 2400, T - 2400);
 const r2 = archive.countLiveSubagents(cwd, now);
 assert.strictEqual(r2.count, 3, "live1 + live2 + longbash, got " + r2.count);
 assert.strictEqual(archive.countLiveSubagents(cwd, now + 4 * 3600 * 1000).count, 0, "even a tool wait goes stale after 3 h");
+// v1.181.3: one that finished < 5 min ago is "recent" (its parent may launch the next one at once: Specs 30 Nov 06:59Z)
+assert.strictEqual(r2.recent, 2, "done + handback just finished, got " + r2.recent);
+assert.ok(r2.files.some((f) => /^done:done \d+s$/.test(f)) && r2.files.some((f) => /^live1:running/.test(f)), "files list: " + r2.files.join(", "));
+assert.ok(r2.files.some((f) => /^longbash:tool/.test(f)) && r2.files.some((f) => /^stale:stale/.test(f)));
+const r3 = archive.countLiveSubagents(cwd, now + 6 * 60 * 1000);
+assert.strictEqual(r3.recent, 0, "past the 5 min grace a finished one no longer counts");
+assert.strictEqual(archive.countLiveSubagents(cwd, now + 60 * 1000, null, null, 30 * 1000).recent, 0, "grace is a parameter");
 
 // 5. wiring: the sweep asks before startFlow, the prompt passes the kill count, main + preload expose it
 const g = fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "guards.js"), "utf-8");
 const inner = g.slice(g.indexOf("async function checkAutoHandoffInner"));
 assert.ok(inner.indexOf("getLiveSubagents") > 0 && inner.indexOf("getLiveSubagents") < inner.indexOf("startFlow(a.path"), "deferral check precedes startFlow");
 assert.ok(/subDec === "defer"[^\n]*continue;/.test(inner), "defer skips the agent");
+assert.ok(/subagentDecision\(t, liveSubs \+ recentSubs\)/.test(inner), "recent ones defer too");
+assert.ok(/killNow = subDec === "go-kill" \? liveSubs : 0/.test(inner), "only live ones are named as killed");
+assert.ok(/flow START for " \+ nm[^\n]*subInfo\)/.test(inner), "START line logs the live check");
 assert.ok(/const killed = killedSubagents\.get\(agentPath\)[^\n]*\n\s*killedSubagents\.delete\(agentPath\)/.test(g), "kill note is one-shot");
 assert.ok(/killedSubagents: killed \}/.test(g));
 assert.ok(/killedSubagents\.set\(a\.path, killNow\)[^\n]*\n\s*startFlow\(a\.path/.test(g), "kill count set right before startFlow");

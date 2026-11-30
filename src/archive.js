@@ -825,11 +825,16 @@ function subagentTailState(tailText) {
 function subagentTailFinished(tailText) { return subagentTailState(tailText) === "finished"; }
 // windowMs: silence after which a "running" sub-agent counts as dead (15 min); toolWindowMs: same for one waiting on a
 // tool call (a long Bash/Monitor writes nothing until it returns): 3 h.
-function countLiveSubagents(sessionCwd, nowMs, windowMs, toolWindowMs) {
+// v1.181.3 (Security, from an Optimization report, 30 Nov): a sub-agent that FINISHED in the last graceMs (5 min) is reported as `recent`. Its parent
+// is about to read the result and often launches the next one at once (Specs 06:59Z: a tester handed back at 06:59:10, the
+// sweep saw 0 live at 06:59:14, Specs launched the R9 tester at 07:00:32 and the 07:00:56 reset killed it). The sweep defers on
+// recent ones too. `files` lists every file looked at with its state, for the START log line.
+function countLiveSubagents(sessionCwd, nowMs, windowMs, toolWindowMs, graceMs) {
   const now = nowMs == null ? Date.now() : nowMs;
   const win = windowMs == null ? 15 * 60 * 1000 : windowMs;
   const toolWin = toolWindowMs == null ? 3 * 60 * 60 * 1000 : toolWindowMs;
-  const out = { count: 0, newestMs: null };
+  const grace = graceMs == null ? 5 * 60 * 1000 : graceMs;
+  const out = { count: 0, newestMs: null, recent: 0, files: [] };
   try {
     let newest = null;
     for (const jsonlPath of findJsonlFiles(sessionCwd)) {
@@ -850,13 +855,19 @@ function countLiveSubagents(sessionCwd, nowMs, windowMs, toolWindowMs) {
         const fd = fs.openSync(fp, "r");
         try { fs.readSync(fd, buf, 0, len, st.size - len); } finally { fs.closeSync(fd); }
         const state = subagentTailState(buf.toString("utf-8"));
-        if (state === "finished") continue;
-        if (now - st.mtimeMs > (state === "tool" ? toolWin : win)) continue;
+        const ageS = Math.round((now - st.mtimeMs) / 1000);
+        const short = n.replace(/^agent-/, "").replace(/\.jsonl$/, "").slice(0, 8);
+        if (state === "finished") {
+          if (now - st.mtimeMs <= grace) { out.recent++; out.files.push(short + ":done " + ageS + "s"); }
+          continue;
+        }
+        if (now - st.mtimeMs > (state === "tool" ? toolWin : win)) { out.files.push(short + ":stale " + ageS + "s"); continue; }
+        out.files.push(short + ":" + state + " " + ageS + "s");
         out.count++;
         if (out.newestMs == null || st.mtimeMs > out.newestMs) out.newestMs = st.mtimeMs;
       } catch (e) { /* gone or unreadable */ }
     }
-  } catch (e) { return { count: 0, newestMs: null }; }
+  } catch (e) { return { count: 0, newestMs: null, recent: 0, files: [] }; }
   return out;
 }
 
