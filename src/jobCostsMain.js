@@ -10,7 +10,8 @@ function init({ ipcMain, getMainWindow, cfg, disabled, log }) {
     const wc = w && !(typeof w.isDestroyed === "function" && w.isDestroyed()) ? w.webContents : null;
     return !!(wc && event && event.sender === wc && (!event.senderFrame || !wc.mainFrame || event.senderFrame === wc.mainFrame));
   };
-  const file = () => { try { return cfg.isReady("jobCosts") ? cfg.get("jobCostsFile") : null; } catch (e) { return null; } };
+  const file = () => { try { return cfg.get("jobCostsFile") || null; }   // not isReady: a file that does not exist yet must say "not written yet", not "set up"; no workspace -> null -> needs-setup
+    catch (e) { return null; } };
   ipcMain.handle("jobcosts-load", async (event) => {
     if (!guard(event)) { say("jobcosts-load refused: not the main window"); return { ok: false, reason: "unreadable" }; }
     try {
