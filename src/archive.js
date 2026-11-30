@@ -617,17 +617,36 @@ function foldActivityObj(st, obj) {
 function foldBackgroundTasks(st, obj, utext) {
   if (!st.bg) st.bg = new Map();
   const c = obj.message && obj.message.content;
-  const trText = Array.isArray(c) ? c.map((b) => (b && b.type === "tool_result" ? (typeof b.content === "string" ? b.content : Array.isArray(b.content) ? b.content.map((x) => (x && x.text) || "").join("") : "") : "")).join("") : "";
+  const trTexts = Array.isArray(c) ? c.map((b) => (b && b.type === "tool_result" ? (typeof b.content === "string" ? b.content : Array.isArray(b.content) ? b.content.map((x) => (x && x.text) || "").join("") : "") : "")).filter(Boolean) : [];
   const tur = obj.toolUseResult;
   let id = tur && typeof tur === "object" && tur.backgroundTaskId ? String(tur.backgroundTaskId) : null;
-  if (!id) { const m = /(?:Monitor started \(task|running in background with ID:|Async agent launched[^\n]*?(?:agentId|ID):?) ?([A-Za-z0-9_-]{6,})/.exec(trText); if (m) id = m[1]; }
-  if (id) st.bg.set(id, obj.timestamp);
+  // v1.181.5 (Optimization review): an async Agent launch has agentId + isAsync and no backgroundTaskId; its
+  // <task-notification> uses that agentId as <task-id>. The result text puts "agentId: ..." on a later line.
+  if (!id && tur && typeof tur === "object" && tur.isAsync && tur.agentId) id = String(tur.agentId);
+  // Anchored at the START of a tool result: a command whose OUTPUT merely contains such a phrase (an agent reading
+  // this source file or a log) must not count as a job (v1.181.5, seen on a real transcript).
+  if (!id) for (const t of trTexts) { const m = /^\s*(?:Monitor started \(task|Command running in background with ID:|Async agent launched[\s\S]{0,400}?(?:agentId|ID):?) ?([A-Za-z0-9_-]{6,})/.exec(t); if (m) { id = m[1]; break; } }
+  if (id) { const t = new Date(obj.timestamp).getTime(); st.bg.set(id, Number.isFinite(t) ? t : Date.now()); }
   foldBackgroundNotice(st, utext);
 }
 function foldBackgroundNotice(st, text) {
   if (!st.bg || typeof text !== "string" || text.indexOf("<task-notification>") < 0) return;
-  const nid = /<task-id>([^<]+)<\/task-id>/.exec(text);
-  if (nid && (/<status>\s*(completed|failed|killed|stopped|cancelled|error)/i.test(text) || /Monitor expired|Monitor ended|monitor stopped/i.test(text))) st.bg.delete(nid[1].trim());
+  // v1.181.5 (Optimization review): one message can carry several notifications; each block has its own id and status.
+  const blocks = text.split("<task-notification>").slice(1);
+  for (const b of blocks) {
+    const nid = /<task-id>([^<]+)<\/task-id>/.exec(b);
+    if (nid && (/<status>\s*(completed|failed|killed|stopped|cancelled|error)/i.test(b) || /Monitor expired|Monitor ended|monitor stopped/i.test(b))) st.bg.delete(nid[1].trim());
+  }
+}
+// v1.181.5 safety cap: a session reset or killed mid-job never writes the end notification; an entry older than
+// BG_MAX_AGE_MS no longer counts (same window as countLiveSubagents' toolWin).
+const BG_MAX_AGE_MS = 3 * 3600 * 1000;
+function countBgRunning(bg, now) {
+  if (!bg || !bg.size) return 0;
+  const cutoff = (now == null ? Date.now() : now) - BG_MAX_AGE_MS;
+  let n = 0;
+  for (const t of bg.values()) if (!(Number(t) < cutoff)) n++;
+  return n;
 }
 function readActivityFile(jsonlPath) {
   let size, ino;
@@ -662,7 +681,7 @@ function readActivitySummary(sessionCwd) {
     if (st && st.latestTs > (best ? best.latestTs : -Infinity)) best = st;
   }
   if (!best) return { lastHumanTs: null, lastEndTurnTs: null, last: null, lastSessionId: null, lastTool: null, bgRunning: 0 };
-  return { lastHumanTs: best.lastHumanTs, lastEndTurnTs: best.lastEndTurnTs, last: best.last, lastSessionId: best.lastSessionId, lastTool: best.lastTool || null, bgRunning: best.bg ? best.bg.size : 0 };
+  return { lastHumanTs: best.lastHumanTs, lastEndTurnTs: best.lastEndTurnTs, last: best.last, lastSessionId: best.lastSessionId, lastTool: best.lastTool || null, bgRunning: countBgRunning(best.bg) };
 }
 
 const pidCheckMemo = new Map(); // sessionId -> { t, alive } - the daemon pid-file probe, at most once per 3 s per session
@@ -2241,7 +2260,7 @@ module.exports = {
   __rankFilesByTailForTest: rankFilesByTail,
   __readActivityFileForTest: readActivityFile,
   __readUsageFileForTest: readUsageFile,
-  __foldActivityLineForTest: foldActivityLine,
+  __countBgRunningForTest: countBgRunning, __foldActivityLineForTest: foldActivityLine,
   __foldUsageLineForTest: foldUsageLine,
   __newActivityStateForTest: newActivityState,
   getHaltInfo,

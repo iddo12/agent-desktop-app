@@ -699,9 +699,11 @@
         if (ses && window.LeftPane && window.LeftPane.queuedLabel) {
           const n = (ses.sendQueue ? ses.sendQueue.length : 0) + (ses.pendingSent || []).filter((p) => p && !p.received && !p.failed).length;
           qLabel = window.LeftPane.queuedLabel(!!(ses.busy || ses.transcriptWorking), n, ses.busyStartedAt ? Date.now() - ses.busyStartedAt : 0);
-          const bgl = window.LeftPane.bgLabel ? window.LeftPane.bgLabel(ses.bgRunning) : "";   // v1.165.0
-          if (bgl) qLabel = qLabel ? qLabel + " · " + bgl : bgl;
         }
+        // v1.181.5: the count comes from the overview poll (every agent); the on-screen session value is only a fallback
+        const bgN = a && a.bgRunning != null ? a.bgRunning : (ses ? ses.bgRunning : 0);
+        const bgl = window.LeftPane && window.LeftPane.bgLabel ? window.LeftPane.bgLabel(bgN) : "";   // v1.165.0
+        if (bgl) qLabel = qLabel ? qLabel + " · " + bgl : bgl;
       } catch (e) { /* cosmetic */ }
       // v1.174.0 heartbeat: a working agent with nothing queued shows its current tool and the time since its last step
       let hbLabel = "", hbQuiet = false;

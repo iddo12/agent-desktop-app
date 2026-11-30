@@ -224,6 +224,7 @@ function getAgentOverview(agents, sessionCwdFor, dialogOpenFor) {
       state,
       sinceMs: activity.sinceMs,
       lastToolName: activity.lastToolName || "",   // v1.174.0 heartbeat
+      bgRunning: Number(activity.bgRunning) || 0,   // v1.181.5: read for every agent, not only the one on screen
       quietMs: activity.quietMs || 0,
       pendingTool: activity.pendingToolUse ? activity.pendingToolName || "tool" : "",   // v1.174.0 (Security note 1): a long command is not quiet
       attention,
