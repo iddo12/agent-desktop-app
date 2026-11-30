@@ -346,7 +346,7 @@
         const raw = t;
         if (t && window.guardUsageIsStale(a.path, u)) t = 0;
         // v1.54.3: re-arm once the agent is back under the warning line (a real, finished reset).
-        if (t && t < CONTEXT_WARN_TOKENS) { autoHandedOff.delete(a.path); forcedInterrupts.delete(a.path); attachFailedAt.delete(a.path); }
+        if (t && t < CONTEXT_WARN_TOKENS) { autoHandedOff.delete(a.path); forcedInterrupts.delete(a.path); attachFailedAt.delete(a.path); killedSubagents.delete(a.path); }
         nearHandoff.set(a.path, t >= AUTO_HANDOFF_TOKENS);
         if (t >= AUTO_HANDOFF_TOKENS) eligible.push({ a, t });
         else if (raw >= AUTO_HANDOFF_TOKENS) glog(a.displayName, "stale", a.displayName + " " + Math.round(raw / 1000) + "K: skipped, usage predates our last reset (stale)");
@@ -377,7 +377,7 @@
         const liveSubs = subs && subs.count > 0 ? subs.count : 0;
         const subDec = window.HandoffLogic.subagentDecision(t, liveSubs);
         if (subDec === "defer") { glog(nm, "subagents", nm + " " + k + ": deferred, " + liveSubs + " sub-agent(s) live (hands off anyway at " + Math.round(window.HandoffLogic.SUBAGENT_DEFER_CEILING / 1000) + "K)"); continue; }
-        if (subDec === "go-kill") killedSubagents.set(a.path, liveSubs); else killedSubagents.delete(a.path);
+        const killNow = subDec === "go-kill" ? liveSubs : 0;   // set just before startFlow below, consumed once by handoffPrompt
         const prior = autoHandedOff.get(a.path);
         if (prior) {
           const fl = flows.get(a.path);
@@ -423,6 +423,7 @@
             "(lessons saved to memory first, old conversation kept in History).",
           [{ label: "Dismiss", onClick: () => render() }]
         );
+        if (killNow) killedSubagents.set(a.path, killNow); else killedSubagents.delete(a.path);
         startFlow(a.path, false, "auto-handoff " + k);
         return;                                   // only ever one per pass
       } catch (e) {
@@ -498,7 +499,9 @@
   // The person's name for agent-facing prompts comes from the configuration layer (AppCfg.owner), never from this file.
   function ownerName() { return window.AppCfg ? window.AppCfg.owner() : "the user"; }
   function handoffPrompt(agentPath) {
-    if (window.HandoffLogic) return window.HandoffLogic.handoffPrompt(agentPath.replace(/[\\/]+$/, "") + String.fromCharCode(92) + "handoff_latest.md", { interrupted: forcedInterrupts.has(agentPath), killedSubagents: killedSubagents.get(agentPath) || 0 });
+    const killed = killedSubagents.get(agentPath) || 0;
+    killedSubagents.delete(agentPath);   // one-shot: a later manual handoff must not inherit the auto sweep's kill note
+    if (window.HandoffLogic) return window.HandoffLogic.handoffPrompt(agentPath.replace(/[\\/]+$/, "") + String.fromCharCode(92) + "handoff_latest.md", { interrupted: forcedInterrupts.has(agentPath), killedSubagents: killed });
     const file = agentPath.replace(/[\\/]+$/, "") + "\\handoff_latest.md";
     return (
       "[Agent Desktop - planned context reset] " + ownerName() + " approved resetting this session to cut usage. " +

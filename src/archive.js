@@ -791,23 +791,44 @@ function getSubagentActivityMs(sessionCwd) {
 
 // 2026-11-30: how many background sub-agents of the agent's NEWEST session are still running. A reset (auto-handoff) kills them,
 // so the handoff sweep defers while any are live (Optimization, 30 Nov: 8 Specs handoffs in 70 min killed ~670K tokens of
-// sub-agent work). Live = the sub-agent transcript changed within windowMs AND its last message entry is not a finished
-// assistant turn (end_turn / stop_sequence). Only the file tail is read. Returns { count, newestMs } (count 0 on any error).
-function subagentTailFinished(tailText) {
+// sub-agent work). Only the file tail (64 KB) is read; a last entry longer than that parses as nothing -> "running" (safe side).
+// subagentTailState -> "finished" | "tool" (waiting on an unanswered tool call: may be silent a long time) | "running".
+// Real endings (400 transcripts, 30 Nov review): ~90% end "assistant tool_use SubagentHandback > user tool_result";
+// others "[Request interrupted by user...]" (dead) or end_turn. Bookkeeping lines (api-request, attachment, ...) are skipped.
+function subagentTailState(tailText) {
   const lines = String(tailText || "").split(/\r?\n/);
+  let sawResult = false;
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i].trim();
     if (!l || l[0] !== "{") continue;
     let o;
     try { o = JSON.parse(l); } catch (e) { continue; }   // first line of the tail may be cut mid-object
-    if (o.type === "assistant" && o.message) return o.message.stop_reason === "end_turn" || o.message.stop_reason === "stop_sequence";
-    if (o.type === "user") return false;
+    const m = o.message;
+    if (!m || typeof m !== "object") continue;
+    const c = Array.isArray(m.content) ? m.content : [];
+    const last = c.length ? c[c.length - 1] : null;
+    if (o.type === "assistant") {
+      if (m.stop_reason === "end_turn" || m.stop_reason === "stop_sequence") return "finished";
+      if (c.some((x) => x && x.type === "tool_use" && x.name === "SubagentHandback")) return "finished";
+      if (last && last.type === "tool_use") return sawResult ? "running" : "tool";
+      return "running";
+    }
+    if (o.type === "user") {
+      const txt = typeof m.content === "string" ? m.content : (last && last.type === "text" ? last.text : "");
+      if (/^\[Request interrupted by user/.test(String(txt || ""))) return "finished";
+      if (last && last.type === "tool_result") { sawResult = true; continue; }   // look back: answer to a SubagentHandback = finished
+      return "running";
+    }
   }
-  return false;
+  return "running";
 }
-function countLiveSubagents(sessionCwd, nowMs, windowMs) {
+function subagentTailFinished(tailText) { return subagentTailState(tailText) === "finished"; }
+// windowMs: silence after which a "running" sub-agent counts as dead (15 min); toolWindowMs: same for one waiting on a
+// tool call (a long Bash/Monitor writes nothing until it returns): 3 h.
+function countLiveSubagents(sessionCwd, nowMs, windowMs, toolWindowMs) {
   const now = nowMs == null ? Date.now() : nowMs;
   const win = windowMs == null ? 15 * 60 * 1000 : windowMs;
+  const toolWin = toolWindowMs == null ? 3 * 60 * 60 * 1000 : toolWindowMs;
   const out = { count: 0, newestMs: null };
   try {
     let newest = null;
@@ -823,12 +844,14 @@ function countLiveSubagents(sessionCwd, nowMs, windowMs) {
       const fp = path.join(dir, n);
       try {
         const st = fs.statSync(fp);
-        if (now - st.mtimeMs > win) continue;
+        if (now - st.mtimeMs > Math.max(win, toolWin)) continue;
         const len = Math.min(st.size, 65536);
         const buf = Buffer.alloc(len);
         const fd = fs.openSync(fp, "r");
         try { fs.readSync(fd, buf, 0, len, st.size - len); } finally { fs.closeSync(fd); }
-        if (subagentTailFinished(buf.toString("utf-8"))) continue;
+        const state = subagentTailState(buf.toString("utf-8"));
+        if (state === "finished") continue;
+        if (now - st.mtimeMs > (state === "tool" ? toolWin : win)) continue;
         out.count++;
         if (out.newestMs == null || st.mtimeMs > out.newestMs) out.newestMs = st.mtimeMs;
       } catch (e) { /* gone or unreadable */ }
@@ -2118,6 +2141,7 @@ module.exports = {
   getSubagentActivityMs,
   countLiveSubagents,
   subagentTailFinished,
+  subagentTailState,
   getLatestActivityMs,
   getLatestTranscriptSizeBytes,
   loadUsageFileCache,
