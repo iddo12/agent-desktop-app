@@ -11,6 +11,7 @@ const fs = require("fs");
 const MAX_ARG_CHARS = 2048;
 const MAX_WRITE_ARG_CHARS = 12000;   // research-write only: the message itself may be up to 4000 characters (JSON escaping can double it)
 const MAX_WRONG = 300;               // v1.91.0: "This image is wrong" marks kept in the prefs file
+const RA = require("./replyAck");
 const THREAD_TAIL_BYTES = 256 * 1024; // v1.91.0 research-thread reads only the end of _writes.jsonl
 
 function safeUrl(u) {
@@ -185,7 +186,17 @@ function init({ ipcMain: raw, getMainWindow, workspaceRoot, userData, testMode, 
       if (!j || typeof j !== "object" || Array.isArray(j) || j.week !== a.week || j.finding !== fid) continue;   // every field type-checked: a hostile line is skipped
       const ag = typeof j.agent === "string" ? j.agent.toLowerCase() : "";
       if (!ag || (ag !== agent.toLowerCase() && (!folder || ag !== folder))) continue;
-      items.push({ time: str(j.time, 40), text: str(j.text, 300), delivery: str(j.delivery, 20) });
+      const it = { time: str(j.time, 40), text: str(j.text, 300), delivery: str(j.delivery, 20) };
+      // v1.180.0: a note left in the agent's pending-notes file shows whether the agent has read / answered it (see replyAck.js)
+      const nid = str(j.noteId, 40), nf = str(j.file, 120);
+      if (it.delivery === "pending" && RA.ID_RX.test(nid) && /^[A-Za-z0-9_.-]+_pending_notes\.md$/.test(nf)) {
+        it.noteId = nid;
+        try {
+          const nfp = path.join(workspaceRoot, nf), nst = fs.lstatSync(nfp);
+          if (nst.isFile() && nst.size < 4 * 1024 * 1024) { const ak = RA.ackFor(fs.readFileSync(nfp, "utf8"), nid); it.ack = ak.state; it.ackDetail = ak.detail; }
+        } catch (x) { /* unreadable: no ack info */ }
+      }
+      items.push(it);
     }
     return { ok: true, items: items.slice(-5) };
   });

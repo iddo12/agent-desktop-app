@@ -12,6 +12,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const RA = require("./replyAck");
 
 const MAX_TEXT = 4000;
 const LOG_CHARS = 200;
@@ -77,19 +78,21 @@ function createWriter(o) {
     } catch (e) { say("research-write log failed: code=" + (e && e.code ? e.code : "unknown")); return false; }
   }
 
-  function appendPending(agentFolder, ref, text, hidden) {
+  function appendPending(agentFolder, ref, text, hidden, noteId) {
     const f = pendingFileFor(root, agentFolder);
     const d = new Date(clock()), p2 = (x) => String(x).padStart(2, "0");
     const when = d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());   // local time, like the other pending notes
     const block = "\n## " + when + " - from " + (oneLine(ownerNow()).slice(0, 60) || "the user") + " via My Research (" + ref.week + (ref.findingId === WEEK_ID ? "" : ", finding " + oneLine(ref.findingId).slice(0, 120)) + ")\n" +
       (hidden ? "Delivered here because " + (oneLine(ownerNow()).slice(0, 60) || "the user") + " talks to " + agentFolder + " outside Agent Desktop (hidden there). Read it"   // v1.141.0
-        : "Delivered here because " + agentFolder + " was not running. Read it") + " at your next start and answer " + (oneLine(ownerNow()).slice(0, 60) || "the user") + ".\n\n" + messageFor(ref, text, ownerNow()) + "\n";
+        : "Delivered here because " + agentFolder + " was not running. Read it") + " at your next start and answer " + (oneLine(ownerNow()).slice(0, 60) || "the user") + ".\n" +
+      (noteId ? RA.markerLine(noteId) + "\nWhen you have acted on it, run: python shared_tools\\reply_ack.py answered " + noteId + " --agent \"" + agentFolder + "\" --note \"<what you did>\" (or add a line \"> ANSWERED <date> by <you>: <what you did>\" under this block). The page shows him that line.\n" : "") + "\n" + messageFor(ref, text, ownerNow()) + "\n";
     let st = null;
     try { st = fs.lstatSync(f); } catch (e) { /* new file */ }
     if (st && !st.isFile()) throw Object.assign(new Error("not a file"), { code: "ENOTFILE" });
     fs.appendFileSync(f, (st ? "" : "# " + agentFolder + " - pending notes\n") + block, "utf8");
     return path.basename(f);
   }
+  const newId = (t, folder, fid, text) => RA.makeId(t, folder, fid, text);
 
   // a = { week, agent, findingId, text } -> { ok, delivery: "sent"|"queued"|"pending", file?, reason? }
   async function write(a) {
@@ -124,12 +127,13 @@ function createWriter(o) {
       try { running = !hidden && typeof o.isRunning === "function" && !!o.isRunning(agentPath); } catch (e) { running = false; }
       if (!running) {
         let file;
-        try { file = appendPending(agentFolder, ref, text, hidden); }
+        const noteId = newId(t, agentFolder, fid, text);
+        try { file = appendPending(agentFolder, ref, text, hidden, noteId); }
         catch (e) { say("research-write pending note failed: code=" + (e && e.code ? e.code : "unknown")); logLine(Object.assign(base, { delivery: "failed", why: "not running, pending note not written" })); return { ok: false, delivery: "failed", reason: agentFolder + " is not running, and its pending-notes file could not be written. Nothing was sent." }; }
         recent.push({ at: t, agent: agentFolder.toLowerCase(), text: text.trim() });
-        logLine(Object.assign(base, { delivery: "pending", file }, hidden ? { hidden: true } : {}));
+        logLine(Object.assign(base, { delivery: "pending", file, noteId }, hidden ? { hidden: true } : {}));
         say("research-write: " + agentFolder + (hidden ? " hidden -> pending note" : " not running -> pending note"));
-        return hidden ? { ok: true, delivery: "pending", hidden: true, agentName: agentFolder, file } : { ok: true, delivery: "pending", file };
+        return hidden ? { ok: true, delivery: "pending", hidden: true, agentName: agentFolder, file, noteId } : { ok: true, delivery: "pending", file, noteId };
       }
       let r;
       try { r = await o.deliver(agentPath, messageFor(ref, text, ownerNow())); } catch (e) { r = { delivered: false, error: e && e.message }; }
@@ -140,11 +144,11 @@ function createWriter(o) {
         // v1.105.0: a running agent whose chat input holds unsent text (or is otherwise not accepting a paste) never loses the message:
         // it is saved to the agent's pending notes like for a stopped agent, and the page says why
         try {
-          const file = appendPending(agentFolder, ref, text);
+          const noteId = newId(t, agentFolder, fid, text), file = appendPending(agentFolder, ref, text, false, noteId);
           recent.push({ at: t, agent: agentFolder.toLowerCase(), text: text.trim() });
-          logLine(Object.assign(base, { delivery: "pending", busy: true, file }));
+          logLine(Object.assign(base, { delivery: "pending", busy: true, file, noteId }));
           say("research-write: " + agentFolder + " refused the paste -> pending note");
-          return { ok: true, delivery: "pending", busy: true, file };
+          return { ok: true, delivery: "pending", busy: true, file, noteId };
         } catch (e) { say("research-write busy pending note failed: code=" + (e && e.code ? e.code : "unknown") + " " + (e && e.message)); }
       }
       if (c.delivery === "failed" && !(r && r.dry)) logLine(Object.assign(base, { delivery: "failed" }));

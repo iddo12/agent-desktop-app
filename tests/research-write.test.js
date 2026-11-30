@@ -116,6 +116,7 @@ t("agent NOT running -> nothing typed anywhere; the message is appended to its p
   const x = ws({ isRunning: () => false });
   fs.writeFileSync(path.join(x.root, "coo_pending_notes.md"), "# COO notes\nold line\n");
   const r = await x.w.write(good({ agent: "Alpha Agent" }));
+  assert(/^rw-\d{12}-[0-9a-f]{6}$/.test(r.noteId)); delete r.noteId;
   assert.deepStrictEqual(r, { ok: true, delivery: "pending", file: "alpha_agent_pending_notes.md" });
   assert.strictEqual(x.calls.length, 0, "never delivered live");
   const md = fs.readFileSync(path.join(x.root, "alpha_agent_pending_notes.md"), "utf8");
