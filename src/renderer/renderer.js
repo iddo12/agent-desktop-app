@@ -2202,6 +2202,7 @@ async function rebuildChatView(agentPath, opts = {}) {
   if (activity) {
     const wasWorking = session.transcriptWorking;
     session.transcriptWorking = !!activity.working;
+    session.bgRunning = Number(activity.bgRunning) || 0;   // v1.165.0: sub-agents / background jobs / monitors still running
     session.transcriptWorkingSince = activity.working ? Date.now() - (activity.sinceMs || 0) : null;
     // The turn just ended as far as the transcript is concerned - this is the
     // moment a message queued during it can safely go (2026-09-23).

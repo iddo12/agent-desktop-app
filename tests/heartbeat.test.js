@@ -85,6 +85,18 @@ try {
     assert.strictEqual(act.lastToolName, "");
     assert.strictEqual(act.quietMs, 0);
   });
+  t("activity: background jobs age out after 3 h even when the transcript never changes again (v1.181.5)", () => {
+    const cwd3 = path.join(home, "Agent3", ".claude-session");
+    const dir3 = path.join(home, ".claude", "projects", A.encodeProjectPath(cwd3)); fs.mkdirSync(dir3, { recursive: true });
+    const bgLines = lines.concat([
+      { type: "user", timestamp: iso(now - 15000), sessionId: "s1", message: { content: [{ type: "tool_result", content: "Async agent launched successfully. (note)\nagentId: abcdef123 (x)" }] }, toolUseResult: { isAsync: true, agentId: "abcdef123" } },
+      { type: "assistant", timestamp: iso(now - 10000), sessionId: "s1", message: { stop_reason: "end_turn", content: [{ type: "text", text: "waiting" }] } },
+    ]);
+    fs.writeFileSync(path.join(dir3, "s1.jsonl"), bgLines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    assert.strictEqual(A.getSessionActivity(cwd3).bgRunning, 1);
+    assert.strictEqual(A.getSessionActivity(cwd3, now + 3 * 3600e3 + 60000).bgRunning, 0);   // same file, memo hit
+    assert.strictEqual(A.getSessionActivity(cwd3).bgRunning, 1);
+  });
 } finally {
   process.env.USERPROFILE = saved[0]; process.env.HOME = saved[1];
   try { fs.rmSync(home, { recursive: true, force: true }); } catch (e) { /* temp */ }

@@ -61,3 +61,44 @@ ok(T.pickLead("", ag, "/x") === null, "no role = no note");
   ok(LP.queuedLabel(false, 3, 0) === "" && LP.queuedLabel(true, 0, 0) === "", "no label when idle or nothing queued");
   console.log("frictionReview: " + n + " checks pass");
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// v1.165.0: background-job label + transcript detection
+{
+  const LP = require("../src/leftpane.js");
+  const ok2 = (c, m) => { if (!c) { console.error("FAIL " + m); process.exitCode = 1; } else console.log("ok - " + m); };
+  ok2(LP.bgLabel(0) === "" && LP.bgLabel(1) === "1 job running in background" && LP.bgLabel(3) === "3 jobs running in background", "bgLabel");
+  const A = require("../src/archive.js");
+  const st = A.__newActivityStateForTest();
+  const L = (o) => JSON.stringify(Object.assign({ timestamp: "2026-11-18T01:00:00Z" }, o));
+  A.__foldActivityLineForTest(st, L({ type: "user", message: { content: [{ type: "tool_result", content: "Command running in background with ID: bgx12345. Output is being written" }] }, toolUseResult: { backgroundTaskId: "bgx12345" } }));
+  A.__foldActivityLineForTest(st, L({ type: "user", message: { content: [{ type: "tool_result", content: "Monitor started (task mon67890, expires in 30m)" }] } }));
+  ok2(st.bg.size === 2, "two background tasks open");
+  A.__foldActivityLineForTest(st, L({ type: "queue-operation", operation: "enqueue", content: "<task-notification>\n<task-id>bgx12345</task-id>\n<status>completed</status>\n</task-notification>" }));
+  ok2(st.bg.size === 1 && st.bg.has("mon67890"), "completed task closes");
+  A.__foldActivityLineForTest(st, L({ type: "queue-operation", operation: "enqueue", content: "<task-notification>\n<task-id>mon67890</task-id>\n<summary>Monitor event: x</summary>\n<event>line</event>\n</task-notification>" }));
+  ok2(st.bg.size === 1, "monitor event without status keeps it open");
+  A.__foldActivityLineForTest(st, L({ type: "queue-operation", operation: "enqueue", content: "<task-notification>\n<task-id>mon67890</task-id>\n<event>[Monitor expired after 30m]</event>\n</task-notification>" }));
+  ok2(st.bg.size === 0, "expired monitor closes");
+  // v1.181.5 (Optimization review): real async-agent launch shape - agentId + isAsync, no backgroundTaskId, id on a later line
+  A.__foldActivityLineForTest(st, L({ type: "user", message: { content: [{ type: "tool_result", content: [{ type: "text", text: "Async agent launched successfully. (Do not paste the agentId below into a user-facing reply.)\nagentId: a7a3f00dd5 (use SendMessage to continue)" }] }] }, toolUseResult: { isAsync: true, agentId: "a7a3f00dd5", status: "async_launched" } }));
+  ok2(st.bg.size === 1 && st.bg.has("a7a3f00dd5"), "async agent launch counted");
+  const st3 = A.__newActivityStateForTest();
+  A.__foldActivityLineForTest(st3, L({ type: "user", message: { content: [{ type: "tool_result", content: "Async agent launched successfully. (note)\nagentId: b1b2b3b4b5 (more)" }] } }));
+  ok2(st3.bg.has("b1b2b3b4b5"), "async agent id found by text when toolUseResult is missing");
+  // batched notifications: both ids cleared, each by its own status
+  A.__foldActivityLineForTest(st, L({ type: "user", message: { content: [{ type: "tool_result", content: "Command running in background with ID: bgaaaaaa1." }] }, toolUseResult: { backgroundTaskId: "bgaaaaaa1" } }));
+  A.__foldActivityLineForTest(st, L({ type: "user", message: { content: "<task-notification>\n<task-id>a7a3f00dd5</task-id>\n<status>completed</status>\n</task-notification>\n<task-notification>\n<task-id>bgaaaaaa1</task-id>\n<status>failed</status>\n</task-notification>" } }));
+  ok2(st.bg.size === 0, "batched notifications clear both ids");
+  // a block without an end status does not borrow the next block's status
+  A.__foldActivityLineForTest(st, L({ type: "user", message: { content: [{ type: "tool_result", content: "Monitor started (task monccccc1, x)" }] } }));
+  A.__foldActivityLineForTest(st, L({ type: "user", message: { content: [{ type: "tool_result", content: "Command running in background with ID: bgddddd1." }] }, toolUseResult: { backgroundTaskId: "bgddddd1" } }));
+  A.__foldActivityLineForTest(st, L({ type: "user", message: { content: "<task-notification>\n<task-id>monccccc1</task-id>\n<event>line</event>\n</task-notification>\n<task-notification>\n<task-id>bgddddd1</task-id>\n<status>completed</status>\n</task-notification>" } }));
+  ok2(st.bg.size === 1 && st.bg.has("monccccc1"), "status is read per notification block");
+  // output that merely CONTAINS the phrase (reading source or a log) is not a job
+  const st4 = A.__newActivityStateForTest();
+  A.__foldActivityLineForTest(st4, L({ type: "user", message: { content: [{ type: "tool_result", content: "73:  content: \"Command running in background with ID: bgx12345. Output\" Monitor started (task mon67890, x)" }] } }));
+  ok2(st4.bg.size === 0, "phrase inside command output is not counted");
+  // 3 h safety cap
+  const now = Date.parse("2026-11-18T01:00:00Z");
+  ok2(A.__countBgRunningForTest(st.bg, now + 3600e3) === 1 && A.__countBgRunningForTest(st.bg, now + 3 * 3600e3 + 1000) === 0, "entry older than 3 h is not counted");
+}

@@ -145,5 +145,11 @@
   }
   function heartbeatQuiet(quietMs, pendingTool) { return !pendingTool && (Number(quietMs) || 0) >= HEARTBEAT_QUIET_MS; }
 
-  return { heartbeatLabel, heartbeatQuiet, HEARTBEAT_QUIET_MS, queuedLabel, countText, legendInitial, comingLine, stateWord, stateShape, needsWord, healthWord, LAYOUTS, LAYOUT_LABELS, parsePct, memoryLine, dockModel, DEFAULT_LAYOUT, SYSTEMS, SOON, LEGEND, normalizeLayout, parseCollapsed, serializeCollapsed, planTiles };
+  // v1.165.0: an agent whose own turn ended but that still has a sub-agent / background job / monitor running is waiting, not stopped.
+  function bgLabel(n) {
+    n = Math.max(0, Math.floor(Number(n) || 0));
+    return n < 1 ? "" : (n === 1 ? "1 job running in background" : n + " jobs running in background");
+  }
+
+  return { heartbeatLabel, heartbeatQuiet, HEARTBEAT_QUIET_MS, queuedLabel, bgLabel, countText, legendInitial, comingLine, stateWord, stateShape, needsWord, healthWord, LAYOUTS, LAYOUT_LABELS, parsePct, memoryLine, dockModel, DEFAULT_LAYOUT, SYSTEMS, SOON, LEGEND, normalizeLayout, parseCollapsed, serializeCollapsed, planTiles };
 });
