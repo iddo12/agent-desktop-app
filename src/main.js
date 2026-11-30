@@ -90,6 +90,17 @@ if (testMode.TEST_MODE) {
   }
 }
 
+// v1.182.2 (2026-11-30, Security; task sandbox-try-to-reproduce-the-agent-desktop-silen): local crash dumps.
+// crashReporter.start() was never called, so the three "silent vanish" incidents left no dump at all.
+// Local only: nothing is uploaded. Dumps land in <userData>\Crashpad\reports (sandbox: its own userData, set above).
+try {
+  const { crashReporter } = require("electron");
+  const dumpDir = path.join(app.getPath("userData"), "Crashpad");
+  fs.mkdirSync(dumpDir, { recursive: true });
+  app.setPath("crashDumps", dumpDir);
+  crashReporter.start({ uploadToServer: false, compress: true });
+} catch (e) { console.error("[crash-dumps] crashReporter.start failed: " + e.message); }
+
 // Deliberately leads with the distinguishing word rather than appending it.
 // the owner's note on seeing the first sandbox launch: "call it something else - it
 // can be confusing". A title of "Agent Desktop - sandbox" is no help in a
