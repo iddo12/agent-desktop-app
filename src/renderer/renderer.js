@@ -2575,6 +2575,44 @@ function chatViewStalePoll() {
 setInterval(() => { if (!document.hidden) chatViewStalePoll(); }, CHAT_VIEW_STALE_POLL_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) chatViewStalePoll(); });
 
+// v1.181.4: drain the send queue of agents NOT on screen (see HandoffLogic.bgQueueDrain for why). Runs also while the window
+// is hidden (that is when background agents need it most); one IPC read per agent that has something queued, nothing otherwise.
+const BG_QUEUE_SWEEP_MS = 6000;
+let bgQueueSweepRunning = false;
+async function bgQueueSweep() {
+  if (bgQueueSweepRunning || !window.HandoffLogic || !window.HandoffLogic.bgQueueDrain) return;
+  bgQueueSweepRunning = true;
+  try {
+    for (const [p, s] of terminals) {
+      if (!s) continue;
+      if (p === activeAgentPath || !s.started || !s.sendQueue || !s.sendQueue.length) { s.bgIdleReads = 0; continue; }
+      let act = null;
+      try { act = await window.api.getSessionActivity(p); } catch (e) { act = null; }
+      if (!act || terminals.get(p) !== s || p === activeAgentPath) continue;
+      s.transcriptWorking = !!act.working;
+      s.transcriptWorkingSince = act.working ? Date.now() - (act.sinceMs || 0) : null;
+      s.bgIdleReads = act.working ? 0 : (s.bgIdleReads || 0) + 1;
+      const head = s.sendQueue[0];
+      const flowActive = !!(window.guardsFlowActive && window.guardsFlowActive(p));
+      const headIsFlowOwn = !!(window.guardsIsFlowOwnMessage && window.guardsIsFlowOwnMessage(head));
+      const holding = !!(window.connHealth && window.connHealth.holding(p));
+      const base = { isActive: false, started: true, queueLen: s.sendQueue.length, holding, flowActive, headIsFlowOwn, working: !!act.working, idleReads: s.bgIdleReads, busy: !!s.busy };
+      if (window.HandoffLogic.bgQueueDrain(base) !== "drain") continue;
+      let dialogOpen = true;
+      try { dialogOpen = !!(await window.api.agentDialogOpen(p)); } catch (e) { dialogOpen = true; }
+      if (terminals.get(p) !== s || p === activeAgentPath || s.sendQueue[0] !== head) continue;
+      if (window.HandoffLogic.bgQueueDrain(Object.assign(base, { dialogOpen })) !== "drain") continue;
+      s.sendQueue.shift();
+      s.bgIdleReads = 0;
+      try { if (window.autoHandoffLog) window.autoHandoffLog(agentNameForLog(p) + ": background queue drained (idle " + (base.idleReads * BG_QUEUE_SWEEP_MS / 1000) + "+ s, not on screen) - " + s.sendQueue.length + " left"); } catch (e) {}
+      submitToAgent(p, head);
+      renderQueue(p);
+    }
+  } finally { bgQueueSweepRunning = false; }
+}
+function agentNameForLog(p) { return String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop(); }
+setInterval(bgQueueSweep, BG_QUEUE_SWEEP_MS);
+
 // Raw terminal is the fallback/advanced view for anything that genuinely
 // needs real keystroke-level interaction (the Model picker's arrow keys, a
 // first-run theme picker, any future y/n prompt) - both views always occupy
