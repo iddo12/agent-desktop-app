@@ -25,7 +25,7 @@ function blocks(text) {
   return out;
 }
 function stateOfBody(body) {
-  const ans = /^>\s*ANSWERED\b(.*)$/im.exec(body), rd = /^>\s*READ\b(.*)$/im.exec(body);
+  const ans = body.match(/^>s*ANSWEREDb(.*)$/im), rd = body.match(/^>s*READb(.*)$/im);
   if (ans) return { state: "answered", detail: ans[1].trim().slice(0, 300) };
   if (rd) return { state: "read", detail: rd[1].trim().slice(0, 120) };
   return { state: "unread", detail: "" };
