@@ -375,8 +375,11 @@
         // any are live, up to the ceiling; past it hand off anyway and tell the agent in the prompt so the resume can re-run them.
         const subs = await window.api.getLiveSubagents(a.path).catch(() => null);
         const liveSubs = subs && subs.count > 0 ? subs.count : 0;
-        const subDec = window.HandoffLogic.subagentDecision(t, liveSubs);
-        if (subDec === "defer") { glog(nm, "subagents", nm + " " + k + ": deferred, " + liveSubs + " sub-agent(s) live (hands off anyway at " + Math.round(window.HandoffLogic.SUBAGENT_DEFER_CEILING / 1000) + "K)"); continue; }
+        // v1.181.3: one that finished < 5 min ago also defers: its parent is about to read it and may launch the next at once
+        const recentSubs = subs && subs.recent > 0 ? subs.recent : 0;
+        const subInfo = "live=" + liveSubs + " recent=" + recentSubs + " files=[" + (subs && Array.isArray(subs.files) ? subs.files.join(", ") : (subs ? "" : "check failed")) + "]";
+        const subDec = window.HandoffLogic.subagentDecision(t, liveSubs + recentSubs);
+        if (subDec === "defer") { glog(nm, "subagents", nm + " " + k + ": deferred, " + liveSubs + " sub-agent(s) live, " + recentSubs + " just finished (hands off anyway at " + Math.round(window.HandoffLogic.SUBAGENT_DEFER_CEILING / 1000) + "K)"); continue; }
         const killNow = subDec === "go-kill" ? liveSubs : 0;   // set just before startFlow below, consumed once by handoffPrompt
         const prior = autoHandedOff.get(a.path);
         if (prior) {
@@ -415,7 +418,7 @@
         }
         const count = (prior ? prior.count : 0) + 1;
         autoHandedOff.set(a.path, { at: Date.now(), count });
-        window.autoHandoffLog("flow START for " + nm + " at " + k + " (attempt #" + count + ")");
+        window.autoHandoffLog("flow START for " + nm + " at " + k + " (attempt #" + count + ") " + subInfo);
         show(
           ctxBanner,
           "guard-amber",
