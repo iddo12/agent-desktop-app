@@ -693,7 +693,7 @@
     items.forEach((x) => {
       const li = el("li"); const d = new Date(x.time);
       const when = isNaN(d) ? "" : d.getDate() + " " + d.toLocaleString("en-GB", { month: "short" }) + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-      const how = x.delivery === "sent" ? "delivered" : x.delivery === "pending" ? "waiting in " + agent + "'s notes" : x.delivery === "queued" ? "queued" : x.delivery || "";
+      const how = x.delivery === "sent" ? "delivered to chat" : x.delivery === "pending" ? (x.ack === "answered" ? "✓ answered by " + agent + (x.ackDetail ? " " + x.ackDetail : "") : x.ack === "read" ? "read by " + agent + ", not answered yet" : "saved in " + agent + "'s notes, not read yet") : x.delivery === "queued" ? "queued" : x.delivery || "";
       li.append(el("b", "", "You"), document.createTextNode(" · " + when + (how ? " · " + how : "") + ": "), auto(el("span", "", "“" + x.text + "”")));
       ul.appendChild(li);
     });
@@ -933,9 +933,12 @@
   };
   S.loadThread = (agent, f, ul) => {
     const k = wkeyOf(agent, f.id), week = S.snap.week;
-    if (S.threads.has(k)) { renderThreadItems(ul, S.threads.get(k), agent); return; }
+    const cached = S.threads.get(k);
+    if (cached) renderThreadItems(ul, cached, agent);
+    // v1.180.0: a note still waiting in the agent's file is re-checked each time the card is drawn, so "answered" shows up without a restart
+    if (cached && !cached.some((x) => x.delivery === "pending" && x.ack !== "answered")) return;
     if (!api.thread) return;
-    S.threads.set(k, []);
+    if (!cached) S.threads.set(k, []);
     api.thread(week, agent, f.id).then((r) => {
       if (!open || !S.snap || S.snap.week !== week) return;
       const items = r && r.ok && Array.isArray(r.items) ? r.items : [];

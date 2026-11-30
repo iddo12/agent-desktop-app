@@ -1,3 +1,6 @@
+## v1.181.0 - My Research replies get ids and READ/ANSWERED state (2026-11-30, Security; Iddo: every answered reply must reach its agent)
+- src/research/replyAck.js: reply ids plus strict READ/ANSWERED lines; write.js, main-research.js, renderer/research.js wired. tests/replyAck.test.js (in npm test).
+
 ## v1.180.0 - Job Costs tile: what a project or a kind of job costs, start to finish (2026-11-30, Security; Iddo's ask 27 Nov, confirmed 30 Nov; spec by Optimization; branch feat/job-costs-1.180 in E:/Claude work/Security/ad-job-costs on top of main 777e0cf (v1.179.0), NOT merged, NOT live; rollback: git revert / do not merge)
 - SYSTEMS tile "Job Costs" (short "Costs"), copy of the My Products pattern: lazy view (only renderer/jobcosts-nav.js + styles-jobcosts-nav.css load at startup; jobcosts.js + styles-jobcosts.css on first click), own coins icon, feature `jobCosts`, config key `jobCostsFile` (derives <workspace>/shared_state/job_costs/job_costs.json).
 - Read only: src/jobCostsData.js (bounded, clipped, schema job-costs/1 only, 2 MB cap), src/jobCostsMain.js (IPC `jobcosts-load`, main window only, no argument), preload api.jobCosts.load. Data is written weekly (Fri) by Optimization's SOLARIS job_costs.js (local script, no AI); the file holds names and numbers only.
