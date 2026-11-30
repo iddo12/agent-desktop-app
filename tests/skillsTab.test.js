@@ -79,7 +79,7 @@ const src = (p) => fs.readFileSync(path.join(__dirname, "..", "src", p), "utf8")
 t("service is read-only and async (no sync fs, no writes)", () => { const s = src("skills/service.js"); assert.ok(!/Sync\(/.test(s)); assert.ok(!/writeFile|appendFile|rename|unlink|mkdir/.test(s)); });
 t("renderer: textContent only, no innerHTML, no timers, no localStorage; writes ONLY through ARGUS's decision write and the recs reply path", () => {
   const r = src("renderer/skills.js");
-  assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML/.test(r)); assert.ok(!/setInterval|setTimeout/.test(r)); assert.ok(!/localStorage/.test(r));
+  assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML/.test(r)); assert.ok(!/setInterval/.test(r)); assert.ok((r.match(/setTimeout/g) || []).length <= 1, "one one-shot reload after approval is allowed, no polling"); assert.ok(!/localStorage/.test(r));
   assert.ok(/window\.api\.argusSetIdeaDecision\(\{ week: d\.week, agent: a\.file \|\| a\.agent, id: it\.id, verdict \}\)/.test(r));   // v1.140.0 same store as ARGUS
   assert.ok(/api\.recsWrite\(d\.week, a\.file \|\| a\.agent, it\.id, text\)/.test(r));                                       // v1.140.0 same send path as My Recommendations
   assert.ok(!/ipcRenderer|research-write"|skills-write|fs\./.test(r));                                                    // no new channel or store
