@@ -60,3 +60,6 @@ body.dark .in-wait { color: #f5cf85; } body.dark .in-ok { color: #6fd49d; } body
 .in-edit-ta { width: 100%; min-height: 110px; max-height: 420px; box-sizing: border-box; resize: vertical; overflow: auto; font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; }
 .in-edit-bar { display: flex; gap: 8px; align-items: center; min-height: 20px; }
 .in-reset { font-size: 12px; cursor: pointer; }
+.in-hq { font: inherit; flex: 1; min-width: 160px; box-sizing: border-box; background: transparent; color: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+.in-hrow { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.in-files { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

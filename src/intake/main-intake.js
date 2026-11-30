@@ -12,7 +12,7 @@ const MAX_DECIDE_IDS = 200, MAX_NOTE_CHARS = 2000, MAX_THUMB_BYTES = 150 * 1024,
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_NOTE_BYTES = 64 * 1024;
 
-function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agentPathFor, deliverToAgent, listAgentNames, sentLogPath, now }) {
+function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agentPathFor, deliverToAgent, listAgentNames, sentLogPath, now, thumbOf, openFile }) {
   const say = typeof log === "function" ? log : () => {};
   const clock = now || (() => new Date().toISOString());
   const handle = (channel, fn, maxChars) => raw.handle(channel, async (event, arg) => {
@@ -277,6 +277,139 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
       if (b && b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) thumbs.push("data:image/jpeg;base64," + b.toString("base64"));
     }
     return { ok: true, thumbs };
+  });
+  // ---- HISTORY (v1.179.0): everything already delivered to an agent stays viewable. READ-ONLY except the comment, which goes out through deliverToAgent (the same
+  // verified delivery the approved items use). Every path is built here from a validated agent name + id + a file name that must appear in the real folder listing.
+  const HIST_PAGE = 50, HIST_MAX_SCAN = 3000, HIST_TEXT_MAX = 20000, HIST_Q_MAX = 100, HIST_PHOTO_MAX = 12 * 1024 * 1024, HIST_NOTE_MAX = 2000, HIST_FILES_MAX = 60;
+  const MEDIA_EXT = { jpg: "image", jpeg: "image", png: "image", mp3: "audio", m4a: "audio", wav: "audio", ogg: "audio", opus: "audio", aac: "audio", mp4: "video", mov: "video", webm: "video", "3gp": "video", mkv: "video" };
+  const FILE_NAME_RX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$/;
+  const sameDir = (a, b) => a.toLowerCase() === b.toLowerCase();
+  // -> {agent, ap, folder, row} for a delivered row, else null. The agent must be a known agent; the id must be in that agent's own index.
+  // ctx (optional, for the search loop): {names, rowById: Map agent -> Map id -> row} computed ONCE per request, so a search does not re-read every agent per row.
+  function histItem(a, ctx) {
+    if (!a || typeof a.agent !== "string" || typeof a.id !== "string" || !ID_RX.test(a.id)) return null;
+    const names = ctx ? ctx.names : typeof listAgentNames === "function" ? listAgentNames() : [];
+    if (!names.includes(a.agent)) return null;
+    const ap = typeof agentPathFor === "function" ? agentPathFor(a.agent) : null; if (!ap) return null;
+    const row = ctx ? (ctx.rowById.get(a.agent) || new Map()).get(a.id) : readAgentMessages(a.agent).find((r) => r.id === a.id); if (!row) return null;
+    try {
+      const inbox = path.join(ap, "phone_inbox"), folder = path.join(inbox, a.id);
+      if (fs.lstatSync(inbox).isSymbolicLink() || fs.lstatSync(folder).isSymbolicLink() || !fs.statSync(folder).isDirectory()) return null;
+      const rf = fs.realpathSync(folder);
+      if (!sameDir(path.dirname(rf), fs.realpathSync(inbox)) || path.basename(rf).toLowerCase() !== a.id.toLowerCase()) return null;
+      return { agent: a.agent, ap, folder, row };
+    } catch (e) { return null; }
+  }
+  // a file that sits directly in the item folder, is listed there, is not a link and is a plain file -> {full, size, ext, kind}
+  function histFile(it, name) {
+    if (typeof name !== "string" || !FILE_NAME_RX.test(name) || /[. ]$/.test(name) || RESERVED.test(name)) return null;
+    try {
+      if (!fs.readdirSync(it.folder).includes(name)) return null;
+      const full = path.join(it.folder, name), ls = fs.lstatSync(full);
+      if (ls.isSymbolicLink() || !ls.isFile()) return null;
+      if (!sameDir(path.dirname(fs.realpathSync(full)), fs.realpathSync(it.folder))) return null;
+      const ext = (name.split(".").pop() || "").toLowerCase();
+      return { full, size: ls.size, ext, kind: MEDIA_EXT[ext] || "other" };
+    } catch (e) { return null; }
+  }
+  const histText = (it) => { const b = readSmall(path.join(it.folder, "message.md"), 256 * 1024); return b ? stripCtl(b.toString("utf8"), true).replace(/\r\n?/g, "\n").slice(0, HIST_TEXT_MAX) : ""; };
+  // search text cache: message.md path -> {mtimeMs, size, low}; a delivered message rarely changes, so repeat searches skip the disk read. Bounded.
+  const HIST_CACHE_MAX = 5000, histCache = new Map();
+  const histLow = (it) => {
+    const f = path.join(it.folder, "message.md");
+    let st = null; try { st = fs.statSync(f); } catch (e) { return ""; }
+    const c = histCache.get(f);
+    if (c && c.mtimeMs === st.mtimeMs && c.size === st.size) return c.low;
+    const low = histText(it).toLowerCase();
+    if (histCache.size >= HIST_CACHE_MAX) histCache.delete(histCache.keys().next().value);
+    histCache.set(f, { mtimeMs: st.mtimeMs, size: st.size, low });
+    return low;
+  };
+  const histYield = () => new Promise((r) => setImmediate(r));
+  const histNames = (it) => { try { return fs.readdirSync(it.folder).sort(); } catch (e) { return []; } };
+  handle("intake-history", async (a) => {
+    const names = typeof listAgentNames === "function" ? listAgentNames() : [];
+    const q = typeof a.q === "string" ? stripCtl(a.q).trim().toLowerCase().slice(0, HIST_Q_MAX) : "";
+    const only = typeof a.agent === "string" && names.includes(a.agent) ? a.agent : "";
+    const byAgent = new Map(); for (const n of names) byAgent.set(n, readAgentMessages(n));
+    let rows = [];
+    for (const n of only ? [only] : names) rows = rows.concat(byAgent.get(n));
+    rows.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+    const total = rows.length;
+    let truncated = false;
+    if (q) {
+      const ctx = { names, rowById: new Map() };
+      for (const [n, list] of byAgent) ctx.rowById.set(n, new Map(list.map((r) => [r.id, r])));
+      const hit = [];
+      let scanned = 0, seen = 0;
+      for (const r of rows) {
+        if (++seen % 50 === 0) await histYield();   // keep the main process responsive on big inboxes
+        let ok = (r.agent + " " + r.at + " " + r.id + " " + r.preview).toLowerCase().includes(q);
+        if (!ok) {
+          if (scanned < HIST_MAX_SCAN) { scanned++; const it = histItem({ agent: r.agent, id: r.id }, ctx); if (it && histLow(it).includes(q)) ok = true; }
+          else truncated = true;
+        }
+        if (ok) hit.push(r);
+      }
+      rows = hit;
+    }
+    const page = Math.max(0, Math.min(1e6, Number(a.page) | 0)), start = page * HIST_PAGE;
+    const agents = names.filter((n) => byAgent.get(n).length);
+    return { ok: true, rows: rows.slice(start, start + HIST_PAGE).map((r) => ({ id: r.id, agent: r.agent, at: r.at, status: r.status, preview: r.preview })), matched: rows.length, total, page, pageSize: HIST_PAGE, agents, truncated, scanMax: HIST_MAX_SCAN };
+  });
+  // one delivered item opened: the full text and its attachment list (names, kinds, sizes). No file contents here.
+  handle("intake-history-item", (a) => {
+    const it = histItem(a); if (!it) return { ok: false, reason: "That item is gone." };
+    const files = [];
+    for (const n of histNames(it)) { if (n === "message.md" || files.length >= HIST_FILES_MAX) continue; const f = histFile(it, n); if (f) files.push({ name: n, kind: f.kind, bytes: f.size }); }
+    return { ok: true, text: histText(it), files, folder: it.folder };
+  });
+  // preview pictures of one delivered item (lazy: only when the item is opened); each <= 150 KB, signature checked
+  handle("intake-history-thumbs", (a) => {
+    const it = histItem(a); if (!it) return { ok: false, reason: "That item is gone." };
+    const thumbs = [];
+    let tried = 0;   // cap ATTEMPTS, not successes: a folder of broken or oversize photos must not make us read all of them
+    for (const n of histNames(it)) {
+      if (thumbs.length >= MAX_THUMBS || tried >= MAX_THUMBS * 2) break;
+      const f = histFile(it, n); if (!f || f.kind !== "image" || f.size > HIST_PHOTO_MAX) continue;
+      tried++;
+      let b = readSmall(f.full, HIST_PHOTO_MAX); if (!b) continue;
+      let mime = b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? "image/jpeg" : b.length > 8 && b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? "image/png" : "";
+      if (!mime) continue;
+      if (typeof thumbOf === "function") { try { const t = thumbOf(b); if (t && t.length > 3 && t[0] === 0xff && t[1] === 0xd8 && t[2] === 0xff) { b = t; mime = "image/jpeg"; } } catch (e) { /* keep the original if it is small enough */ } }
+      if (b.length > MAX_THUMB_BYTES) continue;
+      thumbs.push({ name: n, url: "data:" + mime + ";base64," + b.toString("base64") });
+    }
+    return { ok: true, thumbs };
+  });
+  // open one voice / video / photo file with the PC's default app. Only a listed media file inside this item's own folder; never message.md or anything executable.
+  handle("intake-history-open", async (a) => {
+    const it = histItem(a); if (!it) return { ok: false, reason: "That item is gone." };
+    const f = histFile(it, a.name); if (!f || f.kind === "other") return { ok: false, reason: "That file cannot be opened here." };
+    if (typeof openFile !== "function") return { ok: false, reason: "Not available." };
+    let err = ""; try { err = await openFile(f.full); } catch (e) { err = "x"; }
+    return err ? { ok: false, reason: "The PC could not open that file." } : { ok: true };
+  });
+  // Iddo's comment on a past item -> a message to the agent that received it, delivered by the same verified delivery as approved items. Text typed by Iddo in this window
+  // (the sender is checked above); the file paths are built here, not taken from the renderer. One per item at a time.
+  const commentBusy = new Set(); let lastComment = 0;
+  handle("intake-history-comment", async (a) => {
+    const it = histItem(a); if (!it) return { ok: false, reason: "That item is gone." };
+    const note = typeof a.note === "string" ? stripCtl(a.note, true).replace(/\r\n?/g, "\n").trim().slice(0, HIST_NOTE_MAX) : "";
+    if (!note) return { ok: false, reason: "Write a comment first." };
+    if (typeof deliverToAgent !== "function") return { ok: false, reason: "Not available." };
+    const key = it.agent + "/" + it.row.id;
+    if (commentBusy.has(key) || Date.now() - lastComment < 1500) return { ok: false, reason: "Wait a moment, then try again." };
+    commentBusy.add(key);
+    try {
+      const paths = [];
+      for (const n of histNames(it)) { if (paths.length >= HIST_FILES_MAX) break; if (n === "message.md" || histFile(it, n)) paths.push(path.join(it.folder, n)); }
+      const msg = "# Comment from Iddo on a phone message\n\nRe: " + it.row.id + " (sent " + stripCtl(it.row.at) + ")\nFiles:\n" + paths.map((p) => "- " + p).join("\n") + "\n\nIddo's note:\n" + note + "\n";
+      lastComment = Date.now();   // set BEFORE the await so a second click during delivery is spaced too
+      let res = null; try { res = await deliverToAgent(it.ap, msg, "Iddo's comment on a past phone message"); } catch (e) { res = null; }
+      if (res && res.delivered) { if (sentLogPath) { try { appendLine(sentLogPath, { id: "comment-" + it.row.id, to: it.agent, at: clock() }); } catch (e) { /* best effort */ } } return { ok: true, sent: true }; }
+      return { ok: true, sent: false, reason: it.agent + " did not confirm receipt." };
+    } finally { commentBusy.delete(key); }
   });
   handle("intake-audit", () => { const ap = localApprovals ? readJsonl(localApprovals) : readJsonl(approvalsFile()); return ap.ok ? { ok: true, records: ap.events.slice(-100).filter((r) => r && typeof r.id === "string").map((r) => ({ id: r.id, action: r.action, to: r.to || "", at: r.at })) } : ap; });
 }

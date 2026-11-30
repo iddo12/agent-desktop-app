@@ -342,6 +342,11 @@ contextBridge.exposeInMainWorld("api", {
     audit: () => ipcRenderer.invoke("intake-audit"),
     messages: () => ipcRenderer.invoke("intake-messages"),
     messageThumbs: (id) => ipcRenderer.invoke("intake-message-thumbs", { id }),
+    history: (q, agent, page) => ipcRenderer.invoke("intake-history", { q, agent, page }),
+    historyItem: (agent, id) => ipcRenderer.invoke("intake-history-item", { agent, id }),
+    historyThumbs: (agent, id) => ipcRenderer.invoke("intake-history-thumbs", { agent, id }),
+    historyOpen: (agent, id, name) => ipcRenderer.invoke("intake-history-open", { agent, id, name }),
+    historyComment: (agent, id, note) => ipcRenderer.invoke("intake-history-comment", { agent, id, note }),
     decideMessages: (ids, action, notes, edits) => ipcRenderer.invoke("intake-message-decide", { ids, action, notes, edits }),
   },
   finance: {
