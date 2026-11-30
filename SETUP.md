@@ -27,6 +27,7 @@ Easiest route: open Agent Desktop > Setup and press the button of each feature; 
 - styleLibrary (folder): My Designs library folder (holds styles.json)  [env AGENT_DESKTOP_STYLE_LIBRARY]
 - styleCollections (folder): My Designs: third-party collections folder (one subfolder per collection, each with styles.json)  [env AGENT_DESKTOP_STYLE_COLLECTIONS]
 - productsLibrary (folder): Products library folder (holds products.json: the physical products we are developing)  [env AGENT_DESKTOP_PRODUCTS_LIBRARY]
+- jobCostsFile (file): Job Costs file (job_costs.json, written weekly by the usage agent)  [env AGENT_DESKTOP_JOB_COSTS_FILE]
 - toolsGradesFile (file): Tools: grades file for the All programs tab (grades.json)  [env AGENT_DESKTOP_TOOLS_GRADES_FILE]
 - toolsBasketLabel (text): Tools: heading of the first group of tools (the one your catalogue marks with basket "acmeco")  [env AGENT_DESKTOP_TOOLS_BASKET_LABEL]
 - financeVault (folder): Finance folder  [env AGENT_DESKTOP_FINANCE_VAULT]
@@ -134,6 +135,10 @@ styleLibrary = the folder with styles.json (schema lensvid.style_library: styles
 ### products - My Products
 Needs: productsLibrary
 productsLibrary = the folder with products.json (list "products": id int, name, stage idea|cad|prototype|released, summary, notes, images[] relative png/jpg/webp/gif, first = cover, tags[], added); default <workspaceRoot>/shared_assets/products. Read only page; maintain it with shared_tools/products/products.py (add / set-stage / list).
+
+### jobCosts - Job Costs
+Needs: jobCostsFile
+jobCostsFile = job_costs.json (schema job-costs/1: window, unit, totals, projects[] {name, kind, owner, pctOfWeek, sessions, helperSessions, activeDays, calendarDays, firstDay, lastDay, topAgents[], note}, jobTypes[] {job, deliverables, avgPctOfWeekEach, totalPctOfWeek}, method); default <workspaceRoot>/shared_state/job_costs/job_costs.json, written by the usage agent's job_costs.js. Read only page.
 
 ### library - Library
 Needs: workspaceRoot

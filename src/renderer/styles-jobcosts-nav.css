@@ -1,0 +1,18 @@
+/* Job Costs sidebar entry (v1.180.0). Same look as the My Products entry. The view's own styles are in styles-jobcosts.css, loaded on first open. */
+.jobcosts-nav {
+  margin: 0 12px 8px; padding: 9px 12px; display: flex; align-items: center; gap: 10px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel);
+  color: var(--text); font: inherit; cursor: pointer; text-align: start;
+}
+.jobcosts-nav:hover { background: var(--bg-hover); }
+.jobcosts-nav.active { border-color: var(--accent); background: var(--bg-active); }
+.jobcosts-nav-name { flex: 1; min-width: 0; font-weight: 700; letter-spacing: .06em; font-size: 13px; }
+body:not(.lp-on).argus-open .jobcosts-nav, body:not(.lp-on).iris-open .jobcosts-nav { display: none; }
+body.lp-f #systems-group .jobcosts-nav-name { flex: 1; min-width: 0; font-size: 13px; }
+.jobcosts-nav-short { display: none; }
+body.lp-c #systems-group .jobcosts-nav-name { display: none; }
+body.lp-c #systems-group .jobcosts-nav-short { display: block; flex: none; font-size: 12px; font-weight: 500; letter-spacing: .01em; line-height: 1.1; white-space: nowrap; max-width: 100%; }
+/* an opened Job Costs hides the other views, exactly as My Products does */
+body.jobcosts-open #chat-view, body.jobcosts-open #empty-state, body.jobcosts-open #library-view, body.jobcosts-open #argus-view,
+body.jobcosts-open #iris-view, body.jobcosts-open #memory-view, body.jobcosts-open #daily-view, body.jobcosts-open #health-view, body.jobcosts-open #tools-view,
+body.jobcosts-open #research-view, body.jobcosts-open #finance-view, body.jobcosts-open #products-view, body.jobcosts-open #designs-view, body.jobcosts-open #xp-panel { display: none !important; }

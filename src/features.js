@@ -118,6 +118,12 @@ const FEATURES = [
     agentHelp: "productsLibrary = the folder with products.json (list \"products\": id int, name, stage idea|cad|prototype|released, summary, notes, images[] relative png/jpg/webp/gif, first = cover, tags[], added); default <workspaceRoot>/shared_assets/products. Read only page; maintain it with shared_tools/products/products.py (add / set-stage / list).",
   },
   {
+    id: "jobCosts", group: "daily", title: "Job Costs", tileId: "jobcosts", wired: true, requires: ["jobCostsFile"],
+    steps: [step("jobCostsFile", "file", "Job Costs file", "job_costs.json: what each project and each kind of job cost so far, written once a week by a local script.")],
+    help: "What a project or a kind of job costs, start to finish, as a share of one week of the plan. Tabs: Price list (average per job type) and Projects (each tool or project so far). Read only.",
+    agentHelp: "jobCostsFile = job_costs.json (schema job-costs/1: window, unit, totals, projects[] {name, kind, owner, pctOfWeek, sessions, helperSessions, activeDays, calendarDays, firstDay, lastDay, topAgents[], note}, jobTypes[] {job, deliverables, avgPctOfWeekEach, totalPctOfWeek}, method); default <workspaceRoot>/shared_state/job_costs/job_costs.json, written by the usage agent's job_costs.js. Read only page.",
+  },
+  {
     id: "library", group: "daily", title: "Library", tileId: "library", wired: true, requires: ["workspaceRoot"],
     steps: [CORE],
     help: "Documents, images and projects your agents made. It looks in the folders under your workspace folder.",

@@ -4043,7 +4043,7 @@ try {
 // "Selected" means: an agent chat is showing (not My Daily / ARGUS / Links / Library / Memory, not the empty state) and its
 // session has started. The text then goes through the SAME path as the Send button (sendOrHold -> submitToAgent), including the
 // long-message file hand-off, the busy-agent queue and the pending bubble; main verifies it landed.
-const PHEME_OVERLAY_CLASSES = ["argus-open", "daily-open", "health-open", "iris-open", "irischat-open", "library-open", "memory-open", "tools-open", "finance-open", "designs-open", "products-open", "research-open"];
+const PHEME_OVERLAY_CLASSES = ["argus-open", "daily-open", "health-open", "iris-open", "irischat-open", "library-open", "memory-open", "tools-open", "finance-open", "designs-open", "products-open", "jobcosts-open", "research-open"];
 function phemeSelected() {
   if (!activeAgentPath) return { ok: false, reason: "no-agent-selected" };
   if (chatViewEl.classList.contains("hidden") || PHEME_OVERLAY_CLASSES.some((c) => document.body.classList.contains(c))) {
