@@ -126,7 +126,8 @@
       var isNote = function (r) { return r.kind === "note"; };
       var draw = function (r) {
         var item = el("div", "ap-item ap-ask"), top = el("div", "ap-top");
-        top.append(el("span", "ap-name", r.agent), el("span", "ap-wait", ageText(r.ageMs)));
+        var num = el("span", "ap-num", "#" + String(r.id || "").slice(-4)); num.title = "Ask number: say it when you answer in chat (" + r.id + ")";   // visible ask number
+        top.append(el("span", "ap-name", r.agent)); if (r.id) top.append(num); top.append(el("span", "ap-wait", ageText(r.ageMs)));
         var q = el("div", expanded[r.id] ? "ap-q ap-open" : "ap-q", r.question);
         q.title = r.question + (r.context ? "\n\n" + r.context : ""); q.dir = "auto";
         q.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { if (String(window.getSelection()).length) return; } catch (e) { }   /* v1.162.1: selecting text to copy it must not toggle/redraw */ if (expanded[r.id]) delete expanded[r.id]; else expanded[r.id] = true; onChange(); });   // full text on click; hover shows it too

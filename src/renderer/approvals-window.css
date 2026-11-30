@@ -117,3 +117,5 @@ body[data-collapsed="1"] .ap-head { border-bottom: 0; padding: 3px 6px; flex-wra
 
 #approvals-popup, #approvals-popup * { user-select: text; -webkit-user-select: text; }
 #approvals-popup button, #approvals-popup .ap-head { user-select: none; -webkit-user-select: none; }
+
+#approvals-popup .ap-ask .ap-num { font-size: 11px; opacity: .8; margin-inline-start: 6px; font-variant-numeric: tabular-nums; user-select: all; flex: 0 0 auto; }
