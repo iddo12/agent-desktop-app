@@ -1438,7 +1438,7 @@ app.on("window-all-closed", () => {
 });
 
 // Exit trace (2026-09-26): on 09-26 the owner found Agent Desktop closed after hours away and there was no
-// evidence either way (no crash handlers, no Crashpad reports, no clean-exit record). These leave a trail:
+// evidence either way (no crash handlers, no Crashpad reports until v1.182.2 started crashReporter, no clean-exit record). These leave a trail:
 // every crash/quit path is logged, and a heartbeat file lets the NEXT start say when the previous instance
 // was last alive and whether it exited cleanly.
 const HEARTBEAT_PATH = path.join(app.getPath("userData"), "heartbeat.json");
@@ -1489,7 +1489,7 @@ process.on("uncaughtExceptionMonitor", (err) => {  // monitor variant: logs with
   logStuckWatchdog(`uncaughtException: ${formatErrForLog(err)}`);
 });
 // Unlike uncaughtExceptionMonitor, an unhandled promise rejection is NOT covered by that
-// handler and (unlike a sync throw) leaves nothing in Windows' crash log or Crashpad either -
+// handler and (unlike a sync throw) leaves nothing in Windows' crash log or Crashpad either (Crashpad only catches native crashes) -
 // Node's default behavior for an unhandled rejection with no listener is to terminate the
 // process outright, invisibly to every exit-trace hook above. Registering a listener at all
 // (even one that does nothing else) suppresses that default termination, so this both closes
