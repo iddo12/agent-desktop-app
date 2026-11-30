@@ -3650,7 +3650,8 @@ function startThyraFgWatcher(onChange) {
   if (thyraFgProc) return;
   try {
     const ps = "Add-Type -Namespace T -Name F -MemberDefinition '[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);';" +
-      "$l='';while($true){try{$h=[T.F]::GetForegroundWindow();$p=0;[void][T.F]::GetWindowThreadProcessId($h,[ref]$p);$n=(Get-Process -Id $p -ErrorAction Stop).ProcessName+'.exe'}catch{$n='?'};if(($n+$h) -ne $l){$l=$n+$h;[Console]::Out.WriteLine('FG '+$n);[Console]::Out.Flush()};Start-Sleep -Milliseconds 300}";
+      // v1.182.1: Get-Process (which lists all ~940 processes, ~0.1 CPU-s per call) only when the foreground window or its pid changed; it ran every 300 ms and cost 0.3 of a core nonstop (FreezeRecorder/PcMonitor audit 2026-11-30)
+      "$l='';$k='';while($true){$h=0;$p=0;try{$h=[T.F]::GetForegroundWindow();[void][T.F]::GetWindowThreadProcessId($h,[ref]$p);$x=[string]$h+':'+$p}catch{$x='?'};if($x -ne $k){$k=$x;try{$n=(Get-Process -Id $p -ErrorAction Stop).ProcessName+'.exe'}catch{$n='?';$k=''};if(($n+$h) -ne $l){$l=$n+$h;[Console]::Out.WriteLine('FG '+$n);[Console]::Out.Flush()}};Start-Sleep -Milliseconds 300}";
     const cp = require("child_process").spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
     thyraFgProc = cp; let buf = "";
     cp.stdout.on("data", (d) => { buf += d.toString(); let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line.startsWith("FG ")) { thyraFg = line.slice(3).toLowerCase(); try { onChange(thyraFg); } catch (e) { /* cosmetic */ } } } });
