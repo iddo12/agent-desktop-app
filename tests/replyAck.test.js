@@ -23,7 +23,7 @@ let res;
     assert.strictEqual(RA.unanswered(t).length, 0);
   });
   ok("answered line of another block does not leak", () => {
-    const t = "## 2026-11-30 10:00 - from Iddo via My Research (x)\n" + RA.markerLine("rw-202611301000-aaaaaa") + "\n\n## 2026-11-30 11:00 - from Iddo via My Research (y)\n" + RA.markerLine("rw-202611301100-bbbbbb") + "\n> ANSWERED d\n";
+    const t = "## 2026-11-30 10:00 - from Iddo via My Research (x)\n" + RA.markerLine("rw-202611301000-aaaaaa") + "\n\n## 2026-11-30 11:00 - from Iddo via My Research (y)\n" + RA.markerLine("rw-202611301100-bbbbbb") + "\n> ANSWERED 2026-11-30 d\n";
     assert.strictEqual(RA.ackFor(t, "rw-202611301000-aaaaaa").state, "unread"); assert.strictEqual(RA.ackFor(t, "rw-202611301100-bbbbbb").state, "answered");
     assert.strictEqual(RA.ackFor(t, "rw-000000000000-cccccc").state, "missing"); assert.strictEqual(RA.ackFor(t, "../x").state, "missing");
   });
