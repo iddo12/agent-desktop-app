@@ -7,7 +7,7 @@
   if (!api) return;
   const HL = window.heldLogic;
   if (!HL) return;
-  const TABS = [["all", "All"], ["notes", "Notes & commands"], ["review", "Review & products"], ["receipts", "Receipts"], ["medical", "🔒 Medical"], ["food", "🔒 Food"], ["health", "🔒 Health"], ["msgs", "Messages to agents"], ["rejected", "Rejected"]];
+  const TABS = [["all", "All"], ["notes", "Notes & commands"], ["review", "Review & products"], ["receipts", "Receipts"], ["medical", "🔒 Medical"], ["food", "🔒 Food"], ["health", "🔒 Health"], ["msgs", "Messages to agents"], ["history", "History"], ["rejected", "Rejected"]];
   const SEALED_TABS = { medical: 1, food: 1, health: 1 };
   const STATUS = { new: ["New", "●", "new"], pending_approval: ["Waiting for you", "⏸", "wait"], approved: ["Approved", "✓", "ok"], sent: ["Sent", "✓", "ok"], rejected: ["Rejected", "✕", "grey"] };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -18,7 +18,7 @@
   view.append(head, tabsHost, body, toast);
   document.getElementById("main-panel").appendChild(view);
 
-  const S = { data: null, msgs: null, tab: "all", pendingOnly: false, openId: null, sealedOpen: {}, busy: false, err: "", sel: {}, notes: {}, confirmAll: false, confirmFrozen: null, thumbs: {}, edits: {} };
+  const S = { data: null, msgs: null, tab: "all", pendingOnly: false, openId: null, sealedOpen: {}, busy: false, err: "", sel: {}, notes: {}, confirmAll: false, confirmFrozen: null, thumbs: {}, edits: {}, hist: null };
   let open = false, navEl = null, toastTimer = null;
   const say = (t) => { toast.textContent = t; toast.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.add("hidden"), 6000); };
   const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }); };
@@ -60,7 +60,7 @@
     if (S.data.requireVerified === false) body.append(el("p", "in-note in-warn", "Warning: phone signing is not live yet, so Intake cannot tell that an item really came from your phone. Check each one before you approve."));
     if (S.openId) return renderItem();
     for (const [id, label] of TABS) {
-      const b = el("button", "in-tab" + (S.tab === id ? " active" : ""), label + " " + (id === "all" ? c.all + (S.msgs ? S.msgs.total : 0) : id === "msgs" ? (S.msgs ? S.msgs.total : 0) : c[id] || 0));
+      const b = el("button", "in-tab" + (S.tab === id ? " active" : ""), label + " " + (id === "all" ? c.all + (S.msgs ? S.msgs.total : 0) : id === "msgs" ? (S.msgs ? S.msgs.total : 0) : id === "history" ? (S.hist && S.hist.data ? S.hist.data.total : "") : c[id] || 0));
       b.type = "button"; b.setAttribute("role", "tab");
       b.addEventListener("click", () => { S.tab = id; S.pendingOnly = false; render(); });
       tabsHost.append(b);
@@ -72,6 +72,7 @@
       box.append(o); body.append(box); return;
     }
     if (S.tab === "msgs") { renderMessages(); body.scrollTop = keepScroll; return; }
+    if (S.tab === "history") { if (!HP().data && !HP().err && !histLoading) { histLoading = true; loadHistory(); } renderHistory(); body.scrollTop = keepScroll; return; }
     let rows = S.data.rows.filter((r) => (S.tab === "all" ? !r.sealed : r.tab === S.tab));
     if (S.pendingOnly) rows = rows.filter((r) => r.status === "pending_approval" && !r.sealed);
     // The All tab also lists the messages you sent to agents (read-only rows), mixed in by time. Not in the "waiting for approval" filter.
@@ -95,6 +96,105 @@
   }
 
   // "Messages to agents": what you sent from the phone to an agent, and whether the agent has read and handled it. Read-only, no actions.
+  let histLoading = false;
+  // ---- History: everything delivered to an agent stays here (text, photos, voice, video). Search, page, open one item, comment on it. All text via textContent.
+  const HP = () => S.hist || (S.hist = { q: "", agent: "", page: 0, data: null, err: "", openKey: null, detail: {}, thumbs: {}, drafts: {}, sending: false, focusQ: false, focusTa: null });
+  const hkey = (r) => r.agent + "\u0000" + r.id;
+  let histTimer = null;
+  function loadHistory() {
+    const H = HP(); if (!api.history) return;
+    const mine = ++histSeq;
+    api.history(H.q, H.agent, H.page).then((d) => { histLoading = false; if (!open || mine !== histSeq) return; if (d && d.ok) { H.data = d; H.err = ""; } else H.err = (d && d.reason) || "History could not load."; render(); }).catch(() => { histLoading = false; H.err = "History could not load."; render(); });
+  }
+  let histSeq = 0;
+  function loadDetail(r) {
+    const H = HP(), k = hkey(r);
+    if (H.detail[k]) return;
+    H.detail[k] = { loading: true };
+    api.historyItem(r.agent, r.id).then((d) => { H.detail[k] = d && d.ok ? d : { err: (d && d.reason) || "Could not open." }; if (open && H.openKey === k) render(); }).catch(() => { H.detail[k] = { err: "Could not open." }; if (open && H.openKey === k) render(); });
+    if (api.historyThumbs) api.historyThumbs(r.agent, r.id).then((t) => { if (t && t.ok) { H.thumbs[k] = t.thumbs; if (open && H.openKey === k) render(); } }).catch(() => {});
+  }
+  function renderHistory() {
+    const H = HP();
+    body.append(el("p", "in-note", "Everything you sent from the phone to an agent stays here: the text, the photos, the voice and video files. Open one to read it in full, look at the photos, play a file, or write a comment that is sent to that agent."));
+    const bar = el("div", "in-actions");
+    const q = el("input", "in-hq"); q.type = "search"; q.placeholder = "Search text, agent or date"; q.value = H.q; q.maxLength = 100; q.setAttribute("aria-label", "Search history");
+    const sel = el("select", "in-pick"); sel.setAttribute("aria-label", "Agent");
+    const all = el("option", "", "All agents"); all.value = ""; sel.append(all);
+    for (const n of (H.data && H.data.agents) || []) { const o = el("option", "", n); o.value = n; sel.append(o); }
+    sel.value = H.agent;
+    q.addEventListener("input", () => { H.q = q.value; H.page = 0; H.focusQ = true; H.focusTa = null; clearTimeout(histTimer); histTimer = setTimeout(loadHistory, 350); });
+    q.addEventListener("focus", () => { H.focusQ = true; H.focusTa = null; });
+    sel.addEventListener("change", () => { H.agent = sel.value; H.page = 0; H.focusQ = false; loadHistory(); });
+    bar.append(q, sel); body.append(bar);
+    if (H.focusQ) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) { /* not supported */ } }
+    if (H.err) { body.append(el("p", "in-note in-warn", H.err)); return; }
+    const d = H.data;
+    if (!d) { body.append(el("p", "in-note", "Loading…")); return; }
+    if (!d.rows.length) { const e = el("div", "in-empty"); e.append(el("b", "", d.total ? "Nothing matches" : "Nothing delivered yet")); body.append(e); return; }
+    body.append(el("p", "in-note", d.matched + (d.matched === 1 ? " item" : " items") + (d.matched !== d.total ? " (of " + d.total + ")" : "") + ", newest first. Page " + (d.page + 1) + " of " + Math.max(1, Math.ceil(d.matched / d.pageSize)) + "."));
+    if (d.truncated) body.append(el("p", "in-note in-warn", "Full text was searched in the newest " + (d.scanMax || 3000) + " items only; older items matched on agent, date and preview. Pick one agent to narrow it."));
+    for (const r of d.rows) body.append(historyRow(r));
+    const pg = el("div", "in-actions");
+    const prev = el("button", "in-btn", "‹ Newer"), next = el("button", "in-btn", "Older ›"); prev.type = next.type = "button";
+    prev.disabled = d.page <= 0; next.disabled = (d.page + 1) * d.pageSize >= d.matched;
+    prev.addEventListener("click", () => { H.page = Math.max(0, d.page - 1); H.openKey = null; body.scrollTop = 0; loadHistory(); });
+    next.addEventListener("click", () => { H.page = d.page + 1; H.openKey = null; body.scrollTop = 0; loadHistory(); });
+    pg.append(prev, next); body.append(pg);
+  }
+  function historyRow(r) {
+    const H = HP(), k = hkey(r), isOpen = H.openKey === k;
+    const row = el("div", "in-row");
+    const t = el("div", "in-row-t");
+    const head1 = el("button", "in-btn in-hrow", ""); head1.type = "button"; head1.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    head1.append(el("b", "", r.preview || "(no text)"));
+    const meta = el("div", "in-row-m", ["Message to " + r.agent, when(r.at), r.status === "handled" ? "read and handled" : "delivered"].filter(Boolean).join(" · "));
+    head1.append(meta);
+    head1.addEventListener("click", () => { H.openKey = isOpen ? null : k; H.focusQ = false; H.focusTa = null; if (!isOpen) loadDetail(r); render(); });
+    t.append(head1);
+    if (isOpen) {
+      const D = H.detail[k];
+      if (!D || D.loading) t.append(el("p", "in-note", "Loading…"));
+      else if (D.err) t.append(el("p", "in-note in-warn", D.err));
+      else {
+        t.append(el("div", "in-text", D.text || "(no text)"));
+        const th = H.thumbs[k];
+        if (th && th.length) { const strip = el("div", "in-thumbs"); for (const x of th) { const im = el("img", "in-thumb"); im.src = x.url; im.alt = "photo " + x.name; strip.append(im); } t.append(strip); }
+        const files = D.files || [];
+        if (files.length) {
+          const fl = el("div", "in-files"); fl.append(el("b", "", "Files"));
+          for (const f of files) {
+            const b = el("button", "in-btn", (f.kind === "image" ? "🖼 " : f.kind === "audio" ? "🎙 " : f.kind === "video" ? "🎬 " : "📄 ") + f.name + " (" + fmtBytes(f.bytes) + ")"); b.type = "button";
+            if (f.kind === "other") b.disabled = true;
+            else b.addEventListener("click", () => api.historyOpen(r.agent, r.id, f.name).then((x) => { if (!x || !x.ok) say((x && x.reason) || "That did not work."); }).catch(() => say("That did not work.")));
+            fl.append(b);
+          }
+          t.append(fl);
+        }
+        const lab = el("label", "in-lab in-notebox", "Comment to " + r.agent + " about this item (sent as a message; the agent gets the file locations)");
+        const ta = el("textarea", "in-note-ta"); ta.rows = 3; ta.maxLength = 2000; ta.value = H.drafts[k] || ""; ta.setAttribute("aria-label", "Comment for the agent");
+        ta.addEventListener("input", () => { H.drafts[k] = ta.value; send.disabled = H.sending || !ta.value.trim(); });
+        ta.addEventListener("focus", () => { H.focusQ = false; H.focusTa = k; });
+        const send = el("button", "in-btn in-go", "Send comment to " + r.agent); send.type = "button"; send.disabled = H.sending || !ta.value.trim();
+        send.addEventListener("click", () => {
+          if (H.sending || !ta.value.trim()) return;
+          H.sending = true; send.disabled = true;
+          api.historyComment(r.agent, r.id, ta.value).then((x) => {
+            H.sending = false;
+            if (x && x.ok && x.sent) { H.drafts[k] = ""; say("Comment sent to " + r.agent + "."); }
+            else say((x && x.reason) || "That did not work.");
+            render();
+          }).catch(() => { H.sending = false; say("That did not work."); render(); });
+        });
+        lab.append(ta); t.append(lab, send);
+        // a re-render (thumbnails arriving, a send finishing) must not move the cursor out of the comment box
+        if (H.focusTa === k) setTimeout(() => { try { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* gone */ } }, 0);
+      }
+    }
+    row.append(t);
+    return row;
+  }
+
   function renderMessages() {
     body.append(el("p", "in-note", "Messages you sent from the phone to an agent. They wait here until you approve them; nothing reaches an agent before that. \"Delivered\" means the PC put it in the agent's phone_inbox; \"Read and handled\" means the agent marked it done. Agents check their inbox when they next run, so Delivered can take a while."));
     const m = S.msgs;
@@ -303,7 +403,7 @@
     clearInterval(pollT);
     pollT = setInterval(() => {
       if (!open || !api.messages || !S.msgs || !S.msgs.rows.some((m) => m.status === "held" && (m.transcriptState === "pending" || m.transcriptState === "waiting"))) return;
-      const a = document.activeElement; if (a && a.tagName === "TEXTAREA") return;
+      const a = document.activeElement; if (a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT")) return;
       api.messages().then((m) => { if (open && m && m.ok) { setMsgs(m); render(); } }).catch(() => {});
     }, 10000);
   }
@@ -314,11 +414,11 @@
     open = true; document.body.classList.add("intake-open"); view.classList.remove("hidden");
     if (navEl) navEl.classList.add("active");
     document.addEventListener("keydown", onKey);
-    S.data = null; S.msgs = null; S.openId = null; S.sealedOpen = {}; S.sel = {}; S.notes = {}; S.confirmAll = false; S.confirmFrozen = null; S.thumbs = {}; S.edits = {}; render(); refresh(); schedulePoll();
+    S.data = null; S.msgs = null; S.openId = null; S.sealedOpen = {}; S.sel = {}; S.notes = {}; S.confirmAll = false; S.confirmFrozen = null; S.thumbs = {}; S.edits = {}; S.hist = null; histLoading = false; histSeq++; render(); refresh(); schedulePoll();
   }
   function close() {
     if (!open) return;
-    open = false; clearInterval(pollT); S.edits = {}; document.removeEventListener("keydown", onKey);
+    open = false; clearInterval(pollT); clearTimeout(histTimer); S.edits = {}; S.hist = null; histLoading = false; histSeq++; document.removeEventListener("keydown", onKey);
     document.body.classList.remove("intake-open"); view.classList.add("hidden");
     if (navEl) navEl.classList.remove("active");
     clearTimeout(toastTimer); S.data = null; S.msgs = null; S.sealedOpen = {}; S.sel = {}; S.notes = {}; S.confirmAll = false; S.thumbs = {};

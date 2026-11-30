@@ -6280,8 +6280,10 @@ if (!demo.ON) {
       cfg: (k) => { try { return require("./appConfig").get(k); } catch (e) { return null; } },
       sentLogPath: path.join(app.getPath("userData"), "intake_ad_sent.jsonl"),
       agentPathFor: (name) => { const n = String(name || ""); return n && !/[\\/:*?"<>|]/.test(n) && n !== "." && n !== ".." && fs.existsSync(path.join(AGENTS_ROOT, n)) ? path.join(AGENTS_ROOT, n) : null; },
-      deliverToAgent: (agentPath, text) => deliverToAgentVerified(agentPath, text, "an approved Intake item", { ttlSec: 600 }),
+      deliverToAgent: (agentPath, text, label) => deliverToAgentVerified(agentPath, text, typeof label === "string" && label ? label : "an approved Intake item", { ttlSec: 600 }),
       listAgentNames: () => listAgents({ noAvatar: true }).map((a) => a.folderName),
+      thumbOf: (buf) => { const im = require("electron").nativeImage.createFromBuffer(buf); if (im.isEmpty()) return null; const sz = im.getSize(); return (sz.width > 360 ? im.resize({ width: 360 }) : im).toJPEG(70); },
+      openFile: (p) => require("electron").shell.openPath(p),
     });
   } catch (e) {
     console.error("intake failed to load:", e && e.code);
