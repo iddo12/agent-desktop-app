@@ -1,6 +1,7 @@
 // HOW TO IMPROVE (main process, no electron import: everything is injected so tests can drive it).
 // Reads  <sharedReports>\improve\cards.json  (written by the friction miner; never edited here) and the sibling decisions file
 // <sharedReports>\improve\decisions.json  { decisions: { <cardId>: { status: approved|rejected|applied|worked|didnt_work, answeredAt, answer, times:{<status>:iso} } } }  (the ONLY thing this tab writes).
+// Also reads proof.json (written by shared_tools\proof\proof.py; never edited here): is an approved change really working?
 // The renderer sends a card id and a decision, never a path. Every string is clipped and type-checked; a missing, malformed or oversized file
 // gives a plain state, never an exception. Applying an approved change is a separate step done by the Security agent, not by this code.
 "use strict";
@@ -13,13 +14,14 @@ const DECISIONS = ["approved", "rejected", "applied", "worked", "didnt_work"];
 const RANK = { new: 0, approved: 1, rejected: 1, applied: 2, worked: 3, didnt_work: 3 };   // lifecycle order: a later state wins when cards.json and decisions.json disagree
 const FROM = { approved: ["new"], rejected: ["new", "approved"], applied: ["approved"], worked: ["applied"], didnt_work: ["applied"] };   // allowed previous states
 const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+const MAX_PROOF_BYTES = 4 * 1024 * 1024, DAY_MS = 86400000, UNCONFIRMED_DAYS = 3;
 
 // async on purpose: Dropbox files can take ~2 s to open
-async function readJson(file) {
+async function readJson(file, max) {
   let st;
   try { st = await fsp.lstat(file); } catch (e) { return { missing: true }; }
   if (!st.isFile()) return { bad: "not-a-file" };
-  if (st.size > MAX_FILE_BYTES) return { bad: "too-big" };
+  if (st.size > (max || MAX_FILE_BYTES)) return { bad: "too-big" };
   try { return { json: JSON.parse((await fsp.readFile(file, "utf8")).replace(/^\uFEFF/, "")) }; } catch (e) { return { bad: "unreadable" }; }
 }
 
@@ -48,6 +50,29 @@ function cleanDecisions(j) {
     if (x.times && typeof x.times === "object" && !Array.isArray(x.times)) for (const k of DECISIONS) if (typeof x.times[k] === "string") times[k] = clip(x.times[k], 40);
     out[id] = { status: x.status, answeredAt: clip(x.answeredAt, 40), answer: clip(x.answer, 2000), times };
   }
+  return out;
+}
+
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const scalar = (v) => (typeof v === "boolean" || Number.isFinite(v) ? v : null);
+
+// One proof.json item -> what the card shows. The state rules mirror state() in shared_tools\proof\proof.py.
+function proofOf(r, nowMs) {
+  if (!isObj(r)) return null;
+  const due = /^\d{4}-\d{2}-\d{2}$/.test(r.due) ? r.due : "", applied = Date.parse(r.applied_at);
+  const m = isObj(r.measure) ? r.measure : null, slot = isObj(r.d30) ? r.d30 : isObj(r.d7) ? r.d7 : null;
+  const out = { state: "", due, firstCheck: Number.isNaN(applied) ? "" : new Date(applied + 7 * DAY_MS).toISOString(),
+    at: slot && isObj(r.d30) ? "30-day" : slot ? "7-day" : "", measure: m ? clip(m.name, 120) : "", target: m ? scalar(m.target) : null,
+    baseline: m ? scalar(m.baseline) : null, value: slot ? scalar(slot.value) : null, detail: slot ? clip(slot.detail, 300) : "" };
+  const ready = !!(r.check && m);
+  if (slot) {
+    if (slot.verdict === "missed") out.state = "missed";
+    else if (slot.verdict === "met") out.state = slot.confirmed ? "met" : nowMs > Date.parse(slot.at) + UNCONFIRMED_DAYS * DAY_MS ? "unverified" : "met-awaiting-review";
+    else out.state = "no-data";
+  } else if (!r.applied_at) {
+    const end = due ? Date.parse(due + "T23:59:59") : NaN;
+    out.state = nowMs > end ? "overdue" : ready ? "to-apply" : "needs-check";
+  } else out.state = ready ? "waiting-d7" : "applied-needs-check";
   return out;
 }
 
@@ -82,12 +107,15 @@ function createService(o) {
     // What became of each approval: written by Security's SEC_ApprovalDispatcher (task owner + status). Read-only here; a bad file just means no hand-off line.
     const hr = await readJson(path.join(dir, "dispatch.json"));
     const hand = hr.json && hr.json.items && typeof hr.json.items === "object" && !Array.isArray(hr.json.items) ? hr.json.items : {};
+    const pr = await readJson(path.join(dir, "proof.json"), MAX_PROOF_BYTES);
+    const proof = pr.json && isObj(pr.json.items) ? pr.json.items : {};
     const cards = c.cards.map((card) => {
       const d = dec[card.id];
       const h = hand[card.id];
       card.handoff = h && typeof h === "object" ? { agent: clip(h.agent, 80), status: ["open", "blocked", "done"].includes(h.taskStatus) ? h.taskStatus : "open", started: !!h.started, note: clip(h.note, 300), closedAt: clip(h.closedAt, 40) } : null;
       card.times = {};
       if (d) { card.times = d.times || {}; if (RANK[d.status] >= RANK[card.status]) Object.assign(card, { status: d.status, answeredAt: d.answeredAt || card.answeredAt, answer: d.answer || card.answer }); }
+      card.proof = ["approved", "applied", "worked", "didnt_work"].includes(card.status) && Object.prototype.hasOwnProperty.call(proof, card.id) ? proofOf(proof[card.id], now()) : null;
       return card;
     });
     cards.sort((a, b) => (a.status === "new" ? 0 : 1) - (b.status === "new" ? 0 : 1) || b.score - a.score);
@@ -137,4 +165,4 @@ function createService(o) {
   return { load, decide, findRef, weekName: () => isoWeek(now()) };
 }
 
-module.exports = { createService, cleanCard, cleanDecisions, isoWeek, ID_PREFIX };
+module.exports = { createService, cleanCard, cleanDecisions, proofOf, isoWeek, ID_PREFIX };

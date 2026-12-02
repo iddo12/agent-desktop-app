@@ -1,7 +1,7 @@
 // node tests/improve.test.js - How to improve service: load (good / malformed / oversize / missing), decisions writer, lifecycle, findRef. Temp folders only.
 "use strict";
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
-const { createService, isoWeek } = require("../src/improve/service");
+const { createService, proofOf, isoWeek } = require("../src/improve/service");
 let n = 0, fails = 0;
 const queue = [];
 const t = (name, fn) => queue.push([name, fn]);
@@ -21,6 +21,24 @@ t("good file: header, sort new first by score, bad cards dropped, strings clippe
   assert.deepStrictEqual(r.cards.map((c) => c.id), ["b", "long", "a", "c"]);   // new first (by score), then the others
   const l = r.cards.find((c) => c.id === "long"); assert.strictEqual(l.finding.length, 1200); assert.strictEqual(l.evidence.length, 8); assert.strictEqual(l.evidence[0].length, 300);
   assert.strictEqual(r.counts.new, 3); assert.strictEqual(r.counts.approved, 1);
+});
+t("proof.json: state per approved card, mirrors proof.py; new cards and bad files give none", async () => {
+  const d = mk("proof"); cards(d, [card("a", { status: "applied" }), card("b", { status: "approved" }), card("c"), card("constructor", { status: "approved" })]);
+  assert.strictEqual((await svc(d).load()).cards.find((c) => c.id === "a").proof, null);   // no file
+  const items = { a: { due: "2026-11-06", applied_at: "2026-10-01T10:00:00", check: {}, measure: { name: "prompts", target: 2, baseline: 9 }, d7: { at: "2026-10-30T09:00:00", value: 5, verdict: "missed", detail: "x" } },
+    b: { due: "2026-10-01" }, c: { due: "2026-11-06" } };
+  fs.writeFileSync(path.join(d, "proof.json"), JSON.stringify({ items }));
+  const get = async () => Object.fromEntries((await svc(d).load()).cards.map((c) => [c.id, c.proof]));
+  let p = await get();
+  assert.strictEqual(p.a.state, "missed"); assert.strictEqual(p.a.value, 5); assert.strictEqual(p.a.target, 2); assert.strictEqual(p.a.at, "7-day");
+  assert.strictEqual(p.b.state, "overdue"); assert.strictEqual(p.c, null); assert.strictEqual(p.constructor, null);
+  const base = { due: "2026-11-06" }, check = { check: {}, measure: { name: "m", target: true } };
+  const st = (r) => proofOf(Object.assign({}, base, r), NOW).state;
+  assert.strictEqual(st({}), "needs-check"); assert.strictEqual(st(check), "to-apply");
+  assert.strictEqual(st({ applied_at: "2026-10-29T00:00:00" }), "applied-needs-check"); assert.strictEqual(st(Object.assign({ applied_at: "2026-10-29T00:00:00" }, check)), "waiting-d7");
+  assert.strictEqual(st({ d7: { at: "2026-10-29T10:00:00", verdict: "met" } }), "met-awaiting-review"); assert.strictEqual(st({ d7: { at: "2026-10-20T10:00:00", verdict: "met" } }), "unverified");
+  assert.strictEqual(st({ d7: { at: "2026-10-20T10:00:00", verdict: "met", confirmed: { by: "x" } } }), "met"); assert.strictEqual(st({ d30: { at: "2026-10-29T10:00:00", verdict: "no-data" } }), "no-data");
+  fs.writeFileSync(path.join(d, "proof.json"), "{nope"); p = await get(); assert.strictEqual(p.a, null);
 });
 t("malformed file: plain state, no throw", async () => {
   const d = mk("bad"); fs.writeFileSync(path.join(d, "cards.json"), "{nope");

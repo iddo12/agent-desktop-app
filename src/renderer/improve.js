@@ -45,6 +45,29 @@
     return t;
   }
 
+  // proof.py's verdict on an approved change, in one line (null = proof.py has not seen this card yet)
+  function proofLine(p) {
+    const due = p.due ? dt(p.due + "T12:00:00") : "", got = p.value === null ? "no value" : String(p.value);
+    const nums = (p.measure ? " " + p.measure + ": " : " ") + got + (p.target === null ? "" : " (target " + p.target + (p.baseline === null ? "" : ", before " + p.baseline) + ")");
+    const defs = {
+      "needs-check": ["", "○ Proof: no automatic check yet" + (due ? " · due " + due : "")],
+      "to-apply": ["", "○ Proof: check ready, waiting to be applied" + (due ? " · due " + due : "")],
+      "overdue": ["hi-bad", "✗ Proof: overdue" + (due ? ", was due " + due : "")],
+      "applied-needs-check": ["", "○ Proof: applied, but no automatic check yet"],
+      "waiting-d7": ["", "◐ Proof: first automatic re-check" + (p.firstCheck ? " on " + dt(p.firstCheck) : " 7 days after applying")],
+      "met-awaiting-review": ["hi-good", "✓ Proof (" + p.at + "):" + nums + " · waiting for a second agent to confirm"],
+      "met": ["hi-good", "✓ Proof (" + p.at + "), confirmed:" + nums],
+      "unverified": ["", "◐ Proof (" + p.at + ") passed, but nobody confirmed it:" + nums],
+      "missed": ["hi-bad", "✗ Proof (" + p.at + ") not working:" + nums],
+      "no-data": ["", "○ Proof (" + p.at + "): the check returned no data"],
+    };
+    const d = defs[p.state];
+    if (!d) return null;
+    const e = el("p", "hi-proof" + (d[0] ? " " + d[0] : ""), d[1]);
+    if (p.detail) e.title = p.detail;
+    return auto(e);
+  }
+
   function groupDream(cards) {
     const dn = cards.filter((c) => /^imp-dream-/.test(String(c.id)) && c.status === "new");
     if (dn.length < 2) return cards;
@@ -116,6 +139,8 @@
       const line = !h ? "● Waiting to be handed to " + o + " as a task (within a minute)." : h.status === "done" ? "✓ " + h.agent + " finished the task." + (h.note ? " " + h.note : "") : "● Task with " + h.agent + ": " + (h.started ? "in progress" : "waiting for them to start") + ".";
       c.appendChild(el("p", "hi-handoff", line));
     }
+    const proof = card.proof && proofLine(card.proof);
+    if (proof) c.appendChild(proof);
     if (!isOpen) return c;
     if (card.status === "approved" || card.status === "applied" || card.status === "worked" || card.status === "didnt_work") c.appendChild(timeline(card));
     c.appendChild(el("p", "hi-lab", "What we found")); c.appendChild(auto(el("p", "hi-p", card.finding)));

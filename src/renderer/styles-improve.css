@@ -38,3 +38,4 @@ body.dark, html[data-theme="dark"] body { --hi-info-bg: #262c4d; --hi-info-fg: #
 .hi-note { color: var(--text-muted); padding: 20px 4px; }
 @media (max-width: 700px) { .hi-act .hi-btn { flex: 1; } }
 .hi-handoff { font-size: 14px; margin: 4px 0 8px; font-weight: 600; }
+.hi-proof { font-size: 14px; margin: 0 0 8px; }
