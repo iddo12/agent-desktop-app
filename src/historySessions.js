@@ -113,13 +113,18 @@ async function readBlocks(jsonlPath) {
         }
         await new Promise((r) => setImmediate(r));
       }
+      if (carry.length) { // last line without a trailing newline (an in-flight write): still part of the session
+        try { const obj = archive.parseJsonLine(carry.toString("utf-8")); const e = obj.timestamp && archive.slimEntry(obj); if (e) entries.push(e); } catch (e) { /* half-written */ }
+      }
     } catch (e) {
       /* keep what was read */
     } finally {
       if (fd != null) try { fs.closeSync(fd); } catch (e) {}
     }
     const blocks = archive.blocksFromEntries(entries);
-    const rows = blocks.map((b) => ({ ts: new Date(b.timestamp).getTime(), role: b.role }));
+    // automated user-role lines (handoff/wake nudges, IRIS pointers) are not things the owner typed: kept out of "N from you"
+    const AUTO_RX = /^\[(Agent Desktop|hid:|IRIS\])/;
+    const rows = blocks.map((b) => ({ ts: new Date(b.timestamp).getTime(), role: b.role === "user" && AUTO_RX.test(b.lines.join(" ").trim()) ? "auto" : b.role }));
     const val = { sig, blocks, rows };
     cache.set(jsonlPath, val);
     while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);

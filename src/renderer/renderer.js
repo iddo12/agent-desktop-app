@@ -5460,7 +5460,7 @@ async function loadHistoryDays() {
     historyDayListEl.appendChild(showMoreBtn);
   }
   const keep = historyActiveKey && historyDayListEl.querySelector('[data-key="' + historyActiveKey + '"]');
-  if (keep) keep.classList.add("active");
+  if (keep) { keep.classList.add("active"); keep.click(); } // reload it too: a growing session has a new end and new lines
   else if (first) first();
 }
 
@@ -5493,7 +5493,9 @@ async function loadHistorySession(day, s) {
 async function loadHistoryLegacyDay(dateKey) {
   if (!activeAgentPath) return;
   markHistoryActive("L:" + dateKey);
-  const content = await window.api.readArchivedDay(activeAgentPath, dateKey);
+  const agentPath = activeAgentPath;
+  const content = await window.api.readArchivedDay(agentPath, dateKey);
+  if (agentPath !== activeAgentPath || historyActiveKey !== "L:" + dateKey) return;
   historyContentEl.innerHTML = content
     ? '<div class="history-legacy">' + renderHistoryMarkdown(content) + "</div>"
     : '<div id="history-empty">Could not load this day.</div>';

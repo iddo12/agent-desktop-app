@@ -70,18 +70,22 @@ fs.writeFileSync(path.join(proj, "aaaa-1111.jsonl"), [
   "{ this is not json", "",
 ].join("\n") + "\n");
 fs.writeFileSync(path.join(proj, "bbbb-2222.jsonl"), [human(local(2, 20, 0), "after a clear"), reply(local(2, 20, 5), "fresh")].join("\n") + "\n");
+// last line has NO trailing newline (in-flight write) + an automated handoff line that is not "from you"
+fs.writeFileSync(path.join(proj, "cccc-3333.jsonl"), [human(local(2, 22, 0), "typed by owner"), human(local(2, 22, 1), "[Agent Desktop - planned context reset] write handoff")].join("\n") + "\n" + reply(local(2, 22, 2), "no newline at end"));
 fs.writeFileSync(path.join(proj, "bad name.jsonl"), human(local(2, 21, 0), "skipped: unsafe file id") + "\n");
 
 (async () => {
   const idx = await hs.historyIndex(cwd);
   eq(idx.days.map((d) => d.day), ["2026-12-02", "2026-12-01"]);
   const d2 = idx.days[0];
-  eq(d2.sessions.map((s) => s.label), ["20:00-20:05", "15:32-15:40", "14:05-14:08"], "three sessions on the 2nd, newest first, file ids as written");
-  eq(d2.sessions.map((s) => s.file), ["bbbb-2222", "aaaa-1111", "aaaa-1111"]);
-  eq([d2.sessions[2].users, d2.sessions[2].agents, d2.sessions[2].tools], [1, 1, 3], "tool_result entries are not messages; 3 tool lines");
+  eq(d2.sessions.map((s) => s.label), ["22:00-22:02", "20:00-20:05", "15:32-15:40", "14:05-14:08"], "four sessions on the 2nd, newest first, file ids as written; the unterminated last line counts");
+  eq([d2.sessions[0].users, d2.sessions[0].agents], [1, 1], "handoff nudge not counted as 'from you'; last line without newline kept");
+  eq(d2.sessions.map((s) => s.file), ["cccc-3333", "bbbb-2222", "aaaa-1111", "aaaa-1111"]);
+  const s1i = 3;
+  eq([d2.sessions[s1i].users, d2.sessions[s1i].agents, d2.sessions[s1i].tools], [1, 1, 3], "tool_result entries are not messages; 3 tool lines");
   ok(!JSON.stringify(idx).includes(proj), "no file path in the index (only ids cross IPC)");
 
-  const s1 = d2.sessions[2];
+  const s1 = d2.sessions[s1i];
   const r = await hs.historySession(cwd, { file: s1.file, startMs: s1.startMs, endMs: s1.endMs });
   eq(r.blocks.map((b) => b.role), ["user", "status", "status", "status", "agent"], "same blocks as the live chat, queue receipts left out");
   eq(r.blocks[0].lines[0], "first of the day");
@@ -101,7 +105,7 @@ fs.writeFileSync(path.join(proj, "bad name.jsonl"), human(local(2, 21, 0), "skip
   // appended lines show up (size/mtime signature changes)
   fs.appendFileSync(path.join(proj, "bbbb-2222.jsonl"), human(local(2, 22, 0), "late one") + "\n");
   const idx2 = await hs.historyIndex(cwd);
-  eq(idx2.days[0].sessions.length, 4, "new session picked up after the file grew");
+  eq(idx2.days[0].sessions.length, 5, "new session picked up after the file grew");
 
   // an empty project folder -> no days
   eq((await hs.historyIndex(path.join(home, "Nobody", ".claude-session"))).days, []);
@@ -123,7 +127,9 @@ fs.writeFileSync(path.join(proj, "bad name.jsonl"), human(local(2, 21, 0), "skip
     splitAnnotatedSections: (t) => [{ kind: "details", text: t }, { kind: "key", text: "K" }],
     HAS_ANSWER_SECTION_MARKER_RE: /^\[\[(DETAILS|WARNING|KEY)\]\]$/m,
     handoffLabelFor: (t) => (t.startsWith("[Agent Desktop - planned") ? "Handoff" : null),
-    irisIncomingFor: () => null, markRtlBubble: () => {}, addCopyButton: () => {},
+    irisIncomingFor: () => null,
+    renderLongMessageInto: (el, t) => { if (!t.startsWith("[Long message")) return false; el.textContent = "FULL TEXT"; return true; },
+    ensureLongMessageCached: (t) => { calls.push(["cache", t]); }, markRtlBubble: () => {}, addCopyButton: () => {},
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "history-chat.js"), "utf-8"), ctx);
@@ -144,6 +150,9 @@ fs.writeFileSync(path.join(proj, "bad name.jsonl"), human(local(2, 21, 0), "skip
   eq(cls[6], "chat-reset-marker");
   ok(box.children[6].children[1].hidden, "lessons collapsed by default");
   ok(!cls.some((c, i) => i > 0 && c.includes("chat-bubble-user") && box.children[i].tag === "div" && c.includes("agent")), "no agent bubble carries the user class");
+  const lm = new El("div");
+  HC.drawBlocks(lm, [B("user", "[Long message file: x.txt]")]);
+  eq(lm.children[0].textContent, "FULL TEXT", "long owner message is shown as his words, like the live chat");
   // windowing: 1000 blocks -> newest 400 + a "Show earlier" button that widens
   const many = Array.from({ length: 1000 }, (_, i) => B(i % 2 ? "agent" : "user", "m" + i));
   const big = new El("div");

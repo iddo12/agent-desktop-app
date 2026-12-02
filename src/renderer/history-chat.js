@@ -73,8 +73,11 @@
       sub.className = "chat-iris-sub";
       sub.textContent = irisIn.kind + " from the other side - this agent is reading it. Not written by " + (window.AppCfg ? window.AppCfg.owner() : "the user") + ".";
       el.append(head, sub);
+    } else if (block.role === "user" && renderLongMessageInto(el, text)) {
+      // a long owner message the CLI stored as a file reference: show his words (from the cache), as the live chat does
     } else {
       renderRichText(el, text, { markdown: block.role !== "status" });
+      if (block.role === "user") ensureLongMessageCached(text);
     }
     if (block.timestamp && block.role !== "status") el.appendChild(timeEl(block.timestamp));
     if (block.role !== "status") addCopyButton(el, () => text, "bubble-copy-btn");
