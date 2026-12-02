@@ -21,7 +21,7 @@ function safeUrl(u) {
   return p.href;
 }
 
-function init({ ipcMain: raw, getMainWindow, workspaceRoot, userData, testMode, log, env, openExternal, deliverToAgent, classifyDelivery, resolveAgent, isAgentRunning, now, imageDeps, listAgents }) {
+function init({ ipcMain: raw, getMainWindow, workspaceRoot, userData, testMode, log, env, openExternal, deliverToAgent, classifyDelivery, resolveAgent, isAgentRunning, now, imageDeps, listAgents, openPath }) {
   const say = typeof log === "function" ? log : () => {};
   const e = env || process.env;
   let svc = null;
@@ -214,7 +214,7 @@ function init({ ipcMain: raw, getMainWindow, workspaceRoot, userData, testMode, 
   let writer = null;
   const getWriter = () => (writer || (writer = require("./write").createWriter({
     researchDir: researchDir(), root: workspaceRoot, owner: () => cfg.get("ownerName"), log: say, now,
-    findRef: (week, agent, fid) => (typeof fid === "string" && fid.startsWith("imp:") ? improveSvc().findRef(agent, fid) : typeof fid === "string" && fid.startsWith("rec:") ? recsSvc().findRef(week, agent, fid) : service().findRef(week, agent, fid)),   // how-to-improve cards: "imp:" ids   // v1.133.0: one writer (one rate limit + duplicate check) for findings and recommendations
+    findRef: (week, agent, fid) => (typeof fid === "string" && fid.startsWith("audit:") ? pcAuditRef(agent, fid) : typeof fid === "string" && fid.startsWith("imp:") ? improveSvc().findRef(agent, fid) : typeof fid === "string" && fid.startsWith("rec:") ? recsSvc().findRef(week, agent, fid) : service().findRef(week, agent, fid)),   // how-to-improve cards: "imp:" ids   // v1.133.0: one writer (one rate limit + duplicate check) for findings and recommendations
     resolveAgent, isRunning: isAgentRunning,
     // v1.141.0: hiddenAgents setting (src/hiddenAgents.js); a hidden agent never gets a live delivery from here, only its pending notes
     // (SE review) folder AND display name are checked; the setting is read by the same function the list marking uses
@@ -285,6 +285,31 @@ function init({ ipcMain: raw, getMainWindow, workspaceRoot, userData, testMode, 
     if (r.ok) { const S = require("../skills/service"); r.nextRunAt = S.nextRun(S.parseSchedule(r.schedule), typeof now === "function" ? now() : Date.now()); }
     return r;
   }, 8192);
+  // MONTHLY PC AUDIT (inside My Research): read-only list of <shared reports>\pc_audit\<YYYY-MM>; the renderer sends only a month name.
+  let pcAudit = null;
+  const pcAuditSvc = () => (pcAudit || (pcAudit = require("../pcaudit/service").createService({ dir: path.join(reportsDir(), "pc_audit"), legacy: [{ month: "2026-12", dir: path.join(reportsDir(), "use_the_week_2026-12-02", "PC_audit") }], now, log: say })));
+  // answers to a month's open "needs you" items use the SAME shared writer as the other tabs (id "audit:<month>:<item>"): the item must exist, be open and be owned by the addressed agent
+  async function pcAuditRef(agent, fid) {
+    const m = fid.match(/^audit:(\d{4}-\d{2}):([A-Za-z0-9_.-]{1,40})$/);
+    const it = m ? await pcAuditSvc().findItem(m[1], m[2]) : null;
+    if (!it || it.done || !it.owner || typeof agent !== "string" || it.owner.toLowerCase() !== agent.trim().toLowerCase()) return null;
+    return { title: "Monthly PC audit " + it.month + ": " + it.text.slice(0, 200) };
+  }
+  handle("pcaudit-load", () => (needsSetup() ? { ok: false, reason: "needs-setup", needsSetup: true } : pcAuditSvc().load()));
+  handle("pcaudit-write", (a) => {
+    if (needsSetup()) return { ok: false, reason: "needs-setup", needsSetup: true };
+    const x = a && typeof a === "object" ? a : {};
+    const ok = typeof x.month === "string" && /^\d{4}-\d{2}$/.test(x.month) && typeof x.id === "string" && /^[A-Za-z0-9_.-]{1,40}$/.test(x.id);
+    return getWriter().write({ week: require("../improve/service").isoWeek(typeof now === "function" ? now() : Date.now()), agent: x.agent, findingId: ok ? "audit:" + x.month + ":" + x.id : "", text: x.text });
+  }, MAX_WRITE_ARG_CHARS);
+  handle("pcaudit-open", async (a) => {
+    if (needsSetup()) return { ok: false, reason: "needs-setup", needsSetup: true };
+    const f = await pcAuditSvc().pdfPath(a && a.month);
+    if (!f) return { ok: false, reason: "That report has no PDF." };
+    if (typeof openPath !== "function") return { ok: false, reason: "Not available." };
+    const err = await openPath(f);
+    return err ? { ok: false, reason: "Windows could not open the PDF." } : { ok: true };
+  });
   // flushImages: called from main.js on before-quit so a fetch just before quitting keeps its index entry
   return { service, writer: getWriter, images: getImages, flushImages: () => { if (images) images.close(); } };   // sweep + write at quit
 }
