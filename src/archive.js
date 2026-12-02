@@ -2290,6 +2290,11 @@ module.exports = {
   __resetUsageScanForTest: () => { usageFileCache.clear(); },
   __forEachLineSyncForTest: forEachLineSync,
   __parseJsonLineForTest: parseJsonLine,
+  // v1.185.0 (historySessions.js): the same readers the live chat uses
+  parseJsonLine,
+  slimEntry,
+  blocksFromEntries,
+  findJsonlFiles,
   getCurrentConversation,
   invalidateStatCache,
   invalidateAgentCache,

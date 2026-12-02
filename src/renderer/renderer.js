@@ -5394,48 +5394,108 @@ function renderHistoryMarkdown(md) {
   return htmlParts.join("\n");
 }
 
+// v1.185.0: History = days -> sessions (titled "14:05-15:32") -> a replay drawn like the live chat (history-chat.js).
+// Days that exist only in the old text archive (transcript deleted) keep the old markdown view as a fallback.
+let historyActiveKey = null;
+
 async function loadHistoryDays() {
   if (!activeAgentPath) return;
-  const days = await window.api.listArchivedDays(activeAgentPath);
+  const agentPath = activeAgentPath;
+  let idx = { days: [] };
+  try { idx = (await window.api.historyIndex(agentPath)) || idx; } catch (e) { /* fall back to the text archive */ }
+  const legacy = await window.api.listArchivedDays(agentPath);
+  if (agentPath !== activeAgentPath) return;
+  const have = new Set(idx.days.map((d) => d.day));
+  const rows = idx.days.map((d) => ({ day: d.day, sessions: d.sessions }));
+  for (const k of legacy) if (!have.has(k)) rows.push({ day: k, sessions: null });
+  rows.sort((a, b) => (a.day < b.day ? 1 : -1));
 
-  if (days.length === 0) {
+  if (rows.length === 0) {
     historyDayListEl.innerHTML = "";
-    historyContentEl.innerHTML =
-      '<div id="history-empty">No conversation history yet for this agent.</div>';
+    historyContentEl.innerHTML = '<div id="history-empty">No conversation history yet for this agent.</div>';
     return;
   }
-
-  const visibleDays = days.slice(0, historyDaysShown);
+  const visible = rows.slice(0, historyDaysShown);
   historyDayListEl.innerHTML = "";
-  for (const dateKey of visibleDays) {
-    const item = document.createElement("div");
-    item.className = "history-day-item";
-    item.textContent = dateKey;
-    item.addEventListener("click", () => loadHistoryDay(dateKey));
-    historyDayListEl.appendChild(item);
+  let first = null;
+  for (const row of visible) {
+    if (!row.sessions) {
+      const item = document.createElement("div");
+      item.className = "history-day-item";
+      item.dataset.key = "L:" + row.day;
+      item.textContent = row.day + " (text archive)";
+      item.addEventListener("click", () => loadHistoryLegacyDay(row.day));
+      historyDayListEl.appendChild(item);
+      if (!first) first = () => loadHistoryLegacyDay(row.day);
+      continue;
+    }
+    const head = document.createElement("div");
+    head.className = "history-day-head";
+    head.textContent = row.day + " · " + row.sessions.length + (row.sessions.length === 1 ? " session" : " sessions");
+    historyDayListEl.appendChild(head);
+    for (const s of row.sessions) {
+      const item = document.createElement("div");
+      item.className = "history-day-item history-session-item";
+      item.dataset.key = "S:" + s.file + ":" + s.startMs;
+      const t = document.createElement("div");
+      t.className = "history-session-time";
+      t.textContent = s.label;
+      const m = document.createElement("div");
+      m.className = "history-session-meta";
+      m.textContent = s.users + " from you · " + s.agents + " replies";
+      item.append(t, m);
+      item.addEventListener("click", () => loadHistorySession(row.day, s));
+      historyDayListEl.appendChild(item);
+      if (!first) first = () => loadHistorySession(row.day, s);
+    }
   }
-  if (days.length > historyDaysShown) {
+  if (rows.length > historyDaysShown) {
     const showMoreBtn = document.createElement("button");
     showMoreBtn.id = "history-show-more-btn";
-    showMoreBtn.textContent = `Show more (${days.length - historyDaysShown} older)`;
+    showMoreBtn.textContent = `Show more (${rows.length - historyDaysShown} older days)`;
     showMoreBtn.addEventListener("click", () => {
       historyDaysShown += HISTORY_DAYS_PAGE_SIZE;
       loadHistoryDays();
     });
     historyDayListEl.appendChild(showMoreBtn);
   }
-
-  loadHistoryDay(visibleDays[0]);
+  const keep = historyActiveKey && historyDayListEl.querySelector('[data-key="' + historyActiveKey + '"]');
+  if (keep) keep.classList.add("active");
+  else if (first) first();
 }
 
-async function loadHistoryDay(dateKey) {
+function markHistoryActive(key) {
+  historyActiveKey = key;
+  document.querySelectorAll(".history-day-item").forEach((el) => el.classList.toggle("active", el.dataset.key === key));
+}
+
+async function loadHistorySession(day, s) {
   if (!activeAgentPath) return;
-  document.querySelectorAll(".history-day-item").forEach((el) => {
-    el.classList.toggle("active", el.textContent === dateKey);
-  });
+  const agentPath = activeAgentPath;
+  markHistoryActive("S:" + s.file + ":" + s.startMs);
+  const res = await window.api.historySession(agentPath, { file: s.file, startMs: s.startMs, endMs: s.endMs });
+  if (agentPath !== activeAgentPath || historyActiveKey !== "S:" + s.file + ":" + s.startMs) return;
+  historyContentEl.innerHTML = "";
+  if (!res) {
+    historyContentEl.innerHTML = '<div id="history-empty">Could not load this session.</div>';
+    return;
+  }
+  const head = document.createElement("div");
+  head.className = "history-session-head";
+  head.textContent = day + " · " + s.label + " · " + s.users + " from you · " + s.agents + " replies · " + s.tools + " tool calls";
+  const chat = document.createElement("div");
+  chat.className = "history-chat";
+  historyContentEl.append(head, chat);
+  window.HistoryChat.drawBlocks(chat, res.blocks);
+  historyContentEl.scrollTop = 0;
+}
+
+async function loadHistoryLegacyDay(dateKey) {
+  if (!activeAgentPath) return;
+  markHistoryActive("L:" + dateKey);
   const content = await window.api.readArchivedDay(activeAgentPath, dateKey);
   historyContentEl.innerHTML = content
-    ? renderHistoryMarkdown(content)
+    ? '<div class="history-legacy">' + renderHistoryMarkdown(content) + "</div>"
     : '<div id="history-empty">Could not load this day.</div>';
 }
 

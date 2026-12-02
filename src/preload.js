@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld("api", {
 
   listArchivedDays: (agentPath) => ipcRenderer.invoke("list-archived-days", { agentPath }),
   readArchivedDay: (agentPath, dateKey) => ipcRenderer.invoke("read-archived-day", { agentPath, dateKey }),
+  historyIndex: (agentPath) => ipcRenderer.invoke("history-index", { agentPath }),
+  historySession: (agentPath, ref) => ipcRenderer.invoke("history-session", { agentPath, ref }),
 
   listConversations: (agentPath) => ipcRenderer.invoke("list-conversations", { agentPath }),
   renameConversation: (agentPath, sessionId, title) => ipcRenderer.invoke("rename-conversation", { agentPath, sessionId, title }),

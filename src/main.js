@@ -5291,6 +5291,15 @@ ipcMain.handle("list-archived-days", (event, { agentPath }) => {
 
 ipcMain.handle("read-archived-day", (event, { agentPath, dateKey }) => readArchivedDay(agentPath, dateKey));
 
+// v1.185.0 History = days -> sessions -> the live chat's own blocks (historySessions.js). Read only; the agent path is the same
+// one list-archived-days takes, a session is named by transcript id + time range (never a file path).
+ipcMain.handle("history-index", async (event, { agentPath }) => {
+  try { return await require("./historySessions").historyIndex(sessionCwdPath(agentPath)); } catch (e) { return { days: [] }; }
+});
+ipcMain.handle("history-session", async (event, { agentPath, ref }) => {
+  try { return await require("./historySessions").historySession(sessionCwdPath(agentPath), ref); } catch (e) { return null; }
+});
+
 ipcMain.handle("set-agent-model", (event, { agentPath, model }) => {
   const am = require("./agentModel");
   const name = path.basename(String(agentPath || ""));

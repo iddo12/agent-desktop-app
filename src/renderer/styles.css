@@ -1718,10 +1718,22 @@ html.app-idle *, html.app-idle *::before, html.app-idle *::after { animation-pla
   font-size: 0.9rem;
   color: var(--text);
 }
-#history-content h1 { font-size: 1.1rem; color: var(--text-muted); font-weight: 600; margin: 0 0 18px; }
-#history-content h3 { font-size: 0.88rem; color: var(--accent-2); margin: 20px 0 6px; }
-#history-content h3:first-of-type { margin-top: 0; }
-#history-content p { margin: 0 0 14px; white-space: pre-wrap; }
+#history-content .history-legacy h1 { font-size: 1.1rem; color: var(--text-muted); font-weight: 600; margin: 0 0 18px; }
+#history-content .history-legacy h3 { font-size: 0.88rem; color: var(--accent-2); margin: 20px 0 6px; }
+#history-content .history-legacy h3:first-of-type { margin-top: 0; }
+#history-content .history-legacy p { margin: 0 0 14px; white-space: pre-wrap; }
+.history-day-head { font-size: 0.78rem; font-weight: 600; color: var(--text); padding: 10px 10px 4px; }
+.history-session-item { padding: 6px 10px 6px 18px; }
+.history-session-time { font-variant-numeric: tabular-nums; font-weight: 600; }
+.history-session-meta { font-size: 0.72rem; opacity: 0.8; }
+.history-session-head { font-size: 0.8rem; color: var(--text-muted); border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 14px; }
+/* same flow as #chat-messages-view so the live chat's .chat-bubble* rules lay a replay out identically */
+.history-chat { display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 700px) {
+  #history-view { flex-direction: column; }
+  #history-day-list { width: auto; max-height: 34%; border-right: 0; border-bottom: 1px solid var(--border); }
+  #history-content { padding: 14px 16px; }
+}
 #history-empty { color: var(--text-muted); padding: 20px 28px; }
 
 /* ---------------- Modal ---------------- */
