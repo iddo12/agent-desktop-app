@@ -5675,6 +5675,7 @@ ipcMain.handle("get-agent-overview", () => overview.getAgentOverview(require("./
 // AGENTS_ROOT: in the sandbox the agents are fixtures but the report files are
 // real, and they are only ever read here.
 const ARGUS_WORKSPACE = testGuard.workspaceRoot() || AGENTS_ROOT; // shared root for the Library/open-path roots below; ARGUS itself and Memory read featureCtx (needs-setup when not configured) // v1.77.2: sandbox root in test mode, the real workspace otherwise (unchanged)
+ipcMain.handle("argus-open-subscriber", (event, opts) => argus.openSubscriberPage(featureCtx.argus(), String((opts && opts.id) || "")));
 ipcMain.handle("argus-data", (event, opts) => argus.getArgusData(featureCtx.argus(), opts || {}));
 ipcMain.handle("argus-decision-count", () => argus.getDecisionCount(featureCtx.argus()));
 ipcMain.handle("memory-data", () => memoryData.getMemoryData(featureCtx.memory()));

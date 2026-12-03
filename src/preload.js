@@ -98,6 +98,7 @@ contextBridge.exposeInMainWorld("api", {
   registryList: () => ipcRenderer.invoke("registry-list"),
   libraryReady: () => ipcRenderer.invoke("library-ready"), // v1.121.0: { ready } - false shows the needs-setup card
   argusData: (opts) => ipcRenderer.invoke("argus-data", opts),
+  argusOpenSubscriber: (id) => ipcRenderer.invoke("argus-open-subscriber", { id }),
   argusDecisionCount: () => ipcRenderer.invoke("argus-decision-count"),
   // v1.111.0 PC health panel: the collector runs only between start and stop (main kills it on stop, hide, cap, reload and quit)
   pcHealthStart: () => ipcRenderer.invoke("pchealth-start"),
