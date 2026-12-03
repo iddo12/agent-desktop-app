@@ -175,6 +175,27 @@
     if (onClick) k.addEventListener("click", onClick);
     strip.appendChild(k);
   }
+  // Follower counters (v1.186.0): each number carries its change and its age, and opens its history lines and page.
+  function subscriberTiles(s) {
+    const num = (n) => Number(n).toLocaleString("en-US");
+    const day = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    const change = (now, then, date) => then == null ? null : (now === then ? "no change" : (now > then ? "+" : "−") + num(Math.abs(now - then))) + " since " + day(date);
+    for (const i of (s && s.items) || []) {
+      const hours = i.readAt ? (Date.now() - Date.parse(i.readAt)) / 3600000 : null;
+      const age = hours == null ? "never read" : hours < 1 ? "read just now" : hours < 48 ? "read " + Math.round(hours) + " h ago" : "read " + Math.round(hours / 24) + " days ago";
+      const old = !!i.error || hours == null || hours > 36;
+      const day1 = i.count == null ? null : change(i.count, i.previous, i.previousDate);
+      kpi(i.brand + " · " + i.platform, i.count == null ? null : num(i.count), null, "none", old, "", () => openDetail(i.brand + " on " + i.platform, (host) => {
+        dLine(host, "Followers now", i.count == null ? "no reading yet" : num(i.count));
+        dLine(host, "Since the previous reading", day1 || "first reading, nothing to compare yet");
+        dLine(host, "Since a week ago", (i.count != null && change(i.count, i.weekAgo, i.weekAgoDate)) || "less than a week of history");
+        dLine(host, "Last good reading", i.readAt ? new Date(i.readAt).toLocaleString("en-GB") : "never");
+        if (i.error) dText(host, "The last attempt failed, so this is the older number: " + i.error);
+        if (i.platform === "YouTube") dText(host, "YouTube rounds public subscriber counts to three digits.");
+        dLine(host, "Open the page", i.url, () => window.api.argusOpenSubscriber(i.id));
+      }), (i.error ? "update failed · " : day1 ? day1 + " · " : "first reading · ") + age);
+    }
+  }
   function card(host, heading, id, onClick) {
     const c = el("section", "argus-card");
     if (id) c.id = id;
@@ -1205,6 +1226,8 @@
     } else {
       lampA.classList.add("hidden");
     }
+
+    subscriberTiles(data.subscribers);
 
     // Column A: bottom line + Decision Queue.
     // The COO agent writes the bottom line (shared_reports\coo\brief_latest.json).

@@ -99,6 +99,32 @@ function weeklyResearch(ctx) {
   };
 }
 
+// Follower numbers (v1.186.0): written daily by Security\Tools\SubCounter into
+// status\_subscribers.json. Read only; a missing file means no tiles.
+function subscribers(ctx) {
+  const d = readJson(path.join(ctx.reports, "status", "_subscribers.json"));
+  return d && Array.isArray(d.items) ? d : null;
+}
+
+// The renderer names a counter by id; the address comes from the file and must
+// be https on one of the three sites the counter reads.
+const SUB_HOSTS = ["www.youtube.com", "www.facebook.com", "x.com"];
+function subscriberUrl(ctx, id) {
+  const item = ((ready(ctx) && subscribers(ctx)) || { items: [] }).items.find((i) => i && i.id === id);
+  if (!item) return null;
+  try {
+    const u = new URL(String(item.url));
+    return u.protocol === "https:" && SUB_HOSTS.includes(u.hostname) && !u.username && !u.password ? u.href : null;
+  } catch (e) { return null; }
+}
+
+async function openSubscriberPage(ctx, id) {
+  const url = subscriberUrl(ctx, id);
+  if (!url) return { ok: false, error: "No known page for that counter." };
+  await require("electron").shell.openExternal(url);
+  return { ok: true };
+}
+
 async function getArgusData(ctx, { refresh = true } = {}) {
   if (!ready(ctx)) return needsSetup();
   const status = path.join(ctx.reports, "status");
@@ -125,6 +151,7 @@ async function getArgusData(ctx, { refresh = true } = {}) {
     usageAccuracy: readJson(path.join(status, "_usage_accuracy.json")),
     recommendations: latestRecommendations(ctx),
     research: weeklyResearch(ctx),
+    subscribers: subscribers(ctx),
   };
 }
 
@@ -197,4 +224,4 @@ function getDecisionCount(ctx) {
   return d && Array.isArray(d.items) ? d.items.length : 0;
 }
 
-module.exports = { getArgusData, getDecisionCount, openSource, setIdeaDecision };
+module.exports = { getArgusData, getDecisionCount, openSource, setIdeaDecision, subscriberUrl, openSubscriberPage };
