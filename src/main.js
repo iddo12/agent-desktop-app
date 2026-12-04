@@ -2400,6 +2400,7 @@ function dispatchKey(sessionCwd) {
   return path.resolve(sessionCwd).toLowerCase();
 }
 // v1.141.1 per-agent reset lock (src/resetGuard.js); used by switchConversationImpl, dispatchedRecently and keepgoing-attach
+const { pendingMcpApproval } = require("./approvalHold");
 const resetGuard = require("./resetGuard");
 const resetLock = resetGuard.create();
 const resetAgentPaths = new Map(); // dispatchKey -> agent path (original case, as ptySessions / keep-going use it)
@@ -2831,7 +2832,11 @@ async function ensureAllAgentsBackgroundedImpl(progress) {
     try {
       const sessionCwd = sessionCwdFor(agent.path);
       let alive = await findAliveBackgroundAgent(shell, spawnEnv, sessionCwd);
-      if (!alive && (breakerOpen || dispatchBudget <= 0)) {
+      // v1.187.0: a copy waiting for the owner's MCP approval has no pid; another start would only wait there too.
+      const waitingJob = alive ? null : pendingMcpApproval(await listBackgroundAgents(shell, spawnEnv), sessionCwd);
+      if (waitingJob) {
+        logStuckWatchdog(`ensureAllAgentsBackgrounded: ${agent.folderName} copy ${waitingJob} waits for MCP server approval - NOT dispatching another`);
+      } else if (!alive && (breakerOpen || dispatchBudget <= 0)) {
         logStuckWatchdog(`ensureAllAgentsBackgrounded: ${agent.folderName} looks not running but ${breakerOpen ? "breaker is open" : "this sweep's dispatch cap (" + SWEEP_MAX_DISPATCHES + ") is used up"} - NOT dispatching`);
       } else if (!alive && dispatchedRecently(sessionCwd)) {
         // v1.54.4: something else (a reset, a chat open, a resume) launched
