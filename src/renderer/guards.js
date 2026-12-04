@@ -600,6 +600,14 @@
   async function startFlow(agentPath, confirmFirst, trigger) {
     try {
       if (!agentPath) return;
+      if (window.api.foreignOwnerCheck) { // v1.190.0: live in another chat: a reset sends nothing and stops nothing
+        const elsewhere = await window.api.foreignOwnerCheck(agentPath).catch(() => null);
+        if (elsewhere) {
+          window.autoHandoffLog(agentName(agentPath) + ": handoff flow NOT started (trigger=" + (trigger || "?") + "): live outside Agent Desktop");
+          if (confirmFirst) alert(elsewhere.message);
+          return;
+        }
+      }
       if (flows.has(agentPath)) { window.autoHandoffLog(agentName(agentPath) + ": handoff flow NOT started (trigger=" + (trigger || "?") + "): one is already running"); return; }
       if (confirmFirst && !confirm("Ask this agent to save its lessons + a handoff file, then reset the session and resume from the handoff?")) return;
       const flow = { phase: "saving", startedAt: Date.now(), error: null, quietPolls: 0, trigger: trigger || "unspecified" };

@@ -1,3 +1,11 @@
+## v1.190.0 - One copy per agent: never start or feed a second copy while the agent is live in another chat (2026-12-04, Security; Iddo: end the dual agent issue for good; branch feat/one-copy-per-agent, NOT merged, NOT live; rollback: do not merge / git revert)
+- Cause: findAliveBackgroundAgent counts only kind "background", so a Claude desktop app chat in an agent folder was invisible and a second copy was started next to it.
+- src/agentChannel.js liveForeignOwner(): reads ~/.claude/sessions (and ~/.claude/session_owner/<agent>.json); a live non-sdk, non-background session in the folder counts when busy/shell/waiting, or when it is the named owner active in the last 30 minutes.
+- Refused while it counts: every `claude --bg` start (urgent, fresh, resume), keep-alive sweep, stuck escalation and conversation switch/reset (before anything is stopped), keep-going, automatic resume after limit/5xx, handoff flow, queue buttons and clicked card answers (the question stays open; the click is not stored).
+- Opening the agent's tab shows a bar with Take over (src/renderer/foreign-owner.js); messages sent meanwhile stay queued. Typing into a tab that was already attached is not blocked.
+- Sweep: an Agent Desktop copy that is not the owner is stopped only after 10 idle minutes, registry status idle, no sub-agents.
+- Tests: tests/oneCopy.test.js (mock data, in npm test). A test instance reads only userData/fake-sessions and fake-session-owner. Needs a second review, Confirm-Restart and a full restart.
+
 ## v1.189.1 - Keep-alive sweep waits for a pending MCP server approval instead of starting another copy (2026-12-04, Security; v1.187.0 + v1.187.1 re-applied on main 1.189.0; branch fix/stormguard-approval-hold in E:/Claude work/Security/stormguard_1204/wt, NOT merged, NOT live; rollback: do not merge / git revert)
 - src/approvalHold.js: only the newest pid-less blocked job of the agent folder whose "needs" line asks to approve new MCP server(s); ends after 24 h or when .mcp.json / local settings change. Sweep only. Test tests/approvalHold.test.js (in npm test).
 

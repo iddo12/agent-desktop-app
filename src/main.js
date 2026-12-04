@@ -2374,6 +2374,83 @@ async function findAliveBackgroundAgent(shell, spawnEnv, sessionCwd, opts = {}) 
   return live[0];
 }
 
+// v1.190.0 ONE COPY PER AGENT (src/agentChannel.js liveForeignOwner): never start or feed a second copy of an agent while a copy Agent
+// Desktop does not run (a Claude desktop app chat in the agent folder) is busy or is the recently active owner. The user's explicit
+// "take over" (a click in the agent's tab) allows exactly the chats seen at that moment, until he types in one of them again.
+const takenOver = new Map(); // dispatchKey -> Map(foreign sessionId -> ms of the take over)
+function ownerDirs() {
+  const e = process.env;
+  const test = testMode.TEST_MODE; // a test instance never reads the live registry
+  return {
+    sessionsDir: e.AGENT_DESKTOP_SESSIONS_DIR || (test ? path.join(app.getPath("userData"), "fake-sessions") : path.join(require("os").homedir(), ".claude", "sessions")),
+    ownerDir: e.AGENT_DESKTOP_SESSION_OWNER_DIR || (test ? path.join(app.getPath("userData"), "fake-session-owner") : path.join(require("os").homedir(), ".claude", "session_owner")),
+  };
+}
+function adPtyPids() {
+  const out = [];
+  try { for (const s of ptySessions.values()) if (s && s.proc && s.proc.pid) out.push(s.proc.pid); } catch (e) { /* not set up yet */ }
+  return out;
+}
+// synchronous: uses the last agent listing to recognise Agent Desktop's own background copies
+function foreignOwnerNow(sessionCwd, copies) {
+  try {
+    const agentPath = path.dirname(path.resolve(sessionCwd));
+    const target = path.resolve(sessionCwd);
+    const known = (copies || agentListCache.agents || []).filter((a) => a.kind === "background" && path.resolve(a.cwd || "") === target);
+    const all = require("./agentChannel").liveForeignOwners(agentPath, { ...ownerDirs(), adCopies: known, adPids: adPtyPids() });
+    const allow = takenOver.get(dispatchKey(sessionCwd));
+    return all.find((o) => { const at = allow && allow.get(o.sessionId); return !at || o.humanAt > at; }) || null;
+  } catch (e) {
+    logStuckWatchdog(`one-copy: check failed for ${sessionCwd}: ${e.message}`);
+    return null;
+  }
+}
+// asynchronous: lists the background copies first, but only when the registry shows a candidate at all
+async function foreignOwnerFor(shell, spawnEnv, sessionCwd, opts = {}) {
+  if (!foreignOwnerNow(sessionCwd, [])) return null;
+  let copies = [];
+  try { copies = await listLiveCopies(shell, spawnEnv, sessionCwd, opts); } catch (e) { copies = null; }
+  return foreignOwnerNow(sessionCwd, copies || undefined);
+}
+function foreignOwnerForCwd(sessionCwd) {
+  const s = dupSpawn();
+  return foreignOwnerFor(s.shell, s.spawnEnv, sessionCwd);
+}
+const FOREIGN_TAG = "ONE-COPY";
+function foreignOwnerMessage(sessionCwd, o) {
+  const where = o.entrypoint === "claude-desktop" ? "a Claude desktop app chat" : "a Claude session outside Agent Desktop";
+  return `${FOREIGN_TAG}: ${path.basename(path.dirname(sessionCwd))} is already live in ${where}${o.name ? ' "' + o.name + '"' : ""} (${o.why === "busy" ? "working now" : "used in the last 30 minutes"}). Nothing was started or sent. Open this agent's tab and choose Take over to use it here.`;
+}
+function foreignOwnerError(sessionCwd, o) {
+  const err = new Error(foreignOwnerMessage(sessionCwd, o));
+  err.foreignOwner = o;
+  return err;
+}
+async function refuseIfForeignOwner(shell, spawnEnv, sessionCwd, what) {
+  const o = await foreignOwnerFor(shell, spawnEnv, sessionCwd, { fresh: true });
+  if (!o) return;
+  logStuckWatchdog(`one-copy: ${path.basename(path.dirname(sessionCwd))} ${what} REFUSED - live elsewhere (${o.entrypoint || "?"} pid ${o.pid}, ${o.why})`);
+  throw foreignOwnerError(sessionCwd, o);
+}
+const knownAgentPath = (p) => { try { return listAgents().some((a) => a.path === p); } catch (e) { return false; } };
+ipcMain.handle("foreign-owner-check", async (event, { agentPath }) => {
+  if (!knownAgentPath(agentPath)) return null;
+  const cwd = sessionCwdFor(agentPath);
+  const o = await foreignOwnerForCwd(cwd);
+  return o ? { entrypoint: o.entrypoint, name: o.name, why: o.why, message: foreignOwnerMessage(cwd, o) } : null;
+});
+ipcMain.handle("foreign-owner-take-over", (event, { agentPath }) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents || !knownAgentPath(agentPath)) return false;
+  const cwd = sessionCwdFor(agentPath);
+  const k = dispatchKey(cwd);
+  const allow = takenOver.get(k) || new Map();
+  const all = require("./agentChannel").liveForeignOwners(agentPath, { ...ownerDirs(), adCopies: agentListCache.agents || [], adPids: adPtyPids() });
+  for (const o of all) allow.set(o.sessionId, Date.now());
+  takenOver.set(k, allow);
+  logStuckWatchdog(`one-copy: the user chose TAKE OVER for ${path.basename(agentPath)} (${all.length} outside chat(s))`);
+  return true;
+});
+
 // Dispatches a fresh background agent for this cwd and returns its id.
 // --continue is passed whenever a prior session exists, same condition
 // hasPriorSession() already used for the old direct-spawn path - --bg
@@ -2497,6 +2574,7 @@ async function dispatchBackgroundAgentImpl(shell, spawnEnv, sessionCwd, opts = {
           const up = await findAliveBackgroundAgent(shell, spawnEnv, sessionCwd, { fresh: true }).catch(() => null);
           if (up && up.id) return { existingId: up.id };
         }
+        await refuseIfForeignOwner(shell, spawnEnv, sessionCwd, "start"); // v1.190.0: urgent, fresh and resume starts too
         lastDispatchAt.set(dispatchKey(sessionCwd), Date.now()); // stamped when the start really begins, not when it was queued
         return runClaudeCommand(shell, args, {
           cwd: sessionCwd,
@@ -2697,11 +2775,41 @@ function attachedCopyId(agentPath) {
 }
 function dupConfig() { return dupCopies.readConfig(path.join(app.getPath("userData"), "duplicate-copies.json")); }
 
+// v1.190.0: while the owner is alive outside Agent Desktop, a background copy of ours that is not the owner is stopped, but only after it was
+// idle for 10 minutes with no background task and no sub-agent (anything unknown = keep). Decided twice, the second time on a fresh listing.
+async function stopNonOwnerCopies(shell, spawnEnv, agent, sessionCwd, live) {
+  if (!foreignOwnerNow(sessionCwd, live)) return live;
+  const ch = require("./agentChannel");
+  const decide = (copy) => {
+    const dirs = ownerDirs();
+    const entry = ch.readRegistry(dirs.sessionsDir).find((d) => (copy.sessionId && d.sessionId === copy.sessionId) || Number(d.pid) === Number(copy.pid));
+    let subagents = null;
+    try { subagents = countLiveSubagents(sessionCwd); } catch (e) { subagents = null; }
+    return ch.mayStopNonOwner({ copy, entry, ownerRecord: ch.readOwnerRecord(agent.path, dirs.ownerDir), row: copyRows([copy], sessionCwd)[0], subagents, lastHumanInputMs: lastHumanInputAt.get(agent.path), now: Date.now() });
+  };
+  const left = [];
+  for (const copy of live) {
+    if (!decide(copy).stop) { left.push(copy); continue; }
+    const fresh = await listLiveCopies(shell, spawnEnv, sessionCwd, { fresh: true });
+    const again = fresh.find((c) => c.id === copy.id);
+    if (!again || !foreignOwnerNow(sessionCwd, fresh) || !decide(again).stop) { left.push(copy); continue; }
+    try {
+      await stopCopy(shell, copy.id, spawnEnv);
+      logStuckWatchdog(`one-copy: ${agent.folderName} stopped idle non-owner copy ${copy.id} (the agent is live outside Agent Desktop)`);
+    } catch (e) {
+      left.push(copy);
+      logStuckWatchdog(`one-copy: ${agent.folderName} stop ${copy.id} failed: ${e.message}`);
+    }
+  }
+  return left;
+}
+
 async function stopEmptyDuplicateAgents(shell, spawnEnv, agentsToCheck) {
   for (const agent of agentsToCheck) {
     const sessionCwd = sessionCwdFor(agent.path);
     if (dispatchedRecently(sessionCwd)) continue;
-    const live = await listLiveCopies(shell, spawnEnv, sessionCwd);
+    let live = await listLiveCopies(shell, spawnEnv, sessionCwd);
+    if (live.length) live = await stopNonOwnerCopies(shell, spawnEnv, agent, sessionCwd, live).catch((e) => { logStuckWatchdog(`one-copy: ${agent.folderName} non-owner check failed: ${e.message}`); return live; });
     if (live.length < 2) { try { stuckEsc.setDuplicates(agent.path, agent.folderName, []); } catch (e) {} continue; }
     const projDir = path.join(app.getPath("home"), ".claude", "projects", encodeProjectPath(sessionCwd));
     const hasTranscript = (a) => {
@@ -2834,7 +2942,9 @@ async function ensureAllAgentsBackgroundedImpl(progress) {
       let alive = await findAliveBackgroundAgent(shell, spawnEnv, sessionCwd);
       // v1.187.0: a copy waiting for the owner's MCP approval has no pid; another start would only wait there too.
       const waitingJob = alive ? null : pendingMcpApproval(await listBackgroundAgents(shell, spawnEnv), sessionCwd);
-      if (waitingJob) {
+      if (!alive && foreignOwnerNow(sessionCwd)) {
+        logStuckWatchdog(`ensureAllAgentsBackgrounded: ${agent.folderName} is live outside Agent Desktop - not dispatching`);
+      } else if (waitingJob) {
         logStuckWatchdog(`ensureAllAgentsBackgrounded: ${agent.folderName} copy ${waitingJob} waits for MCP server approval - NOT dispatching another`);
       } else if (!alive && (breakerOpen || dispatchBudget <= 0)) {
         logStuckWatchdog(`ensureAllAgentsBackgrounded: ${agent.folderName} looks not running but ${breakerOpen ? "breaker is open" : "this sweep's dispatch cap (" + SWEEP_MAX_DISPATCHES + ") is used up"} - NOT dispatching`);
@@ -4065,6 +4175,7 @@ function transcriptTailHasText(agentPath, text, sinceMs) {
 function deliverToAgentVerified(agentPath, text, what, deliverOpts) {
   const kgDry = () => testMode.TEST_MODE && (!testMode.liveAgentsPermitted() || !testGuard.flowsEnabled());
     if (kgDry()) { logStuckWatchdog(`keepgoing: DRY RUN (test mode, live agents not permitted) - would deliver ${what} to ${agentPath}`); return Promise.resolve({ delivered: false, attempts: 0, dry: true }); }
+    if (foreignOwnerNow(sessionCwdFor(agentPath))) { logStuckWatchdog(`one-copy: not delivering ${what} to ${agentPath} - the agent is live outside Agent Desktop`); return Promise.resolve({ delivered: false, attempts: 0, refused: true, foreignOwner: true }); }
     const HD = require("./handoffDelivery");
     const contains = (needle) => {
       require("./archive").invalidateAgentCache(sessionCwdPath(agentPath)); // v1.128.1
@@ -4129,7 +4240,7 @@ try {
       const out = [];
       for (const [p, s] of ptySessions) if (s && !s.starting && s.proc) out.push(p);
       for (const p of kgTestPaths()) if (!out.includes(p)) out.push(p);
-      return out;
+      return out.filter((p) => !foreignOwnerNow(sessionCwdFor(p))); // v1.190.0
     },
     // M5: stat-only signature (the glue reads the tail only when it changed)
     sig: (agentPath) => { const nt = require("./archive").newestTranscript(sessionCwdPath(agentPath)); return nt ? nt.mtimeMs + ":" + nt.size : null; },
@@ -4252,6 +4363,7 @@ try {
     findAlive: async (p) => {
       const shell = process.platform === "win32" ? resolveClaudeExecutable() : "claude";
       const spawnEnv = { ...process.env, CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: "1", ...CLAUDE_AUTOUPDATER_DISABLE_ENV };
+      if (foreignOwnerNow(sessionCwdFor(p))) return null; // v1.190.0
       return findAliveBackgroundAgent(shell, spawnEnv, sessionCwdFor(p)); // find only: dispatching is deliberately not reachable from here
     },
     attach: async (p, agentId) => { await startTerminalSession(p, sessionCwdFor(p), 120, 30, agentId, false, false, "keepgoing-attach"); },
@@ -4302,6 +4414,7 @@ const stuckEsc = stuckEscalation.create({
     const s = ptySessions.get(agentPath);
     if (!s || s.starting || !s.proc) return { ok: false, reason: "no attached session (or a restart is in flight)" };
     if (approvalBlockedSince.has(agentPath)) return { ok: false, reason: "waiting on an approval prompt, not frozen" };
+    if (foreignOwnerNow(sessionCwdFor(agentPath))) return { ok: false, reason: "the agent is live outside Agent Desktop" };
     let act = null;
     try { act = getSessionActivity(s.sessionCwd); } catch (e) { /* unknown */ }
     if (!act || !act.working) return { ok: false, reason: "agent is not working any more" };
@@ -4395,6 +4508,7 @@ async function escalateStuckAgentCore(agentPath, prompt) {
   if (rec.paused) throw new Error("the agent is paused");
   const live = ptySessions.get(agentPath);
   if (live && live.starting) throw new Error("a restart is already in flight for this agent - not overwriting it");
+  { const d = dupSpawn(); await refuseIfForeignOwner(d.shell, d.spawnEnv, sessionCwd, "stuck escalation"); }
   const cols = (live && live.cols) || 120, rows = (live && live.rows) || 30;
   if (live) {
     if (live.archiveTimer) clearInterval(live.archiveTimer);
@@ -4691,6 +4805,7 @@ function notifyHalt(agentPath, halt) {
 // actually submits. The ~80ms gap before the Enter keystroke is what makes
 // real submission happen.
 function autoContinueSession(agentPath, session, halt) {
+  if (foreignOwnerNow(session.sessionCwd)) { logStuckWatchdog(`one-copy: no automatic resume for ${agentPath} - the agent is live outside Agent Desktop`); return; }
   logStuckWatchdog(
     `auto-continuing agentPath=${agentPath} after rate-limit reset (resetsAt=${halt.resetsAt ? new Date(halt.resetsAt).toISOString() : "unknown"})`
   );
@@ -4719,6 +4834,7 @@ function autoContinueSession(agentPath, session, halt) {
 // paste. `attempt` is only for the log and the on-screen notice - the budget
 // itself lives in serverRetryBudget.
 function retryAfterServerError(agentPath, session, halt, attempt) {
+  if (foreignOwnerNow(session.sessionCwd)) { logStuckWatchdog(`one-copy: no automatic resume for ${agentPath} - the agent is live outside Agent Desktop`); return; }
   logStuckWatchdog(
     `retrying agentPath=${agentPath} after API ${halt.apiErrorStatus || "5xx"} ` +
       `(attempt ${attempt}/${SERVER_ERROR_MAX_RETRIES}, halt at ${halt.timestamp})`
@@ -5037,7 +5153,7 @@ async function startTerminalSessionInner(agentPath, sessionCwd, cols, rows, know
         // Properly closing that needs an alive-check before dispatching, not
         // just a shorter timeout; tracked as a follow-up, not blocking this
         // fix (the alternative - hanging forever - is strictly worse).
-        await stopClaudeAgent(shell, agentId, spawnEnv, { timeoutMs: 5000 });
+        if (!foreignOwnerNow(sessionCwd)) await stopClaudeAgent(shell, agentId, spawnEnv, { timeoutMs: 5000 });
       } catch (e) {}
       const freshAgentId = await dispatchBackgroundAgent(shell, spawnEnv, sessionCwd, { urgent: true });
       return startTerminalSessionInner(agentPath, sessionCwd, cols, rows, freshAgentId, isReattachAttempt, /* isLoginRecoveryAttempt */ true, pathName + "+login-recovery");
@@ -5262,6 +5378,12 @@ ipcMain.handle("start-terminal", async (event, { agentPath, cols, rows, knownAge
   // fresh-session CLAUDE.md handoff read entirely on an agent's very first open.
   // (dispatchBackgroundAgent() applies this same condition internally now.)
   const sessionCwd = sessionCwdFor(agentPath);
+  // v1.190.0: he opened the tab but the agent is live elsewhere: say so and offer take over (neither attach nor start)
+  const elsewhere = await foreignOwnerForCwd(sessionCwd).catch(() => null);
+  if (elsewhere) {
+    dropPlaceholder(agentPath);
+    return { alreadyRunning: false, foreignOwner: { message: foreignOwnerMessage(sessionCwd, elsewhere) } };
+  }
   try {
     // knownAgentId (set only right after switch-conversation dispatched a
     // specific fresh/resumed session - see the renderer's switchToConversation)
@@ -6451,6 +6573,7 @@ function scheduleSwitchAttachGuard(agentPath, sessionCwd, agentId, trigger) {
 }
 async function switchConversationCore(agentPath, { resumeSessionId, newConversation, initialPrompt, placeholder }) {
   const sessionCwd = sessionCwdFor(agentPath);
+  { const d = dupSpawn(); await refuseIfForeignOwner(d.shell, d.spawnEnv, sessionCwd, "conversation switch / reset"); }
   // Drop the ptySessions entry BEFORE killing the pty: proc.onExit ->
   // handlePtyExit checks `if (!session) return` first, so removing it now
   // means the exit won't trigger handlePtyExit's auto-reattach, which would

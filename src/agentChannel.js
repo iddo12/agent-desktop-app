@@ -34,6 +34,86 @@ function resolveAddress(agentPath, sessionsDir) {
   return best;
 }
 
+// v1.190.0 ONE COPY PER AGENT: is a copy of this agent that Agent Desktop does NOT run alive right now (typically a Claude desktop app
+// chat opened in the agent folder)? `claude agents` kind "background" never shows it. Same rule as the session-owner guard: it counts when
+// its registry status is busy / shell / waiting, or it is the owner named in <ownerDir>\<agent>.json with activity under 30 minutes old.
+// A dead pid never counts; sdk (scripted) sessions and background copies never count. Never reads the sibling *.key files.
+const OWNER_FRESH_MS = 30 * 60 * 1000;
+const BUSY_STATUS = ["busy", "shell", "waiting"];
+
+function readRegistry(sessionsDir) {
+  const out = [];
+  let names;
+  try { names = fs.readdirSync(sessionsDir); } catch (e) { return out; }
+  for (const f of names) {
+    if (!f.endsWith(".json")) continue;
+    try { const d = readJsonFile(path.join(sessionsDir, f)); if (d && d.pid) out.push(d); } catch (e) { /* half written */ }
+  }
+  return out;
+}
+function folderOf(cwd) {
+  let c = norm(cwd);
+  if (path.basename(c) === ".claude-session") c = path.dirname(c);
+  return c;
+}
+function readOwnerRecord(agentPath, ownerDir) {
+  const dir = ownerDir || path.join(os.homedir(), ".claude", "session_owner");
+  try { const o = readJsonFile(path.join(dir, path.basename(path.resolve(agentPath)) + ".json")); return o && o.sessionId ? o : null; } catch (e) { return null; }
+}
+function isOwnerEntry(owner, d) {
+  if (!owner) return false;
+  if (d.sessionId && owner.sessionId === d.sessionId) return true;
+  return Number(owner.pid) === Number(d.pid) && !!owner.procStart && String(owner.procStart) === String(d.procStart);
+}
+function ownerActivityMs(owner, d, now) {
+  const stamps = [Number(owner.beat) * 1000, Number(owner.human_at) * 1000, Number(d.statusUpdatedAt)];
+  const t = String(owner.transcript || "");
+  if (t && !/^[\\/]{2}/.test(t)) { try { stamps.push(fs.statSync(t).mtimeMs); } catch (e) { /* none */ } }
+  return Math.max(0, ...stamps.filter((x) => Number.isFinite(x) && x <= now + 60 * 1000));
+}
+// opts: sessionsDir, ownerDir, now, alive(pid), adCopies (entries of `claude agents --json` that are Agent Desktop's), adPids (its own ptys)
+function liveForeignOwners(agentPath, opts = {}) {
+  const dir = opts.sessionsDir || path.join(os.homedir(), ".claude", "sessions");
+  const now = opts.now || Date.now();
+  const alive = opts.alive || pidAlive;
+  const ad = opts.adCopies || [];
+  const adPids = new Set((opts.adPids || []).map(Number));
+  const adIds = new Set();
+  for (const c of ad) { if (c.sessionId) adIds.add(c.sessionId); if (c.pid) adPids.add(Number(c.pid)); }
+  const want = norm(agentPath);
+  const owner = readOwnerRecord(agentPath, opts.ownerDir);
+  const out = [];
+  for (const d of readRegistry(dir)) {
+    if (!d.cwd || folderOf(d.cwd) !== want) continue;
+    if (/^sdk/i.test(String(d.entrypoint || ""))) continue;
+    if (/^(bg|background|daemon)/i.test(String(d.kind || ""))) continue;
+    if (adPids.has(Number(d.pid)) || (d.sessionId && adIds.has(d.sessionId))) continue;
+    if (!alive(d.pid)) continue;
+    const busy = BUSY_STATUS.includes(String(d.status || ""));
+    const named = isOwnerEntry(owner, d);
+    const recent = named && now - ownerActivityMs(owner, d, now) <= OWNER_FRESH_MS;
+    if (!busy && !recent) continue;
+    out.push({
+      pid: Number(d.pid), sessionId: String(d.sessionId || d.pid), entrypoint: String(d.entrypoint || ""), name: String(d.name || ""),
+      status: String(d.status || ""), why: busy ? "busy" : "recent-owner", owner: named, humanAt: named ? Number(owner.human_at || 0) * 1000 : 0,
+    });
+  }
+  return out.sort((x, y) => (y.owner ? 1 : 0) - (x.owner ? 1 : 0));
+}
+function liveForeignOwner(agentPath, opts) { return liveForeignOwners(agentPath, opts)[0] || null; }
+
+// Pure: may the sweep stop this Agent Desktop copy because another copy owns the agent? Anything unknown = keep it.
+const NON_OWNER_IDLE_MS = 10 * 60 * 1000;
+function mayStopNonOwner({ copy, entry, ownerRecord, row, subagents, lastHumanInputMs, now }) {
+  if (ownerRecord && ownerRecord.sessionId && (ownerRecord.sessionId === copy.sessionId || (entry && isOwnerEntry(ownerRecord, entry)))) return { stop: false, reason: "this copy is the owner" };
+  if (!entry || entry.status !== "idle") return { stop: false, reason: "status unknown or not idle (a background task shows as shell)" };
+  if (String(copy.status || "").toLowerCase() === "busy") return { stop: false, reason: "busy" };
+  if (!row || row.busy || row.unfinished || !(row.idleMs >= NON_OWNER_IDLE_MS)) return { stop: false, reason: "not idle for 10 minutes" };
+  if (!subagents || subagents.count > 0 || subagents.recent > 0) return { stop: false, reason: "sub-agents running or unknown" };
+  if (lastHumanInputMs && now - lastHumanInputMs < NON_OWNER_IDLE_MS) return { stop: false, reason: "the user typed to it recently" };
+  return { stop: true, reason: "idle copy that is not the owner" };
+}
+
 // The wire protocol for delivering a message over the socket is owned by Claude Code and is
 // authenticated (per-session peer token). It is intentionally NOT reimplemented here from guesswork:
 // a transport is injected with setTransport(fn(socketPath, text) -> Promise<{ok, reason?}>).
@@ -100,4 +180,4 @@ async function send(agentPath, text, sessionsDir, opts) {
   }
 }
 
-module.exports = { resolveAddress, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
+module.exports = { liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };

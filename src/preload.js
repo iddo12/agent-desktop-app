@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("api", {
   deleteAgent: (agentPath) => ipcRenderer.invoke("delete-agent", { agentPath }),
   pickAvatar: () => ipcRenderer.invoke("pick-avatar"),
 
+  foreignOwnerCheck: (agentPath) => ipcRenderer.invoke("foreign-owner-check", { agentPath }), // v1.190.0 one copy per agent
+  foreignOwnerTakeOver: (agentPath) => ipcRenderer.invoke("foreign-owner-take-over", { agentPath }),
   startTerminal: (agentPath, cols, rows, knownAgentId) => ipcRenderer.invoke("start-terminal", { agentPath, cols, rows, knownAgentId }),
   transcribeAudio: (wavBase64, file) => ipcRenderer.invoke("voice-transcribe", { wavBase64, file }),
   voiceEngine: () => ipcRenderer.invoke("voice-engine"),

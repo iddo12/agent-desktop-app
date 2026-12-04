@@ -926,6 +926,19 @@ function getOrCreateSession(agent) {
 
 // Starts the agent's pty once. Shared by showTerminalFor (tab opened) and attachSessionInBackground.
 function startSessionPty(agent, session, cols, rows) {
+  if (session.started || session.ownerChecking) return;
+  // v1.190.0: ask first, while !session.started still holds anything he sends in session.sendQueue
+  if (window.ForeignOwner) {
+    session.ownerChecking = true;
+    window.ForeignOwner.check(agent, () => startSessionPty(agent, session, cols, rows)).then((blocked) => {
+      session.ownerChecking = false;
+      if (!blocked) startSessionPtyNow(agent, session, cols, rows);
+    });
+    return;
+  }
+  startSessionPtyNow(agent, session, cols, rows);
+}
+function startSessionPtyNow(agent, session, cols, rows) {
   if (session.started) return;
       session.started = true;
       session.lastSentCols = cols;
@@ -934,7 +947,13 @@ function startSessionPty(agent, session, cols, rows) {
       pendingKnownAgentIdByPath.delete(agent.path);
       window.api
         .startTerminal(agent.path, cols, rows, knownAgentId)
-        .then(() => {
+        .then((res) => {
+          if (res && res.foreignOwner) { // v1.190.0: nothing was started; queued messages stay queued
+            session.started = false;
+            if (knownAgentId) pendingKnownAgentIdByPath.set(agent.path, knownAgentId);
+            if (window.ForeignOwner) window.ForeignOwner.show(agent, res.foreignOwner, () => startSessionPty(agent, session, cols, rows));
+            return;
+          }
           // Flush anything queued by sendChatInput()'s !session.started guard
           // while this was in flight - same drain pattern as setBusy()'s
           // busy -> not-busy transition, just for "just started" instead.
@@ -974,6 +993,7 @@ function showTerminalFor(agent) {
       startSessionPty(agent, session, cols, rows);
     } else {
       sendResizeIfChanged(session, agent.path, cols, rows);
+      if (window.ForeignOwner) window.ForeignOwner.check(agent, null); // v1.190.0: already open here, now also live elsewhere
     }
 
     // Populate the chat view immediately rather than waiting for the next
@@ -1004,6 +1024,7 @@ function showTerminalFor(agent) {
 // xterm and sends the true cols/rows via sendResizeIfChanged. Resolves true once started.
 async function attachSessionInBackground(agent) {
   const session = getOrCreateSession(agent);
+  if (window.api.foreignOwnerCheck && (await window.api.foreignOwnerCheck(agent.path).catch(() => null))) return false; // v1.190.0
   if (!session.started) startSessionPty(agent, session, 120, 30);
   const t0 = Date.now();
   while (Date.now() - t0 < 20000) {
@@ -4423,6 +4444,9 @@ async function sendToAgentFromQueue(agentPath, combined) {
   if (!agentPath || !String(combined || "").trim()) return { ok: false, error: "empty" };
   // v1.117.1: an agent that is not running (stop icon) used to take the message into a queue that only shows when its chat is opened,
   // so the answer seemed to vanish. the owner answering from the queue is an explicit act: start the agent in the background first.
+  // v1.190.0: the agent is live in another chat: send nothing; the question / queue item stays open and the error says why
+  const elsewhere = window.api.foreignOwnerCheck ? await window.api.foreignOwnerCheck(agentPath).catch(() => null) : null;
+  if (elsewhere) return { ok: false, retry: true, error: elsewhere.message };
   let session = terminals.get(agentPath);
   if (!session || !session.started) {
     const ag = agents.find((x) => x.path === agentPath);
