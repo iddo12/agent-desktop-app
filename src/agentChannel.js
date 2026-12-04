@@ -132,11 +132,12 @@ function liveForeignOwners(agentPath, opts = {}) {
   const alive = opts.alive || pidAlive;
   const startOf = opts.startOf || processStart;
   const running = (pid, procStart) => alive(pid) && sameProcess(pid, procStart, startOf);
-  const ad = opts.adCopies || [];
+  const want = norm(agentPath);
+  // only background copies of this folder are Agent Desktop's: an unfiltered listing also holds the outside chats themselves
+  const ad = (opts.adCopies || []).filter((c) => c && c.kind === "background" && (!c.cwd || inFolder(c.cwd, want)));
   const adPids = new Set((opts.adPids || []).map(Number));
   const adIds = new Set();
   for (const c of ad) { if (c.sessionId) adIds.add(c.sessionId); if (c.pid) adPids.add(Number(c.pid)); }
-  const want = norm(agentPath);
   const owner = readOwnerRecord(agentPath, opts.ownerDir);
   const registry = readRegistry(dir);
   const isBg = (d) => /^(bg|background|daemon)/i.test(String(d.kind || ""));

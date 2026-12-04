@@ -2391,12 +2391,17 @@ function adPtyPids() {
   try { for (const s of ptySessions.values()) if (s && s.proc && s.proc.pid) out.push(s.proc.pid); } catch (e) { /* not set up yet */ }
   return out;
 }
+// Agent Desktop's own copies in a listing: `claude agents --json --all` also lists the outside chats (kind "interactive", same pid
+// and sessionId) and old pid-less jobs, and neither may pass for ours (take over then allowed nobody)
+function adCopiesOf(sessionCwd, list) {
+  const target = path.resolve(sessionCwd);
+  return (list || []).filter((a) => a && a.kind === "background" && a.pid && path.resolve(a.cwd || "") === target);
+}
 // synchronous: uses the last agent listing to recognise Agent Desktop's own background copies
 function foreignOwnerNow(sessionCwd, copies) {
   try {
     const agentPath = path.dirname(path.resolve(sessionCwd));
-    const target = path.resolve(sessionCwd);
-    const known = (copies || agentListCache.agents || []).filter((a) => a.kind === "background" && path.resolve(a.cwd || "") === target);
+    const known = adCopiesOf(sessionCwd, copies || agentListCache.agents);
     const all = require("./agentChannel").liveForeignOwners(agentPath, { ...ownerDirs(), adCopies: known, adPids: adPtyPids() });
     const allow = takenOver.get(dispatchKey(sessionCwd));
     return all.find((o) => { const at = allow && allow.get(o.sessionId); return !at || o.humanAt > at; }) || null;
@@ -2444,7 +2449,7 @@ ipcMain.handle("foreign-owner-take-over", (event, { agentPath }) => {
   const cwd = sessionCwdFor(agentPath);
   const k = dispatchKey(cwd);
   const allow = takenOver.get(k) || new Map();
-  const all = require("./agentChannel").liveForeignOwners(agentPath, { ...ownerDirs(), adCopies: agentListCache.agents || [], adPids: adPtyPids() });
+  const all = require("./agentChannel").liveForeignOwners(agentPath, { ...ownerDirs(), adCopies: adCopiesOf(cwd, agentListCache.agents), adPids: adPtyPids() });
   for (const o of all) allow.set(o.sessionId, Date.now());
   takenOver.set(k, allow);
   logStuckWatchdog(`one-copy: the user chose TAKE OVER for ${path.basename(agentPath)} (${all.length} outside chat(s))`);
@@ -3513,19 +3518,41 @@ ipcMain.on("guard-log", (event, { line }) => {
 // src/connectionHealth.js. Hook points elsewhere in this file: handlePtyExit, recoverStuckSession,
 // start-terminal's catch, startTerminalSession (noteData / onConnected), terminal-input (noteWrite).
 const lateInputs = new Map(); // agentPath -> input written while disconnected; replayed by the next attach (review M1)
-const lateInputsAt = new Map(); // v1.69.4: when it was queued; input older than 10 min is never replayed (a stale message must not appear hours later)
+const lateInputsAt = new Map(); // v1.69.4: when each queued chunk arrived (parallel to lateInputs); input older than 10 min is never replayed (a stale message must not appear hours later)
+const takenAt = new Map(); // v1.190.0: arrival times of the chunks the last take returned, claimed at once by the placeholder that carries them
+function holdLateInput(agentPath, data) {
+  if (!lateInputs.has(agentPath)) { lateInputs.set(agentPath, []); lateInputsAt.set(agentPath, []); }
+  lateInputs.get(agentPath).push(data);
+  lateInputsAt.get(agentPath).push(Date.now());
+}
 function takeLateInputs(agentPath) {
-  const li = lateInputs.get(agentPath);
+  const li = lateInputs.get(agentPath) || [], at = lateInputsAt.get(agentPath) || [];
   lateInputs.delete(agentPath);
-  if (!li || !li.length) return [];
-  if (Date.now() - (lateInputsAt.get(agentPath) || 0) > 10 * 60 * 1000) { logStuckWatchdog(`late-input: ${agentPath} - dropped ${li.length} queued input chunk(s) older than 10 min`); return []; }
-  return li;
+  lateInputsAt.delete(agentPath);
+  const now = Date.now(), keep = [], keptAt = [];
+  li.forEach((d, i) => { if (now - (at[i] || 0) <= 10 * 60 * 1000) { keep.push(d); keptAt.push(at[i]); } });
+  if (keep.length < li.length) logStuckWatchdog(`late-input: ${agentPath} - dropped ${li.length - keep.length} queued input chunk(s) older than 10 min`);
+  takenAt.set(agentPath, keptAt);
+  return keep;
+}
+function claimTakenTimes(agentPath) {
+  const at = takenAt.get(agentPath) || [];
+  takenAt.delete(agentPath);
+  return at;
 }
 const foreignHeldInput = new Set(); // v1.190.0: agents whose refused start left input in lateInputs
 // v1.67.3: removing a failed "starting" placeholder must keep the input it queued (it is replayed by the next attach)
 function dropPlaceholder(agentPath) {
   const ph = ptySessions.get(agentPath);
-  if (ph && ph.starting && ph.pendingInput && ph.pendingInput.length) { lateInputs.set(agentPath, ph.pendingInput.concat(lateInputs.get(agentPath) || [])); lateInputsAt.set(agentPath, Date.now()); }
+  if (ph && ph.starting && ph.pendingInput && ph.pendingInput.length) {
+    // v1.190.0: chunks it took over (the first ones, ph.heldAt) keep their original time: repeated refused starts must not renew them
+    const now = Date.now(), carried = ph.heldAt || [], at = lateInputsAt.get(agentPath) || [];
+    const all = ph.pendingInput.map((d, i) => ({ d, at: i < carried.length ? carried[i] : now }))
+      .concat((lateInputs.get(agentPath) || []).map((d, i) => ({ d, at: at[i] || 0 })))
+      .sort((x, y) => x.at - y.at); // stable: oldest first, chunks of one moment keep their order
+    lateInputs.set(agentPath, all.map((x) => x.d));
+    lateInputsAt.set(agentPath, all.map((x) => x.at));
+  }
   if (ph && ph.starting) ptySessions.delete(agentPath);
 }
 const TEST_FAULT_DIR = () => app.getPath("userData");
@@ -4016,7 +4043,8 @@ const connHealth = require("./connectionHealth").create({
   },
   reconnect: async (agentPath, size) => {
     if (ptySessions.has(agentPath)) return;
-    ptySessions.set(agentPath, { starting: true, pendingInput: takeLateInputs(agentPath) });
+    const held = takeLateInputs(agentPath);
+    ptySessions.set(agentPath, { starting: true, pendingInput: held, heldAt: claimTakenTimes(agentPath) });
     try {
       await startTerminalSession(agentPath, sessionCwdFor(agentPath), size && size.cols, size && size.rows, undefined, false, false, "connhealth-reconnect");
     } catch (e) {
@@ -4192,7 +4220,7 @@ function transcriptTailHasText(agentPath, text, sinceMs) {
 function deliverToAgentVerified(agentPath, text, what, deliverOpts) {
   const kgDry = () => testMode.TEST_MODE && (!testMode.liveAgentsPermitted() || !testGuard.flowsEnabled());
     if (kgDry()) { logStuckWatchdog(`keepgoing: DRY RUN (test mode, live agents not permitted) - would deliver ${what} to ${agentPath}`); return Promise.resolve({ delivered: false, attempts: 0, dry: true }); }
-    if (foreignOwnerNow(sessionCwdFor(agentPath))) { logStuckWatchdog(`one-copy: not delivering ${what} to ${agentPath} - the agent is live outside Agent Desktop`); return Promise.resolve({ delivered: false, attempts: 0, refused: true, foreignOwner: true }); }
+    if (foreignOwnerNow(sessionCwdFor(agentPath))) { logStuckWatchdog(`one-copy: not delivering ${what} to ${agentPath} - the agent is live outside Agent Desktop`); return Promise.resolve({ delivered: false, attempts: 0, refused: true, refusedOnly: true, foreignOwner: true }); }
     const HD = require("./handoffDelivery");
     const contains = (needle) => {
       require("./archive").invalidateAgentCache(sessionCwdPath(agentPath)); // v1.128.1
@@ -4878,6 +4906,13 @@ function retryAfterServerError(agentPath, session, halt, attempt) {
   }
 }
 
+// v1.190.0: asked BEFORE a halt is marked as resumed or retry budget is spent, so the resume still happens once the other chat is gone
+function resumeHeldElsewhere(agentPath, session, tracking) {
+  if (!foreignOwnerNow(session.sessionCwd)) return false;
+  if (!tracking.heldElsewhere) { tracking.heldElsewhere = true; logStuckWatchdog(`one-copy: automatic resume for ${agentPath} waits - the agent is live outside Agent Desktop`); }
+  return true;
+}
+
 async function checkForHaltedTurns() {
   for (const [agentPath, session] of ptySessions) {
     if (!session || session.starting || !session.proc) continue;
@@ -4934,6 +4969,7 @@ async function checkForHaltedTurns() {
         tracking.autoContinued = true; // too old to resume on its own; banner still explains it
       }
       if (!tracking.autoContinued && Date.now() - tracking.firstSeenAt >= SERVER_ERROR_RETRY_DELAY_MS) {
+        if (resumeHeldElsewhere(agentPath, session, tracking)) continue;
         tracking.autoContinued = true;
         const attempt = takeServerRetryBudget(agentPath);
         if (attempt) {
@@ -4957,6 +4993,7 @@ async function checkForHaltedTurns() {
     }
 
     if (!tracking.autoContinued && halt.resetsAt && Date.now() >= halt.resetsAt + RATE_LIMIT_AUTO_CONTINUE_BUFFER_MS) {
+      if (resumeHeldElsewhere(agentPath, session, tracking)) continue;
       tracking.autoContinued = true;
       autoContinueSession(agentPath, session, halt);
     }
@@ -5403,7 +5440,7 @@ ipcMain.handle("start-terminal", async (event, { agentPath, cols, rows, knownAge
     return { alreadyRunning: false, foreignOwner: { message: foreignOwnerMessage(sessionCwd, elsewhere) } };
   }
   // v1.190.0: input that arrived while an earlier start was refused goes first into this one (10 minute limit of takeLateInputs)
-  if (foreignHeldInput.delete(agentPath)) { const ph = ptySessions.get(agentPath); if (ph && ph.starting) ph.pendingInput.unshift(...takeLateInputs(agentPath)); }
+  if (foreignHeldInput.delete(agentPath)) { const ph = ptySessions.get(agentPath); if (ph && ph.starting) { ph.pendingInput.unshift(...takeLateInputs(agentPath)); ph.heldAt = claimTakenTimes(agentPath); } }
   try {
     // knownAgentId (set only right after switch-conversation dispatched a
     // specific fresh/resumed session - see the renderer's switchToConversation)
@@ -6703,9 +6740,7 @@ ipcMain.on("terminal-input", (event, { agentPath, data, app: fromApp, auto: from
     // than guessing further.
     // v1.67.2: while the connection-health module is reconnecting, keep the input and replay it on attach.
     if (connHealth.getState(agentPath).state !== "connected") {
-      if (!lateInputs.has(agentPath)) lateInputs.set(agentPath, []);
-      lateInputs.get(agentPath).push(data);
-      lateInputsAt.set(agentPath, Date.now());
+      holdLateInput(agentPath, data);
       return;
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -6744,7 +6779,7 @@ ipcMain.on("terminal-input", (event, { agentPath, data, app: fromApp, auto: from
           if (ok === true) { setTimeout(() => { try { connHealth.noteWrite(agentPath, data); } catch (e) {} }, 1500); return; } // replayed by the new client: track it for stuck-Enter / ladder
           // not delivered: remove ONLY this message's chunks from the replay queue; the renderer's Not-confirmed notice offers Resend
           const li = lateInputs.get(agentPath);
-          if (li) { const i = li.indexOf(data); if (i >= 0) { let n = 1; while (i + n < li.length && (li[i + n] === "\x1b[201~" || li[i + n] === "\r") && n < 3) n++; li.splice(i, n); } if (!li.length) lateInputs.delete(agentPath); }
+          if (li) { const i = li.indexOf(data); if (i >= 0) { let n = 1; while (i + n < li.length && (li[i + n] === "\x1b[201~" || li[i + n] === "\r") && n < 3) n++; li.splice(i, n); const at = lateInputsAt.get(agentPath); if (at) at.splice(i, n); } if (!li.length) { lateInputs.delete(agentPath); lateInputsAt.delete(agentPath); } }
         });
         return;
       }

@@ -194,6 +194,151 @@ t("a failed process start probe is cached for 60 s and still means unknown", () 
   } finally { cp.execFileSync = real; Date.now = realNow; }
 });
 
+const mainSrc = () => fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf-8").replace(/\r\n/g, "\n");
+function cutMain(from, to) {
+  const m = mainSrc(), i = m.indexOf(from), j = m.indexOf(to, i);
+  assert.ok(i >= 0 && j > i, from);
+  return m.slice(i, j + to.length);
+}
+// runs a piece of the real main.js with the given names in scope
+const runMain = (code, scope, result) => new Function(...Object.keys(scope), code + "\nreturn " + result + ";")(...Object.values(scope));
+// the real one-copy block, reading the mock registry
+function oneCopyBlock(listing, logs) {
+  const handlers = {}, win = { isDestroyed: () => false, webContents: {} };
+  const env = { AGENT_DESKTOP_SESSIONS_DIR: sessionsDir, AGENT_DESKTOP_SESSION_OWNER_DIR: ownerDir };
+  const api = runMain(cutMain("const takenOver = new Map()", "\n// Dispatches a fresh background agent for this cwd"), {
+    require: (id) => (id === "./agentChannel" ? ch : require(id)), process: { env }, testMode: { TEST_MODE: false }, app: {}, path,
+    ptySessions: new Map(), agentListCache: { agents: listing }, dispatchKey: (c) => path.resolve(c).toLowerCase(),
+    logStuckWatchdog: (l) => logs.push(l), listAgents: () => [{ path: agent }], sessionCwdFor: (p) => path.join(p, ".claude-session"),
+    ipcMain: { handle: (name, f) => { handlers[name] = f; } }, mainWindow: win, dupSpawn: () => ({}),
+    listLiveCopies: async (s, e, cwd) => listing.filter((a) => a.kind === "background" && a.pid && a.cwd === cwd),
+  }, "{ foreignOwnerNow }");
+  return { handlers, event: { sender: win.webContents }, foreignOwnerNow: api.foreignOwnerNow };
+}
+const desktopChat = () => { reset([{ pid: process.pid, sessionId: "desk", status: "busy", statusUpdatedAt: Date.now() }], { sessionId: "desk", pid: process.pid, beat: Date.now() / 1000, human_at: Date.now() / 1000 - 60 }); };
+
+t("Take over works with the listing as the CLI returns it: the outside chat is in it too", async () => {
+  const cwd = path.join(agent, ".claude-session");
+  const listing = [
+    { kind: "interactive", pid: process.pid, sessionId: "desk", cwd: agent, status: "busy" },
+    { kind: "interactive", pid: process.pid, sessionId: "desk", cwd, status: "busy" },
+    { kind: "background", sessionId: "desk", cwd, state: "done" }, // an old pid-less job of the same conversation
+    { kind: "background", pid: 4242, sessionId: "adcopy", cwd },
+  ];
+  desktopChat();
+  assert.ok(ch.liveForeignOwner(agent, { sessionsDir, ownerDir, projectsDir, startOf: () => null, adCopies: [listing[0], listing[1]] }), "an interactive entry is never ours");
+  assert.ok(ch.liveForeignOwner(agent, { sessionsDir, ownerDir, projectsDir, startOf: () => null, adCopies: [{ kind: "background", pid: process.pid, sessionId: "desk", cwd: path.join(tmp, "ws", "Beta") }] }), "another folder's copy is not ours");
+  const logs = [], b = oneCopyBlock(listing, logs);
+  assert.ok(await b.handlers["foreign-owner-check"](b.event, { agentPath: agent }), "blocked before");
+  assert.strictEqual(b.handlers["foreign-owner-take-over"](b.event, { agentPath: agent }), true);
+  assert.ok(logs.some((l) => /TAKE OVER .*\(1 outside chat/.test(l)), logs.join("\n"));
+  assert.strictEqual(await b.handlers["foreign-owner-check"](b.event, { agentPath: agent }), null, "free after take over");
+  assert.strictEqual(b.foreignOwnerNow(cwd), null);
+});
+
+t("an automatic resume waits while the agent is live elsewhere and is neither marked nor charged", async () => {
+  let elsewhere = true, halt;
+  const resumed = [], retried = [], budget = [];
+  const run = () => runMain(cutMain("function resumeHeldElsewhere(", "\n}\n") + cutMain("async function checkForHaltedTurns()", "\n}\n"), {
+    ptySessions: new Map([["a", { proc: {}, sessionCwd: "a" }]]), getSessionActivity: () => null, getHaltInfo: () => halt, haltTracking: new Map(),
+    serverRetryBudget: new Map(), logStuckWatchdog: () => {}, notifyHalt: () => {}, SERVER_ERROR_MAX_HALT_AGE_MS: 7200000, SERVER_ERROR_RETRY_DELAY_MS: 0,
+    SERVER_ERROR_MAX_RETRIES: 3, SERVER_ERROR_RETRY_WINDOW_MS: 1800000, RATE_LIMIT_AUTO_CONTINUE_BUFFER_MS: 0, mainWindow: null,
+    takeServerRetryBudget: () => { budget.push(1); return budget.length; }, retryAfterServerError: () => retried.push(1), autoContinueSession: () => resumed.push(1),
+    foreignOwnerNow: () => (elsewhere ? { pid: 1 } : null),
+  }, "checkForHaltedTurns");
+  for (const h of [{ kind: "server_error", timestamp: new Date().toISOString() }, { kind: "rate_limit", timestamp: new Date().toISOString(), resetsAt: Date.now() - 1000 }]) {
+    halt = h; elsewhere = true;
+    const check = run();
+    await check(); await check();
+    assert.strictEqual(resumed.length + retried.length, 0, h.kind);
+    if (h.kind === "server_error") assert.strictEqual(budget.length, 0, "no budget spent");
+    elsewhere = false;
+    await check(); await check();
+    assert.strictEqual(h.kind === "server_error" ? retried.length : resumed.length, 1, h.kind + " resumes once, after the other chat is gone");
+    resumed.length = retried.length = 0;
+  }
+});
+
+t("repeated refused reconnects never renew held input: it expires 10 minutes after it was typed", async () => {
+  const realNow = Date.now;
+  let at = 1000000;
+  Date.now = () => at;
+  try {
+    const ptySessions = new Map(), seen = [];
+    let during = null;
+    const start = async (p) => { const ph = ptySessions.get(p); seen.push(ph.pendingInput.slice()); if (during) { ph.pendingInput.push(during); during = null; } throw new Error("ONE-COPY: refused"); };
+    const h = runMain([cutMain("const lateInputs = new Map()", "const foreignHeldInput = new Set();"), cutMain("function dropPlaceholder(", "\n}\n"),
+      "const hooks = {" + cutMain("  reconnect: async (agentPath, size) => {", "\n  },\n") + "};"].join("\n"),
+    { ptySessions, startTerminalSession: start, sessionCwdFor: (p) => p, logStuckWatchdog: () => {} },
+    "{ hooks, holdLateInput, dropPlaceholder, takeLateInputs, claimTakenTimes, lateInputs }");
+    const attempt = () => assert.rejects(h.hooks.reconnect("a"), /refused/);
+    h.holdLateInput("a", "old");
+    for (let i = 1; i <= 9; i++) { at += 60000; if (i === 6) during = "newer"; await attempt(); }
+    assert.deepStrictEqual(h.lateInputs.get("a"), ["old", "newer"]);
+    at += 2 * 60000; await attempt(); // 11 minutes after "old", 5 after "newer"
+    assert.deepStrictEqual(seen[seen.length - 1], ["newer"]);
+    for (let i = 0; i < 360; i++) { at += 60000; await attempt(); }
+    assert.deepStrictEqual(seen[seen.length - 1], []);
+    assert.ok(!h.lateInputs.has("a"));
+    // the tab-open path: held input first, then what was typed during this start; each keeps its own time
+    h.holdLateInput("a", "held");
+    at += 8 * 60000;
+    const ph = { starting: true, pendingInput: ["typed"] };
+    ptySessions.set("a", ph);
+    ph.pendingInput.unshift(...h.takeLateInputs("a")); ph.heldAt = h.claimTakenTimes("a");
+    h.dropPlaceholder("a");
+    assert.deepStrictEqual(h.lateInputs.get("a"), ["held", "typed"]);
+    at += 3 * 60000;
+    assert.deepStrictEqual(h.takeLateInputs("a"), ["typed"]);
+    // a start refused at the tab (nothing taken): newer input is queued after the older one
+    h.holdLateInput("a", "first");
+    at += 60000;
+    ptySessions.set("a", { starting: true, pendingInput: ["second"] });
+    h.dropPlaceholder("a");
+    assert.deepStrictEqual(h.lateInputs.get("a"), ["first", "second"]);
+  } finally { Date.now = realNow; }
+});
+
+t("a one-copy refusal does not count towards keep-going's give-up", async () => {
+  const deliver = runMain(cutMain("function deliverToAgentVerified(", "\n    const HD = require") .replace(/\n    const HD = require$/, "\n}"), {
+    testMode: { TEST_MODE: false }, testGuard: {}, foreignOwnerNow: () => ({ pid: 1 }), sessionCwdFor: (p) => p, logStuckWatchdog: () => {},
+  }, "deliverToAgentVerified");
+  const r = await deliver("a", "text", "nudge");
+  assert.ok(r.delivered === false && r.refusedOnly === true && r.foreignOwner === true, JSON.stringify(r));
+});
+
+t("keep-alive sweep: live elsewhere AND a copy waiting for MCP approval - nothing is started; each alone holds too", async () => {
+  const { pendingMcpApproval } = require("../src/approvalHold");
+  const cwd = path.join(agent, ".claude-session"), jobsDir = path.join(tmp, "jobs"), created = Date.now() - 60000;
+  fs.mkdirSync(path.join(jobsDir, "aaaaaaaa"), { recursive: true });
+  fs.writeFileSync(path.join(jobsDir, "aaaaaaaa", "state.json"), JSON.stringify({ state: "blocked", needs: "approve 1 new project MCP server (x)", createdAt: new Date(created).toISOString() }));
+  const mcp = path.join(agent, ".mcp.json");
+  fs.writeFileSync(mcp, "{}"); fs.utimesSync(mcp, new Date(created - 60000), new Date(created - 60000));
+  const waiting = { id: "aaaaaaaa", kind: "background", cwd, state: "blocked", startedAt: created };
+  async function sweep(outside, pending) {
+    if (outside) desktopChat(); else reset([]);
+    const logs = [], started = [];
+    const listing = pending ? [waiting] : [];
+    if (outside) listing.push({ kind: "interactive", pid: process.pid, sessionId: "desk", cwd: agent, status: "busy" });
+    const run = runMain(cutMain("async function ensureAllAgentsBackgroundedImpl(", "\n}\n"), {
+      testMode: { liveAgentsPermitted: () => true }, logStuckWatchdog: (l) => logs.push(l), listAgents: () => [{ path: agent, folderName: "Alpha" }],
+      resolveClaudeExecutable: () => "claude", CLAUDE_AUTOUPDATER_DISABLE_ENV: {}, stopEmptyDuplicateAgents: async () => {}, countCliClaudeProcesses: async () => 0,
+      SWEEP_MAX_DISPATCHES: 4, fs, path, app: {}, sessionCwdFor: (p) => path.join(p, ".claude-session"), findAliveBackgroundAgent: async () => undefined,
+      pendingMcpApproval: (agents, c) => pendingMcpApproval(agents, c, { jobsDir }), listBackgroundAgents: async () => listing,
+      foreignOwnerNow: oneCopyBlock(listing, logs).foreignOwnerNow, dispatchedRecently: () => false, DISPATCH_GRACE_MS: 90000,
+      dispatchBackgroundAgent: async () => { started.push(1); return "bbbbbbbb"; }, clearAgentUntrusted: () => {}, setConversationTitle: () => {}, ENSURE_AGENTS_ALIVE_STAGGER_MS: 0,
+    }, "ensureAllAgentsBackgroundedImpl");
+    await run();
+    assert.ok(!logs.some((l) => / failed: /.test(l)), logs.join("\n"));
+    return { started: started.length, log: logs.join("\n") };
+  }
+  let r = await sweep(true, true); assert.strictEqual(r.started, 0); assert.ok(/live outside Agent Desktop - not dispatching/.test(r.log), r.log);
+  r = await sweep(false, true); assert.strictEqual(r.started, 0); assert.ok(/waits for MCP server approval/.test(r.log), r.log);
+  r = await sweep(true, false); assert.strictEqual(r.started, 0);
+  r = await sweep(false, false); assert.strictEqual(r.started, 1);
+  fs.unlinkSync(mcp);
+});
+
 (async () => {
   for (const [name, fn] of tests) { n++; try { await fn(); } catch (e) { fails++; console.error("FAIL " + name + "\n  " + (e.stack || e.message)); } }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temp */ }
