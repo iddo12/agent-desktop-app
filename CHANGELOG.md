@@ -1,4 +1,4 @@
-## v1.188.0 - History = days -> sessions titled with start-end time -> a replay that looks like the live chat (2026-12-04, Security; Iddo yes in chat 4 Dec: merge, test, restart; built as v1.185.0 on branch feat/history-sessions, brought onto main 1.186.0; rollback: git revert -m 1 of the merge)
+## v1.188.0 - History = days -> sessions titled with start-end time -> a replay that looks like the live chat (2026-12-04, Security; Iddo yes in chat 4 Dec: merge, test, restart; built as v1.185.0 on branch feat/history-sessions, brought onto main 1.186.0; rollback: git revert -m 2 78556ac)
 - src/historySessions.js + src/renderer/history-chat.js; KEEP IN STEP: a new block type added to renderChatBlocks must be added to history-chat.js drawBlock too. Test tests/historySessions.test.js.
 
 ## v1.181.0 - My Research replies get ids and READ/ANSWERED state (2026-11-30, Security; Iddo: every answered reply must reach its agent)
