@@ -85,7 +85,7 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     const st = L.effectiveStatus(it, s.approvals);
     let text = "";
     if (!it.sealed && it.path) text = noteOf(it, s.sealedPaths) || "";
-    return { ok: true, item: { id: it.id, kind: it.kind, sub: it.sub, status: st, sealed: it.sealed }, text: L.cleanText(text, MAX_NOTE_BYTES) || it.title, full: L.cleanText(text.replace(/\r\n?/g, "\n"), MAX_NOTE_BYTES), message: L.buildMessage(it, text || it.title), retry: !!(s.approvals[it.id] && s.approvals[it.id].to_other && st === "approved"), hash: it.hash, defaultAgent: opts().defaultAgent };
+    return { ok: true, item: { id: it.id, kind: it.kind, sub: it.sub, status: st, sealed: it.sealed }, text: L.cleanText(text, MAX_NOTE_BYTES) || it.title, full: L.cleanText(text.replace(/\r\n?/g, "\n"), MAX_NOTE_BYTES), message: L.buildMessage(it, text || it.title), retry: !!(s.approvals[it.id] && s.approvals[it.id].to_other && st === "approved"), hash: it.hash, defaultAgent: opts().defaultAgent, changed: st === "sent" && L.changedSinceApproval(it, s.approvals) };
   });
   // Notes are read ONLY as a plain file name directly inside <intakeDir>/pending_commands (never cwd-relative, never a sealed item's file, never a link),
   // or, once the watcher has moved a released note on, directly inside a known agent's capture_inbox (releasedNote below).

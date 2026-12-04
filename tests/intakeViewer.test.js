@@ -147,3 +147,14 @@ require("../src/intake/main-intake").init({
   fs.rmSync(root, { recursive: true, force: true });
   console.log("intakeViewer.test.js: all passed" + (junction ? "" : " (junction case skipped)"));
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// a sent item whose note no longer matches the approval stays sent and is flagged
+{
+  const L = require("../src/intake/intakeLogic");
+  const it = { id: "capture/x", status: "sent", hash: "NEW", legacyHash: "OLD" };
+  const ap = { "capture/x": { id: "capture/x", action: "approve", hash: "APPROVED", hv: 2 } };
+  assert.strictEqual(L.effectiveStatus(it, ap), "sent");
+  assert.strictEqual(L.changedSinceApproval(it, ap), true);
+  assert.strictEqual(L.changedSinceApproval(Object.assign({}, it, { hash: "APPROVED" }), ap), false);
+  assert.strictEqual(L.changedSinceApproval(it, { "capture/x": { action: "approve", hash: "OLD" } }), false);
+}

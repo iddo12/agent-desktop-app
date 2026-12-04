@@ -60,6 +60,13 @@ function foldApprovals(records) {
   return map;
 }
 
+// true when the text on this PC is no longer the text that was approved (edited, moved or unreadable after release): the view must say so
+function changedSinceApproval(item, approvals) {
+  const a = approvals && approvals[item.id];
+  if (!a || a.action !== "approve" || !a.hash || !item.hash) return false;
+  return !(a.hash === item.hash || (!a.hv && a.hash === item.legacyHash));
+}
+
 // Our own record wins over what the index says: the watcher cannot mark something approved by itself.
 function effectiveStatus(item, approvals) {
   const a = approvals && approvals[item.id];
@@ -127,4 +134,4 @@ const footer = (item) => "\n(From Iddo, approved on the PC in Agent Desktop Inta
 // the message exactly as it was built before cleanText: only used to keep approvals given then from falling back to pending
 const legacyMessage = (item, body) => clip(body || item.legacyTitle || item.title, 4000).trim() + footer(item);
 
-module.exports = { STATUSES, TABS, foldIndex, foldApprovals, effectiveStatus, summarize, decide, buildMessage, legacyMessage, cleanText, sha256 };
+module.exports = { STATUSES, TABS, foldIndex, foldApprovals, effectiveStatus, summarize, decide, buildMessage, legacyMessage, cleanText, changedSinceApproval, sha256 };

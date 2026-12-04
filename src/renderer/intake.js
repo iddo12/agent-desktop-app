@@ -414,6 +414,7 @@
       const readOnly = row.status === "sent" || row.status === "approved";
       txt.dir = "auto";
       txt.textContent = row.sealed ? "Kept on this PC. Not sent anywhere." : ((readOnly && r.full) || r.message || r.text || "(no text)");
+      if (r.changed) card.append(el("p", "in-note in-warn", "The note on this PC no longer matches what you approved (edited or moved after sending). The text shown may differ from what was delivered."));
       if (!row.sealed && row.status === "sent" && !r.full) card.append(el("p", "in-note in-warn", "Only the short title is shown: the full note could not be read from where the PC put it."));
       if (row.sealed || row.status === "sent" || row.status === "rejected" || row.status === "approved") { if (row.status === "approved") { card.append(el("p", "in-note", r.retry ? "Approved, but the agent did not confirm receipt." : "Approved. The watcher delivers it within a minute.")); if (r.retry) { const rb = el("button", "in-btn in-go", "Try delivering again"); rb.type = "button"; rb.addEventListener("click", () => { rb.disabled = true; api.decide(row.id, "approve", "", r.hash).then((d) => { say(d && d.sent ? "Delivered." : (d && d.reason) || "That did not work."); S.openId = null; refresh(); }).catch(() => { rb.disabled = false; }); }); card.append(rb); } } return; }
       card.append(el("p", "in-note", "Nothing has been sent. This goes out only if you approve it here."));
