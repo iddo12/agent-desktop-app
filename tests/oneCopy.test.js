@@ -158,7 +158,45 @@ t("main and renderer are wired", () => {
   assert.ok(read("renderer", "index.html").indexOf("foreign-owner.js") < read("renderer", "index.html").indexOf('"renderer.js"'));
 });
 
-for (const [name, fn] of tests) { n++; try { fn(); } catch (e) { fails++; console.error("FAIL " + name + "\n  " + (e.stack || e.message)); } }
-try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temp */ }
-console.log(`oneCopy: ${n - fails}/${n} passed`);
-if (fails) process.exit(1);
+t("a failed start-terminal keeps the held input for the next start", async () => {
+  const m = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf-8").replace(/\r\n/g, "\n");
+  const cut = (from, to) => { const i = m.indexOf(from), j = m.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return m.slice(i, j + to.length); };
+  const code = [cut("const lateInputs = new Map()", "const foreignHeldInput = new Set();"), cut("function dropPlaceholder(", "\n}\n"),
+    cut('ipcMain.handle("start-terminal"', "return { alreadyRunning: false };\n});")].join("\n");
+  const ptySessions = new Map(), seen = [];
+  let handler, fail = true;
+  const start = async (p) => { seen.push(ptySessions.get(p).pendingInput.slice()); if (fail) throw new Error("dispatch failed"); };
+  const held = new Function("ipcMain", "ptySessions", "testMode", "sessionCwdFor", "foreignOwnerForCwd", "startTerminalSession", "logStuckWatchdog", "connHealth",
+    code + "; return { lateInputs, foreignHeldInput };")({ handle: (name, f) => { handler = f; } }, ptySessions, { liveAgentsPermitted: () => true }, (p) => p, async () => null, start, () => {}, {});
+  held.foreignHeldInput.add("a");
+  const run = handler({}, { agentPath: "a" });
+  ptySessions.get("a").pendingInput.push("hello");
+  await assert.rejects(run, /dispatch failed/);
+  assert.ok(!ptySessions.has("a"));
+  assert.deepStrictEqual(held.lateInputs.get("a"), ["hello"]);
+  fail = false;
+  await handler({}, { agentPath: "a" });
+  assert.deepStrictEqual(seen[1], ["hello"]);
+});
+t("a failed process start probe is cached for 60 s and still means unknown", () => {
+  if (process.platform !== "win32") return;
+  const cp = require("child_process"), real = cp.execFileSync, realNow = Date.now;
+  let calls = 0, at = realNow();
+  cp.execFileSync = () => { calls++; throw new Error("timeout"); };
+  Date.now = () => at;
+  try {
+    assert.strictEqual(ch.processStart(4242421), null);
+    at += 59 * 1000; assert.strictEqual(ch.processStart(4242421), null);
+    assert.strictEqual(calls, 1);
+    reset([{ pid: 4242421, status: "busy", statusUpdatedAt: at, procStart: "134000000000000000" }]);
+    assert.ok(find({ now: at, startOf: undefined }), "unknown = same process");
+    at += 2000; ch.processStart(4242421); assert.strictEqual(calls, 2);
+  } finally { cp.execFileSync = real; Date.now = realNow; }
+});
+
+(async () => {
+  for (const [name, fn] of tests) { n++; try { await fn(); } catch (e) { fails++; console.error("FAIL " + name + "\n  " + (e.stack || e.message)); } }
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temp */ }
+  console.log(`oneCopy: ${n - fails}/${n} passed`);
+  if (fails) process.exit(1);
+})();

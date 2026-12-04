@@ -57,7 +57,7 @@ function processStart(pid) {
     const out = String(require("child_process").execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd], { windowsHide: true, timeout: 5000 })).trim();
     if (/^\d+$/.test(out)) v = out;
   } catch (e) { /* unknown */ }
-  if (v !== null) startCache.set(n, { v, at: Date.now() });
+  startCache.set(n, { v, at: Date.now() }); // unknown (null) too: a failing probe blocks the main thread for up to 5 s
   return v;
 }
 // same test as the guard: unknown = same process; a reused pid starts much later than 2 s

@@ -5418,7 +5418,9 @@ ipcMain.handle("start-terminal", async (event, { agentPath, cols, rows, knownAge
     // removes the guessing entirely.
     await startTerminalSession(agentPath, sessionCwd, cols, rows, knownAgentId || undefined, false, false, "start-terminal");
   } catch (e) {
-    ptySessions.delete(agentPath);
+    // v1.190.0: a failed start keeps the held input; the next start (or reconnect) replays it, 10 minute limit
+    dropPlaceholder(agentPath);
+    if (lateInputs.has(agentPath)) foreignHeldInput.add(agentPath);
     // v1.67.0: an attach timeout on a tab open is retried in the background too (find/dispatch failures are not).
     if (/\[attach stage/.test(e && e.message)) { try { connHealth.onAttachFailed(agentPath, e.message, { cols, rows }); } catch (e2) {} }
     throw e;
