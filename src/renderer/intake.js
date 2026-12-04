@@ -66,7 +66,7 @@
     for (const [id, label] of TABS) {
       const b = el("button", "in-tab" + (S.tab === id ? " active" : ""), label + " " + (id === "all" ? c.all + (S.msgs ? S.msgs.total : 0) : id === "msgs" ? (S.msgs ? S.msgs.total : 0) : id === "history" ? (S.hist && S.hist.data ? S.hist.data.total : "") : c[id] || 0));
       b.type = "button"; b.setAttribute("role", "tab");
-      b.addEventListener("click", () => { S.tab = id; S.pendingOnly = false; render(); });
+      b.addEventListener("click", () => { closeMsg(); S.openId = null; S.tab = id; S.pendingOnly = false; render(); });
       tabsHost.append(b);
     }
     if (SEALED_TABS[S.tab] && !S.sealedOpen[S.tab]) {
@@ -167,6 +167,7 @@
   function closeMsg() {
     const V = S.msg; if (!V) return;
     V.dead = true; S.msg = null;
+    api.historyMediaStop().catch(() => {});
     for (const m of V.node.querySelectorAll("video, audio")) { m.pause(); m.removeAttribute("src"); m.load(); }
     for (const u of V.urls) URL.revokeObjectURL(u);
     V.node.remove();
@@ -237,7 +238,8 @@
       if (files.length) media.append(el("b", "", files.length + (files.length === 1 ? " attachment" : " attachments")));
       for (const f of files) {
         const c = fileCard(V, f); media.append(c.card);
-        if (f.kind === "image" || f.kind === "audio" || f.kind === "video") { c.slot.append(el("p", "in-note", "Loading…")); list.push({ f, slot: c.slot }); }
+        if ((f.kind === "image" || f.kind === "audio" || f.kind === "video") && f.inline === false) c.slot.append(el("p", "in-note", "Too large to show here. Use Open file."));
+        else if (f.kind === "image" || f.kind === "audio" || f.kind === "video") { c.slot.append(el("p", "in-note", "Loading…")); list.push({ f, slot: c.slot }); }
         else c.slot.append(el("p", "in-note", f.kind === "doc" ? "No preview for this type. Use Open file." : "The app does not open this type. Use Show in folder."));
       }
       showMedia(V, list);

@@ -10,6 +10,17 @@ const SEALED_KINDS = ["medical", "health", "nutrition", "food"];
 const HELD_SUBS = ["command", "reminder"];
 const clip = (v, n) => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "").slice(0, n) : "");
 
+// Text a person reads and approves (titles, note bodies): control characters and EVERY Unicode format character (tag block, soft hyphen, zero width,
+// bidi marks) are removed, so what is shown, hashed and delivered holds nothing invisible. Only a zero width joiner between two emoji stays (it makes
+// one emoji out of two). Hebrew needs no RLM/LRM here: the views use dir="auto". (clip above stays as it was: legacyHash depends on it.)
+const EMOJI_ZWJ = /(?<=\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]*)\u200D(?=\p{Extended_Pictographic})/uy;
+function cleanText(v, n) {
+  if (typeof v !== "string") return "";
+  const s = v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/(?!\u200D)\p{Cf}/gu, "");
+  return s.replace(/\u200D/g, (c, i) => { EMOJI_ZWJ.lastIndex = i; return EMOJI_ZWJ.test(s) ? c : ""; }).slice(0, n);
+}
+const HASH_VERSION = 2;   // approvals written with cleanText carry hv; older records (no hv) may match the old cleaning (item.legacyHash)
+
 // lines/events -> folded, validated item list. Malformed events are skipped; a later event for the same id replaces the earlier one.
 function foldIndex(events) {
   const by = new Map();
@@ -28,7 +39,8 @@ function foldIndex(events) {
       id, kind, sub, sealed, sealedPaths,
       status: STATUSES.includes(e.status) ? e.status : (prev.status || "new"),
       created: clip(String(e.created || prev.created || ""), 40),
-      title: sealed ? "" : clip(String(e.title || prev.title || ""), 300),
+      title: sealed ? "" : cleanText(String(e.title || prev.legacyTitle || ""), 300),
+      legacyTitle: sealed ? "" : clip(String(e.title || prev.legacyTitle || ""), 300),
       path: sealed ? "" : clip(String(e.path || prev.path || ""), 500),
       suggestedAgent: sealed ? "" : clip(String(e.suggested_agent || prev.suggestedAgent || ""), 80),
       verified: e.verified === true,
@@ -53,8 +65,10 @@ function effectiveStatus(item, approvals) {
   const a = approvals && approvals[item.id];
   if (a && a.action === "reject") return "rejected";
   if (item.status === "rejected") return "rejected";
+  // released by the watcher after our own approval (it delivers those itself): sent stays sent, even if the agent later edits or moves the note
+  if (a && a.action === "approve" && a.hash && !a.to_other && item.status === "sent") return "sent";
   // an approval is bound to the exact content it was given for: if the item changed since (hash differs or missing), it is pending again
-  const bound = a && a.action === "approve" && (a.delivered === true || (typeof a.hash === "string" && a.hash && (!item.hash || a.hash === item.hash)));
+  const bound = a && a.action === "approve" && (a.delivered === true || (typeof a.hash === "string" && a.hash && (!item.hash || a.hash === item.hash || (!a.hv && a.hash === item.legacyHash))));
   if (a && a.action === "approve" && !bound) return item.held || item.status === "pending_approval" ? "pending_approval" : "new";
   if (a && a.action === "approve") return item.status === "sent" ? "sent" : (a.delivered === true ? "sent" : "approved");
   if (item.held) return "pending_approval";   // held until WE record an approval, whatever the index claims
@@ -91,13 +105,13 @@ function decide(req, item, approvals, opts, nowIso) {
   if (st === "rejected") return { ok: false, reason: "Rejected items cannot be approved." };
   if (st === "approved") {
     const ap = approvals && approvals[item.id];
-    if (ap && ap.to_other && ap.to && ap.hash === item.hash && req.hash === item.hash) return { ok: true, retry: true, record: ap, deliver: { agent: ap.to } };   // approved here, delivery never confirmed: try again, no new record
+    if (ap && ap.to_other && ap.to && (ap.hash === item.hash || (!ap.hv && ap.hash === item.legacyHash)) && req.hash === item.hash) return { ok: true, retry: true, record: ap, deliver: { agent: ap.to } };   // approved here, delivery never confirmed: try again, no new record
     return { ok: false, reason: "Already approved." };
   }
   if (typeof req.hash !== "string" || !req.hash) return { ok: false, reason: "Open the item again before approving it." };
   if (req.hash !== item.hash) return { ok: false, reason: "This item changed since you opened it. Open it again to review." };
   if (opts && opts.requireVerified && !item.verified) return { ok: false, reason: "Not from your phone: it cannot be approved." };
-  const rec = { id: item.id, action: "approve", at: nowIso, hash: item.hash };
+  const rec = { id: item.id, action: "approve", at: nowIso, hash: item.hash, hv: HASH_VERSION };
   const to = typeof req.to === "string" ? req.to.trim() : "";
   if (!to && !(opts && opts.defaultAgent)) return { ok: false, reason: "Pick an agent to send to (or set intakeDefaultAgent in Setup)." };
   if (to && to !== (opts && opts.defaultAgent)) { rec.to = to; rec.to_other = true; return { ok: true, record: rec, deliver: { agent: to } }; }
@@ -107,7 +121,10 @@ function decide(req, item, approvals, opts, nowIso) {
 // The text an agent receives when AD itself delivers (to_other). Plain, says it was approved on the PC.
 const sha256 = (t) => require("crypto").createHash("sha256").update(String(t), "utf8").digest("hex");
 function buildMessage(item, body) {
-  return clip(body || item.title, 4000).trim() + "\n(From Iddo, approved on the PC in Agent Desktop Intake. Item " + item.id + ".)";
+  return cleanText(body || item.title, 4000).trim() + footer(item);
 }
+const footer = (item) => "\n(From Iddo, approved on the PC in Agent Desktop Intake. Item " + item.id + ".)";
+// the message exactly as it was built before cleanText: only used to keep approvals given then from falling back to pending
+const legacyMessage = (item, body) => clip(body || item.legacyTitle || item.title, 4000).trim() + footer(item);
 
-module.exports = { STATUSES, TABS, foldIndex, foldApprovals, effectiveStatus, summarize, decide, buildMessage, sha256 };
+module.exports = { STATUSES, TABS, foldIndex, foldApprovals, effectiveStatus, summarize, decide, buildMessage, legacyMessage, cleanText, sha256 };

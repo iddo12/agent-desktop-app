@@ -350,6 +350,7 @@ contextBridge.exposeInMainWorld("api", {
     historyThumbs: (agent, id) => ipcRenderer.invoke("intake-history-thumbs", { agent, id }),
     historyOpen: (agent, id, name) => ipcRenderer.invoke("intake-history-open", { agent, id, name }),
     historyMedia: (agent, id, name) => ipcRenderer.invoke("intake-history-media", { agent, id, name }),
+    historyMediaStop: () => ipcRenderer.invoke("intake-history-media-stop"),
     historyReveal: (agent, id, name) => ipcRenderer.invoke("intake-history-reveal", { agent, id, name }),
     historyComment: (agent, id, note) => ipcRenderer.invoke("intake-history-comment", { agent, id, note }),
     decideMessages: (ids, action, notes, edits) => ipcRenderer.invoke("intake-message-decide", { ids, action, notes, edits }),

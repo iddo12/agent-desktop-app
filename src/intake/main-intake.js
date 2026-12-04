@@ -12,7 +12,7 @@ const MAX_DECIDE_IDS = 200, MAX_NOTE_CHARS = 2000, MAX_THUMB_BYTES = 150 * 1024,
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_NOTE_BYTES = 64 * 1024;
 
-function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agentPathFor, deliverToAgent, listAgentNames, sentLogPath, now, thumbOf, openFile, showFile }) {
+function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agentPathFor, deliverToAgent, listAgentNames, sentLogPath, now, thumbOf, openFile, showFile, inlineMediaMax }) {
   const say = typeof log === "function" ? log : () => {};
   const clock = now || (() => new Date().toISOString());
   const handle = (channel, fn, maxChars) => raw.handle(channel, async (event, arg) => {
@@ -58,7 +58,7 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     for (const id of sent) if (approvals[id]) approvals[id] = Object.assign({}, approvals[id], { delivered: true });
     const items = L.foldIndex(ix.events);
     const sealedPaths = new Set(); for (const i of items) for (const q of i.sealedPaths || []) sealedPaths.add(noteKey(q));
-    for (const it of items) { it.hash = it.sealed ? "" : L.sha256(messageOf(it, sealedPaths)); }
+    for (const it of items) { const note = it.sealed ? null : noteOf(it, sealedPaths); it.hash = it.sealed ? "" : L.sha256(L.buildMessage(it, note || it.title)); it.legacyHash = it.sealed ? "" : L.sha256(L.legacyMessage(it, note)); }
     return { ok: true, items, approvals, empty: ix.empty, sealedPaths };
   };
   function readSent() {
@@ -85,7 +85,7 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     const st = L.effectiveStatus(it, s.approvals);
     let text = "";
     if (!it.sealed && it.path) text = noteOf(it, s.sealedPaths) || "";
-    return { ok: true, item: { id: it.id, kind: it.kind, sub: it.sub, status: st, sealed: it.sealed }, text: text || it.title, full: stripCtl(text, true).replace(/\r\n?/g, "\n"), message: L.buildMessage(it, text || it.title), retry: !!(s.approvals[it.id] && s.approvals[it.id].to_other && st === "approved"), hash: it.hash, defaultAgent: opts().defaultAgent };
+    return { ok: true, item: { id: it.id, kind: it.kind, sub: it.sub, status: st, sealed: it.sealed }, text: L.cleanText(text, MAX_NOTE_BYTES) || it.title, full: L.cleanText(text.replace(/\r\n?/g, "\n"), MAX_NOTE_BYTES), message: L.buildMessage(it, text || it.title), retry: !!(s.approvals[it.id] && s.approvals[it.id].to_other && st === "approved"), hash: it.hash, defaultAgent: opts().defaultAgent };
   });
   // Notes are read ONLY as a plain file name directly inside <intakeDir>/pending_commands (never cwd-relative, never a sealed item's file, never a link),
   // or, once the watcher has moved a released note on, directly inside a known agent's capture_inbox (releasedNote below).
@@ -165,8 +165,8 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     if (!again.ok) return again;
     const it2 = again.items.find((x) => x.id === a.id);
     const st2 = it2 ? L.effectiveStatus(it2, again.approvals) : "";
-    if (!it2 || it2.hash !== d.record.hash || (st2 === "approved" && !d.retry) || st2 === "sent") return { ok: false, reason: "This item changed. Open it again to review." };
-    if (L.sha256(msg) !== d.record.hash || L.sha256(msg) !== a.hash) return { ok: false, reason: "This item changed. Open it again to review." };   // delivered bytes = approved bytes
+    if (!it2 || it2.hash !== a.hash || (st2 === "approved" && !d.retry) || st2 === "sent") return { ok: false, reason: "This item changed. Open it again to review." };
+    if (L.sha256(msg) !== a.hash) return { ok: false, reason: "This item changed. Open it again to review." };   // delivered bytes = approved bytes
     if (!d.retry) writeApproval(d.record);           // the approval is on record BEFORE anything is delivered
     let res = null;
     try { res = await deliverToAgent(ap, msg); } catch (e) { res = null; }
@@ -309,6 +309,21 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
   const imageMime = (b) => (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? "image/jpeg" : b.length > 8 && b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? "image/png"
     : b.length > 6 && /^GIF8[79]a$/.test(b.toString("latin1", 0, 6)) ? "image/gif" : b.length > 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP" ? "image/webp" : "");
   const FILE_NAME_RX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$/;
+  // all pictures / sound / video the viewer loads for ONE item stay within this total; the rest keep the Open file / Show in folder buttons
+  const INLINE_TOTAL_MAX = inlineMediaMax || 200 * 1024 * 1024;
+  const showable = (f) => Object.hasOwn(SHOW_MAX, f.kind) && (f.kind === "image" || Object.hasOwn(PLAY_MIME, f.ext)) && f.size <= SHOW_MAX[f.kind];
+  function inlineNames(it) {
+    const ok = new Set(); let total = 0, listed = 0;
+    for (const n of histNames(it)) {
+      if (n === "message.md" || listed >= HIST_FILES_MAX) continue;
+      const f = histFile(it, n); if (!f) continue;
+      listed++;
+      if (showable(f) && total + f.size <= INLINE_TOTAL_MAX) { total += f.size; ok.add(n); }
+    }
+    return ok;
+  }
+  let mediaGen = 0;   // bumped when the viewer closes: reads still running are dropped and send nothing back
+  handle("intake-history-media-stop", () => { mediaGen++; return { ok: true }; });
   const sameDir = (a, b) => a.toLowerCase() === b.toLowerCase();
   // -> {agent, ap, folder, row} for a delivered row, else null. The agent must be a known agent; the id must be in that agent's own index.
   // ctx (optional, for the search loop): {names, rowById: Map agent -> Map id -> row} computed ONCE per request, so a search does not re-read every agent per row.
@@ -335,7 +350,7 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
       if (ls.isSymbolicLink() || !ls.isFile() || ls.nlink > 1) return null;   // a hard link is a second name for a file that may live anywhere
       if (!sameDir(path.dirname(fs.realpathSync(full)), fs.realpathSync(it.folder))) return null;
       const ext = (name.split(".").pop() || "").toLowerCase();
-      return { full, size: ls.size, ext, kind: /^voice\./i.test(name) && PLAY_MIME[ext] ? "audio" : MEDIA_EXT[ext] || "other" };   // a voice note in a .webm / .3gp box is sound
+      return { full, size: ls.size, ext, kind: /^voice\./i.test(name) && Object.hasOwn(PLAY_MIME, ext) ? "audio" : Object.hasOwn(MEDIA_EXT, ext) ? MEDIA_EXT[ext] : "other" };   // a voice note in a .webm / .3gp box is sound
     } catch (e) { return null; }
   }
   const histRaw = (it) => { const f = histFile(it, "message.md"); const b = f ? readSmall(f.full, 512 * 1024) : null; return b ? stripCtl(b.toString("utf8"), true).replace(/\r\n?/g, "\n") : ""; };
@@ -387,8 +402,8 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
   // one delivered item opened: the full text and its attachment list (names, kinds, sizes). No file contents here.
   handle("intake-history-item", (a) => {
     const it = histItem(a); if (!it) return { ok: false, reason: "That item is gone." };
-    const files = [];
-    for (const n of histNames(it)) { if (n === "message.md" || files.length >= HIST_FILES_MAX) continue; const f = histFile(it, n); if (f) files.push({ name: n, kind: f.kind, bytes: f.size }); }
+    const files = [], inline = inlineNames(it);
+    for (const n of histNames(it)) { if (n === "message.md" || files.length >= HIST_FILES_MAX) continue; const f = histFile(it, n); if (f) files.push({ name: n, kind: f.kind, bytes: f.size, inline: inline.has(n) }); }
     const raw = histRaw(it);
     const unread = !raw && fs.existsSync(path.join(it.folder, "message.md"));
     return { ok: true, text: raw.slice(0, HIST_TEXT_MAX), truncated: raw.length > HIST_TEXT_MAX, unread, files };
@@ -415,15 +430,17 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
   // still the listed file inside this item's folder, size cap). The renderer gets bytes and a MIME type from the table above, never a path.
   handle("intake-history-media", async (a) => {
     const it = histItem(a); if (!it) return { ok: false, reason: "That item is gone." };
-    const f = histFile(it, a.name); if (!f || !SHOW_MAX[f.kind] || (f.kind !== "image" && !PLAY_MIME[f.ext])) return { ok: false, reason: "That file cannot be shown here." };
-    if (f.size > SHOW_MAX[f.kind]) return { ok: false, reason: "Too large to show here. Use Open file." };
+    const gen = mediaGen, closed = { ok: false, reason: "The item was closed." };
+    const f = histFile(it, a.name); if (!f || !Object.hasOwn(SHOW_MAX, f.kind) || (f.kind !== "image" && !Object.hasOwn(PLAY_MIME, f.ext))) return { ok: false, reason: "That file cannot be shown here." };
+    if (f.size > SHOW_MAX[f.kind] || !inlineNames(it).has(a.name)) return { ok: false, reason: "Too large to show here. Use Open file." };
     let h = null;
     try {
       h = await fs.promises.open(f.full, "r");
       const st = await h.stat({ bigint: true }), ls = fs.lstatSync(f.full, { bigint: true });
       if (!st.isFile() || st.nlink > 1n || st.size > BigInt(SHOW_MAX[f.kind]) || ls.isSymbolicLink() || ls.ino !== st.ino || !histItem(a) || !histFile(it, a.name)) return { ok: false, reason: "That file cannot be shown here." };
       const buf = Buffer.alloc(Number(st.size));
-      let off = 0; while (off < buf.length) { const r = await h.read(buf, off, buf.length - off, off); if (!r.bytesRead) break; off += r.bytesRead; }
+      let off = 0; while (off < buf.length && gen === mediaGen) { const r = await h.read(buf, off, Math.min(4 * 1024 * 1024, buf.length - off), off); if (!r.bytesRead) break; off += r.bytesRead; }
+      if (gen !== mediaGen) return closed;
       if (off !== buf.length) return { ok: false, reason: "That file changed while it was read. Open the item again." };
       const mime = f.kind === "image" ? imageMime(buf) : f.kind === "audio" ? PLAY_MIME[f.ext].replace(/^video\//, "audio/") : PLAY_MIME[f.ext];
       if (!mime) return { ok: false, reason: "This is not a picture the app can show. Use Show in folder." };

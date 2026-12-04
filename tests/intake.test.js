@@ -45,7 +45,7 @@ t("approve needs the hash of what was shown", () => {
 t("approval record carries the hash; a changed item is pending again", () => {
   const d = L.decide({ action: "approve", hash: "H" }, get("capture/a"), {}, O, "T");
   assert.strictEqual(d.record.hash, "H");
-  const it = get("capture/a"); it.hash = "CHANGED";
+  const it = get("capture/a"); it.hash = "CHANGED"; it.status = "pending_approval";   // not yet released (released + sent stays sent: intakeViewer.test.js)
   assert.strictEqual(L.effectiveStatus(it, { "capture/a": { id: "capture/a", action: "approve", hash: "H" } }), "pending_approval");
   assert.strictEqual(L.effectiveStatus(get("capture/a"), { "capture/a": { id: "capture/a", action: "approve" } }), "pending_approval");   // no hash = not valid
 });
