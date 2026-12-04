@@ -2419,7 +2419,7 @@ function foreignOwnerForCwd(sessionCwd) {
 const FOREIGN_TAG = "ONE-COPY";
 function foreignOwnerMessage(sessionCwd, o) {
   const where = o.entrypoint === "claude-desktop" ? "a Claude desktop app chat" : "a Claude session outside Agent Desktop";
-  return `${FOREIGN_TAG}: ${path.basename(path.dirname(sessionCwd))} is already live in ${where}${o.name ? ' "' + o.name + '"' : ""} (${o.why === "busy" ? "working now" : "used in the last 30 minutes"}). Nothing was started or sent. Open this agent's tab and choose Take over to use it here.`;
+  return `${FOREIGN_TAG}: ${path.basename(path.dirname(sessionCwd))} is already live in ${where}${o.name ? ' "' + o.name + '"' : ""} (${o.why === "busy" ? "working" : "used in the last 30 minutes"}). Nothing was started or sent. Open this agent's tab and choose Take over to use it here.`;
 }
 function foreignOwnerError(sessionCwd, o) {
   const err = new Error(foreignOwnerMessage(sessionCwd, o));
@@ -2778,13 +2778,14 @@ function dupConfig() { return dupCopies.readConfig(path.join(app.getPath("userDa
 // v1.190.0: while the owner is alive outside Agent Desktop, a background copy of ours that is not the owner is stopped, but only after it was
 // idle for 10 minutes with no background task and no sub-agent (anything unknown = keep). Decided twice, the second time on a fresh listing.
 async function stopNonOwnerCopies(shell, spawnEnv, agent, sessionCwd, live) {
-  if (!foreignOwnerNow(sessionCwd, live)) return live;
+  const outsideOwns = (copies) => { const o = foreignOwnerNow(sessionCwd, copies); return !!o && o.owner === true; }; // only the guard's named owner
+  if (!outsideOwns(live)) return live;
   const ch = require("./agentChannel");
   const decide = (copy) => {
     const dirs = ownerDirs();
     const entry = ch.readRegistry(dirs.sessionsDir).find((d) => (copy.sessionId && d.sessionId === copy.sessionId) || Number(d.pid) === Number(copy.pid));
     let subagents = null;
-    try { subagents = countLiveSubagents(sessionCwd); } catch (e) { subagents = null; }
+    try { subagents = countLiveSubagents(sessionCwd, undefined, undefined, undefined, undefined, copy.sessionId || ""); } catch (e) { subagents = null; }
     return ch.mayStopNonOwner({ copy, entry, ownerRecord: ch.readOwnerRecord(agent.path, dirs.ownerDir), row: copyRows([copy], sessionCwd)[0], subagents, lastHumanInputMs: lastHumanInputAt.get(agent.path), now: Date.now() });
   };
   const left = [];
@@ -2792,7 +2793,7 @@ async function stopNonOwnerCopies(shell, spawnEnv, agent, sessionCwd, live) {
     if (!decide(copy).stop) { left.push(copy); continue; }
     const fresh = await listLiveCopies(shell, spawnEnv, sessionCwd, { fresh: true });
     const again = fresh.find((c) => c.id === copy.id);
-    if (!again || !foreignOwnerNow(sessionCwd, fresh) || !decide(again).stop) { left.push(copy); continue; }
+    if (!again || !outsideOwns(fresh) || !decide(again).stop) { left.push(copy); continue; }
     try {
       await stopCopy(shell, copy.id, spawnEnv);
       logStuckWatchdog(`one-copy: ${agent.folderName} stopped idle non-owner copy ${copy.id} (the agent is live outside Agent Desktop)`);
@@ -3520,6 +3521,7 @@ function takeLateInputs(agentPath) {
   if (Date.now() - (lateInputsAt.get(agentPath) || 0) > 10 * 60 * 1000) { logStuckWatchdog(`late-input: ${agentPath} - dropped ${li.length} queued input chunk(s) older than 10 min`); return []; }
   return li;
 }
+const foreignHeldInput = new Set(); // v1.190.0: agents whose refused start left input in lateInputs
 // v1.67.3: removing a failed "starting" placeholder must keep the input it queued (it is replayed by the next attach)
 function dropPlaceholder(agentPath) {
   const ph = ptySessions.get(agentPath);
@@ -3655,10 +3657,25 @@ function approvalWaitAlerts(now) {
       const lead = approvalToast.pickLead(require("./appConfig").get("roleCoo"), listAgents({ noAvatar: true }), row.agentPath);
       if (!lead) { logStuckWatchdog("approval-toast: no lead agent configured (roleCoo) - note skipped"); continue; }
       logStuckWatchdog(`approval-toast: noting ${path.basename(lead)} that ${path.basename(row.agentPath)} waits`);
-      Promise.resolve(deliverToAgentVerified(lead, approvalToast.leadNote(nameOf(row.agentPath), row), "approval-wait note")).catch((e) => logStuckWatchdog("approval-toast: lead note failed: " + (e && e.message)));
+      sendLeadNote(lead, row.agentPath, approvalToast.leadNote(nameOf(row.agentPath), row));
     } catch (e) { logStuckWatchdog("approval-toast: lead note error: " + (e && e.message)); }
   }
 }
+// v1.190.0: a note refused because the lead agent is live elsewhere is held and retried while that approval still waits (memory only)
+const heldLeadNotes = new Map(); // waiting agentPath -> { lead, text }
+function sendLeadNote(lead, waiting, text) {
+  return Promise.resolve(deliverToAgentVerified(lead, text, "approval-wait note"))
+    .then((r) => { if (r && r.foreignOwner) heldLeadNotes.set(waiting, { lead, text }); })
+    .catch((e) => logStuckWatchdog("approval-toast: lead note failed: " + (e && e.message)));
+}
+setInterval(() => {
+  for (const [waiting, n] of heldLeadNotes) {
+    if (!approvalPending.has(waiting)) { heldLeadNotes.delete(waiting); continue; }
+    if (foreignOwnerNow(sessionCwdFor(n.lead))) continue;
+    heldLeadNotes.delete(waiting);
+    sendLeadNote(n.lead, waiting, n.text);
+  }
+}, 60 * 1000);
 ipcMain.handle("approval-pending-get", (event, { agentPath }) => {
   const p = approvalPending.get(agentPath);
   return p ? { needs: p.needs, since: p.since, promptOnScreen: promptLikelyOpen(agentPath) } : null;
@@ -5381,9 +5398,12 @@ ipcMain.handle("start-terminal", async (event, { agentPath, cols, rows, knownAge
   // v1.190.0: he opened the tab but the agent is live elsewhere: say so and offer take over (neither attach nor start)
   const elsewhere = await foreignOwnerForCwd(sessionCwd).catch(() => null);
   if (elsewhere) {
-    dropPlaceholder(agentPath);
+    dropPlaceholder(agentPath); // anything sent meanwhile moves to lateInputs
+    foreignHeldInput.add(agentPath);
     return { alreadyRunning: false, foreignOwner: { message: foreignOwnerMessage(sessionCwd, elsewhere) } };
   }
+  // v1.190.0: input that arrived while an earlier start was refused goes first into this one (10 minute limit of takeLateInputs)
+  if (foreignHeldInput.delete(agentPath)) { const ph = ptySessions.get(agentPath); if (ph && ph.starting) ph.pendingInput.unshift(...takeLateInputs(agentPath)); }
   try {
     // knownAgentId (set only right after switch-conversation dispatched a
     // specific fresh/resumed session - see the renderer's switchToConversation)

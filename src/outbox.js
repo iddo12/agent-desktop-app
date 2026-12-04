@@ -215,6 +215,7 @@
       if (i.reason === "handoff") return "waiting for the new session (handoff in progress)";
       if (i.reason === "reconnect") return "waiting for reconnect";
       if (i.reason === "starting") return "waiting - the session is starting";
+      if (i.reason === "elsewhere") return "held - this agent is live in another chat. Take over to send it";
       return "waiting - the agent is busy, sent when it is free";
     }
     if (i.justSent) return "just sent - waiting for the agent";

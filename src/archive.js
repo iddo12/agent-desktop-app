@@ -876,7 +876,10 @@ function subagentTailFinished(tailText) { return subagentTailState(tailText) ===
 // is about to read the result and often launches the next one at once (Specs 06:59Z: a tester handed back at 06:59:10, the
 // sweep saw 0 live at 06:59:14, Specs launched the R9 tester at 07:00:32 and the 07:00:56 reset killed it). The sweep defers on
 // recent ones too. `files` lists every file looked at with its state, for the START log line.
-function countLiveSubagents(sessionCwd, nowMs, windowMs, toolWindowMs, graceMs) {
+// v1.190.0: with sessionId, count THAT session's sub-agents and return null on any error (the caller then keeps the copy)
+function countLiveSubagents(sessionCwd, nowMs, windowMs, toolWindowMs, graceMs, sessionId) {
+  const strict = sessionId !== undefined;
+  if (strict && !/^[A-Za-z0-9-]+$/.test(String(sessionId || ""))) return null;
   const now = nowMs == null ? Date.now() : nowMs;
   const win = windowMs == null ? 15 * 60 * 1000 : windowMs;
   const toolWin = toolWindowMs == null ? 3 * 60 * 60 * 1000 : toolWindowMs;
@@ -884,18 +887,19 @@ function countLiveSubagents(sessionCwd, nowMs, windowMs, toolWindowMs, graceMs) 
   const out = { count: 0, newestMs: null, recent: 0, files: [] };
   try {
     let newest = null;
-    for (const jsonlPath of findJsonlFiles(sessionCwd)) {
+    for (const jsonlPath of strict ? [] : findJsonlFiles(sessionCwd)) {
       try { const m = cachedStat(jsonlPath).mtimeMs; if (!newest || m > newest.m) newest = { jsonlPath, m }; } catch (e) { /* skip */ }
     }
-    if (!newest) return out;
-    const dir = path.join(newest.jsonlPath.slice(0, -".jsonl".length), "subagents");
+    if (!strict && !newest) return out;
+    const dir = path.join(strict ? path.join(projectDirFor(sessionCwd), sessionId) : newest.jsonlPath.slice(0, -".jsonl".length), "subagents");
     let names;
-    try { names = fs.readdirSync(dir); } catch (e) { return out; }
+    try { names = fs.readdirSync(dir); } catch (e) { return strict && e.code !== "ENOENT" ? null : out; }
     for (const n of names) {
       if (!n.endsWith(".jsonl")) continue;
       const fp = path.join(dir, n);
       try {
         const st = fs.statSync(fp);
+        if (strict && !st.isFile()) throw new Error("not a file");
         if (now - st.mtimeMs > Math.max(win, toolWin)) continue;
         const len = Math.min(st.size, 65536);
         const buf = Buffer.alloc(len);
@@ -912,9 +916,9 @@ function countLiveSubagents(sessionCwd, nowMs, windowMs, toolWindowMs, graceMs) 
         out.files.push(short + ":" + state + " " + ageS + "s");
         out.count++;
         if (out.newestMs == null || st.mtimeMs > out.newestMs) out.newestMs = st.mtimeMs;
-      } catch (e) { /* gone or unreadable */ }
+      } catch (e) { if (strict) throw e; /* gone or unreadable */ }
     }
-  } catch (e) { return { count: 0, newestMs: null, recent: 0, files: [] }; }
+  } catch (e) { return strict ? null : { count: 0, newestMs: null, recent: 0, files: [] }; }
   return out;
 }
 

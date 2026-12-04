@@ -932,7 +932,9 @@ function startSessionPty(agent, session, cols, rows) {
     session.ownerChecking = true;
     window.ForeignOwner.check(agent, () => startSessionPty(agent, session, cols, rows)).then((blocked) => {
       session.ownerChecking = false;
-      if (!blocked) startSessionPtyNow(agent, session, cols, rows);
+      session.foreignHeld = !!blocked;
+      if (blocked) renderQueue(agent.path);
+      else startSessionPtyNow(agent, session, cols, rows);
     });
     return;
   }
@@ -940,6 +942,7 @@ function startSessionPty(agent, session, cols, rows) {
 }
 function startSessionPtyNow(agent, session, cols, rows) {
   if (session.started) return;
+      session.foreignHeld = false;
       session.started = true;
       session.lastSentCols = cols;
       session.lastSentRows = rows;
@@ -950,6 +953,8 @@ function startSessionPtyNow(agent, session, cols, rows) {
         .then((res) => {
           if (res && res.foreignOwner) { // v1.190.0: nothing was started; queued messages stay queued
             session.started = false;
+            session.foreignHeld = true;
+            renderQueue(agent.path);
             if (knownAgentId) pendingKnownAgentIdByPath.set(agent.path, knownAgentId);
             if (window.ForeignOwner) window.ForeignOwner.show(agent, res.foreignOwner, () => startSessionPty(agent, session, cols, rows));
             return;

@@ -221,6 +221,7 @@
   function reasonFor(ap, se) {
     try { if (window.guardsAgentInFlow && window.guardsAgentInFlow(ap)) return "handoff"; } catch (e) {}
     try { if (window.connHealth && window.connHealth.holding && window.connHealth.holding(ap)) return "reconnect"; } catch (e) {}
+    if (se && se.foreignHeld) return "elsewhere"; // v1.190.0
     if (!se || !se.started) return "starting";
     return "busy";
   }

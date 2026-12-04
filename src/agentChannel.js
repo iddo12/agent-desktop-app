@@ -35,11 +35,69 @@ function resolveAddress(agentPath, sessionsDir) {
 }
 
 // v1.190.0 ONE COPY PER AGENT: is a copy of this agent that Agent Desktop does NOT run alive right now (typically a Claude desktop app
-// chat opened in the agent folder)? `claude agents` kind "background" never shows it. Same rule as the session-owner guard: it counts when
-// its registry status is busy / shell / waiting, or it is the owner named in <ownerDir>\<agent>.json with activity under 30 minutes old.
-// A dead pid never counts; sdk (scripted) sessions and background copies never count. Never reads the sibling *.key files.
+// chat opened in the agent folder or below it)? `claude agents` kind "background" never shows it. Rules follow the session-owner guard:
+// the owner named in <ownerDir>\<agent>.json counts while busy (hook or transcript activity under 6 h) or active under 30 minutes; any other
+// outside session counts only while busy AND active under 30 minutes, and never while the owner is a live Agent Desktop copy.
+// Busy = registry status other than "idle"; without a status, an unanswered main-thread tool call in the transcript.
+// A dead or reused pid never counts; sdk (scripted) sessions and background copies never count. Never reads the sibling *.key files.
 const OWNER_FRESH_MS = 30 * 60 * 1000;
-const BUSY_STATUS = ["busy", "shell", "waiting"];
+const OWNER_BUSY_MAX_MS = 6 * 60 * 60 * 1000;
+const TAIL_BYTES = 6000000;
+
+// FILETIME (string) the process was created, "0" if it is not running, null if it cannot be read
+const startCache = new Map(); // pid -> { v, at }
+function processStart(pid) {
+  const n = Math.floor(Number(pid));
+  if (process.platform !== "win32" || !(n > 0)) return null;
+  const hit = startCache.get(n);
+  if (hit && Date.now() - hit.at < 60 * 1000) return hit.v;
+  let v = null;
+  try {
+    const cmd = `$p = Get-Process -Id ${n} -ErrorAction SilentlyContinue; if (-not $p) { '0' } else { try { [string]$p.StartTime.ToFileTimeUtc() } catch { '?' } }`;
+    const out = String(require("child_process").execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd], { windowsHide: true, timeout: 5000 })).trim();
+    if (/^\d+$/.test(out)) v = out;
+  } catch (e) { /* unknown */ }
+  if (v !== null) startCache.set(n, { v, at: Date.now() });
+  return v;
+}
+// same test as the guard: unknown = same process; a reused pid starts much later than 2 s
+function sameProcess(pid, procStart, startOf) {
+  if (!/^\d+$/.test(String(procStart || ""))) return true;
+  const now = startOf(pid);
+  if (now === null || now === undefined) return true;
+  if (String(now) === "0") return false;
+  const diff = BigInt(now) - BigInt(procStart);
+  return (diff < 0n ? -diff : diff) < 20000000n;
+}
+const onNetwork = (p) => /^[\\/]{2}/.test(p);
+function mtimeOf(p) {
+  if (!p || onNetwork(p)) return 0;
+  try { return fs.statSync(p).mtimeMs; } catch (e) { return 0; }
+}
+// true if the transcript ends with a tool call of the main thread that has no result yet
+function toolRunning(p) {
+  if (!p || onNetwork(p)) return false;
+  let lines;
+  try {
+    const size = fs.statSync(p).size, len = Math.min(size, TAIL_BYTES), buf = Buffer.alloc(len), fd = fs.openSync(p, "r");
+    try { fs.readSync(fd, buf, 0, len, size - len); } finally { fs.closeSync(fd); }
+    lines = buf.toString("utf-8").split("\n");
+  } catch (e) { return false; }
+  const done = new Set();
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const e = JSON.parse(lines[i]);
+      if (e.isSidechain || e.isMeta || (e.type !== "user" && e.type !== "assistant")) continue;
+      const blocks = Array.isArray(e.message.content) ? e.message.content.filter((b) => b && typeof b === "object") : [];
+      if (e.type === "user") {
+        const results = blocks.filter((b) => b.type === "tool_result");
+        if (!results.length) return false; // a prompt: nothing older is still running
+        results.forEach((b) => done.add(b.tool_use_id));
+      } else if (blocks.some((b) => b.type === "tool_use" && !done.has(b.id))) return true;
+    } catch (err) { /* partial line */ }
+  }
+  return false;
+}
 
 function readRegistry(sessionsDir) {
   const out = [];
@@ -51,10 +109,10 @@ function readRegistry(sessionsDir) {
   }
   return out;
 }
-function folderOf(cwd) {
-  let c = norm(cwd);
-  if (path.basename(c) === ".claude-session") c = path.dirname(c);
-  return c;
+// the guard's folder rule: the agent folder itself or anything below it
+function inFolder(cwd, want) {
+  const c = norm(cwd);
+  return c === want || c.startsWith(want + path.sep);
 }
 function readOwnerRecord(agentPath, ownerDir) {
   const dir = ownerDir || path.join(os.homedir(), ".claude", "session_owner");
@@ -65,37 +123,53 @@ function isOwnerEntry(owner, d) {
   if (d.sessionId && owner.sessionId === d.sessionId) return true;
   return Number(owner.pid) === Number(d.pid) && !!owner.procStart && String(owner.procStart) === String(d.procStart);
 }
-function ownerActivityMs(owner, d, now) {
-  const stamps = [Number(owner.beat) * 1000, Number(owner.human_at) * 1000, Number(d.statusUpdatedAt)];
-  const t = String(owner.transcript || "");
-  if (t && !/^[\\/]{2}/.test(t)) { try { stamps.push(fs.statSync(t).mtimeMs); } catch (e) { /* none */ } }
-  return Math.max(0, ...stamps.filter((x) => Number.isFinite(x) && x <= now + 60 * 1000));
-}
-// opts: sessionsDir, ownerDir, now, alive(pid), adCopies (entries of `claude agents --json` that are Agent Desktop's), adPids (its own ptys)
+// opts: sessionsDir, ownerDir, projectsDir, now, alive(pid), startOf(pid), adCopies (entries of `claude agents --json` that are Agent
+// Desktop's), adPids (its own ptys)
 function liveForeignOwners(agentPath, opts = {}) {
   const dir = opts.sessionsDir || path.join(os.homedir(), ".claude", "sessions");
+  const projects = opts.projectsDir || path.join(os.homedir(), ".claude", "projects");
   const now = opts.now || Date.now();
   const alive = opts.alive || pidAlive;
+  const startOf = opts.startOf || processStart;
+  const running = (pid, procStart) => alive(pid) && sameProcess(pid, procStart, startOf);
   const ad = opts.adCopies || [];
   const adPids = new Set((opts.adPids || []).map(Number));
   const adIds = new Set();
   for (const c of ad) { if (c.sessionId) adIds.add(c.sessionId); if (c.pid) adPids.add(Number(c.pid)); }
   const want = norm(agentPath);
   const owner = readOwnerRecord(agentPath, opts.ownerDir);
+  const registry = readRegistry(dir);
+  const isBg = (d) => /^(bg|background|daemon)/i.test(String(d.kind || ""));
+  let ownerIsOurs; // computed only when a non-owner candidate needs it
+  const ownerIsLiveAdCopy = () => {
+    if (ownerIsOurs === undefined) {
+      ownerIsOurs = !!owner && (adIds.has(owner.sessionId) || adPids.has(Number(owner.pid)) || registry.some((d) => isBg(d) && isOwnerEntry(owner, d))) &&
+        !!owner.pid && running(Number(owner.pid), owner.procStart);
+    }
+    return ownerIsOurs;
+  };
+  const within = (ms, ...stamps) => now - Math.max(0, ...stamps.filter((x) => Number.isFinite(x) && x <= now + 60 * 1000)) <= ms;
   const out = [];
-  for (const d of readRegistry(dir)) {
-    if (!d.cwd || folderOf(d.cwd) !== want) continue;
-    if (/^sdk/i.test(String(d.entrypoint || ""))) continue;
-    if (/^(bg|background|daemon)/i.test(String(d.kind || ""))) continue;
+  for (const d of registry) {
+    if (!d.cwd || !inFolder(d.cwd, want)) continue;
+    if (/^sdk/i.test(String(d.entrypoint || "")) || isBg(d)) continue;
     if (adPids.has(Number(d.pid)) || (d.sessionId && adIds.has(d.sessionId))) continue;
     if (!alive(d.pid)) continue;
-    const busy = BUSY_STATUS.includes(String(d.status || ""));
     const named = isOwnerEntry(owner, d);
-    const recent = named && now - ownerActivityMs(owner, d, now) <= OWNER_FRESH_MS;
-    if (!busy && !recent) continue;
+    const transcript = (named && owner.transcript) ? String(owner.transcript)
+      : /^[A-Za-z0-9-]+$/.test(String(d.sessionId || "")) ? path.join(projects, String(d.cwd).replace(/[^A-Za-z0-9-]/g, "-"), d.sessionId + ".jsonl") : "";
+    const busy = d.status ? String(d.status) !== "idle" : toolRunning(transcript);
+    const written = mtimeOf(transcript);
+    let why = null;
+    if (named) {
+      const beat = Number(owner.beat) * 1000, human = Number(owner.human_at) * 1000;
+      if (busy && within(OWNER_BUSY_MAX_MS, beat, human, written)) why = "busy";
+      else if (!busy && within(OWNER_FRESH_MS, beat, human, written, Number(d.statusUpdatedAt))) why = "recent-owner";
+    } else if (busy && within(OWNER_FRESH_MS, written, Number(d.statusUpdatedAt)) && !ownerIsLiveAdCopy()) why = "busy";
+    if (!why || !sameProcess(d.pid, d.procStart, startOf)) continue;
     out.push({
       pid: Number(d.pid), sessionId: String(d.sessionId || d.pid), entrypoint: String(d.entrypoint || ""), name: String(d.name || ""),
-      status: String(d.status || ""), why: busy ? "busy" : "recent-owner", owner: named, humanAt: named ? Number(owner.human_at || 0) * 1000 : 0,
+      status: String(d.status || ""), why, owner: named, humanAt: named ? Number(owner.human_at || 0) * 1000 : 0,
     });
   }
   return out.sort((x, y) => (y.owner ? 1 : 0) - (x.owner ? 1 : 0));
@@ -105,6 +179,7 @@ function liveForeignOwner(agentPath, opts) { return liveForeignOwners(agentPath,
 // Pure: may the sweep stop this Agent Desktop copy because another copy owns the agent? Anything unknown = keep it.
 const NON_OWNER_IDLE_MS = 10 * 60 * 1000;
 function mayStopNonOwner({ copy, entry, ownerRecord, row, subagents, lastHumanInputMs, now }) {
+  if (!ownerRecord || !ownerRecord.sessionId) return { stop: false, reason: "no owner record" };
   if (ownerRecord && ownerRecord.sessionId && (ownerRecord.sessionId === copy.sessionId || (entry && isOwnerEntry(ownerRecord, entry)))) return { stop: false, reason: "this copy is the owner" };
   if (!entry || entry.status !== "idle") return { stop: false, reason: "status unknown or not idle (a background task shows as shell)" };
   if (String(copy.status || "").toLowerCase() === "busy") return { stop: false, reason: "busy" };
@@ -180,4 +255,4 @@ async function send(agentPath, text, sessionsDir, opts) {
   }
 }
 
-module.exports = { liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
+module.exports = { processStart, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
