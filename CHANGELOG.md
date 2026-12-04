@@ -6,6 +6,7 @@
 - Opening the agent's tab shows a bar with Take over (src/renderer/foreign-owner.js); messages sent meanwhile stay queued. Typing into a tab that was already attached is not blocked.
 - Sweep: an Agent Desktop copy that is not the owner is stopped only after 10 idle minutes, registry status idle, no sub-agents.
 - Tests: tests/oneCopy.test.js (mock data, in npm test). A test instance reads only userData/fake-sessions and fake-session-owner. Needs a second review, Confirm-Restart and a full restart.
+- Joined with v1.189.1 (4 Dec, rebased; old tip kept as backup/one-copy-4c84b63): the keep-alive sweep holds for both reasons, live elsewhere is checked first, then the pending MCP approval, both ahead of every dispatch branch. Merging this branch brings v1.189.1 with it. npm test 174/174 files, exit 0.
 
 ## v1.189.1 - Keep-alive sweep waits for a pending MCP server approval instead of starting another copy (2026-12-04, Security; v1.187.0 + v1.187.1 re-applied on main 1.189.0; branch fix/stormguard-approval-hold in E:/Claude work/Security/stormguard_1204/wt, NOT merged, NOT live; rollback: do not merge / git revert)
 - src/approvalHold.js: only the newest pid-less blocked job of the agent folder whose "needs" line asks to approve new MCP server(s); ends after 24 h or when .mcp.json / local settings change. Sweep only. Test tests/approvalHold.test.js (in npm test).
