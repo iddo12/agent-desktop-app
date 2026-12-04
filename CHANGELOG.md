@@ -1,3 +1,12 @@
+## v1.189.0 - Intake: open a delivered phone message and see it all: full text, pictures, playable voice and video (2026-12-04, Security; Iddo's ask 4 Dec; branch feat/intake-item-viewer in E:/Claude work/Security/intake_viewer/wt on main 8b3fdc5 (v1.188.0), NOT merged, NOT live; rollback: do not merge / git revert)
+- Delivered rows (All, Messages to agents, History) open ONE viewer (src/renderer/intake.js openMsg/buildMsg); the comment box moved into it. The viewer node is built once: render() must not rebuild it (a playing video would restart).
+- New IPC intake-history-media (bytes + app-fixed MIME for one listed picture/audio/video; one handle re-checked after open; links and hard links refused; caps 15/20/120 MB) and intake-history-reveal (show in folder). intake-history-open now also allows pdf/txt. Everything else is show-in-folder only; HTML/SVG are never rendered.
+- Intake items with status sent: the released note is read from <known agent>/capture_inbox (releasedNote), so the full text shows. This also feeds the item's approval hash: review before merge.
+- Review fixes: a released note stays sent after our approval even if later edited or moved; every Unicode format character is stripped from titles and note bodies before display/hash/delivery (emoji joiners kept; approvals now carry hv:2, older ones still match the old hash); prototype names are not file types; switching tabs closes the open view; inline media capped at 200 MB per item and running reads dropped on close (IPC intake-history-media-stop).
+- Test mode records opens/reveals in userData/intake-open-stub.jsonl instead of launching. Test tests/intakeViewer.test.js (in npm test).
+- Not viewable yet: media of capture-inbox items and receipts (they live in VoiceCapture folders the app has no setting for).
+- Sandbox with mock agents needs agent_config.json in each agent folder, APPDATA redirected together with USERPROFILE, and AGENT_DESKTOP_TEST_ALLOW_WRITE for the sandbox folder.
+
 ## v1.188.0 - History = days -> sessions titled with start-end time -> a replay that looks like the live chat (2026-12-04, Security; Iddo yes in chat 4 Dec: merge, test, restart; built as v1.185.0 on branch feat/history-sessions, brought onto main 1.186.0; rollback: git revert -m 2 78556ac)
 - src/historySessions.js + src/renderer/history-chat.js; KEEP IN STEP: a new block type added to renderChatBlocks must be added to history-chat.js drawBlock too. Test tests/historySessions.test.js.
 

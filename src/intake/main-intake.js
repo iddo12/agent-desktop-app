@@ -12,7 +12,7 @@ const MAX_DECIDE_IDS = 200, MAX_NOTE_CHARS = 2000, MAX_THUMB_BYTES = 150 * 1024,
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_NOTE_BYTES = 64 * 1024;
 
-function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agentPathFor, deliverToAgent, listAgentNames, sentLogPath, now, thumbOf, openFile }) {
+function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agentPathFor, deliverToAgent, listAgentNames, sentLogPath, now, thumbOf, openFile, showFile, inlineMediaMax }) {
   const say = typeof log === "function" ? log : () => {};
   const clock = now || (() => new Date().toISOString());
   const handle = (channel, fn, maxChars) => raw.handle(channel, async (event, arg) => {
@@ -58,7 +58,7 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     for (const id of sent) if (approvals[id]) approvals[id] = Object.assign({}, approvals[id], { delivered: true });
     const items = L.foldIndex(ix.events);
     const sealedPaths = new Set(); for (const i of items) for (const q of i.sealedPaths || []) sealedPaths.add(noteKey(q));
-    for (const it of items) { it.hash = it.sealed ? "" : L.sha256(messageOf(it, sealedPaths)); }
+    for (const it of items) { const note = it.sealed ? null : noteOf(it, sealedPaths); it.hash = it.sealed ? "" : L.sha256(L.buildMessage(it, note || it.title)); it.legacyHash = it.sealed ? "" : L.sha256(L.legacyMessage(it, note)); }
     return { ok: true, items, approvals, empty: ix.empty, sealedPaths };
   };
   function readSent() {
@@ -84,10 +84,11 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     if (!it) return { ok: false, reason: "That item is gone." };
     const st = L.effectiveStatus(it, s.approvals);
     let text = "";
-    if (!it.sealed && it.path) text = readNote(it.path, s.sealedPaths) || "";
-    return { ok: true, item: { id: it.id, kind: it.kind, sub: it.sub, status: st, sealed: it.sealed }, text: text || it.title, message: L.buildMessage(it, text || it.title), retry: !!(s.approvals[it.id] && s.approvals[it.id].to_other && st === "approved"), hash: it.hash, defaultAgent: opts().defaultAgent };
+    if (!it.sealed && it.path) text = noteOf(it, s.sealedPaths) || "";
+    return { ok: true, item: { id: it.id, kind: it.kind, sub: it.sub, status: st, sealed: it.sealed }, text: L.cleanText(text, MAX_NOTE_BYTES) || it.title, full: L.cleanText(text.replace(/\r\n?/g, "\n"), MAX_NOTE_BYTES), message: L.buildMessage(it, text || it.title), retry: !!(s.approvals[it.id] && s.approvals[it.id].to_other && st === "approved"), hash: it.hash, defaultAgent: opts().defaultAgent, changed: st === "sent" && L.changedSinceApproval(it, s.approvals) };
   });
-  // Notes are read ONLY as a plain file name directly inside <intakeDir>/pending_commands (never cwd-relative, never a sealed item's file, never a link).
+  // Notes are read ONLY as a plain file name directly inside <intakeDir>/pending_commands (never cwd-relative, never a sealed item's file, never a link),
+  // or, once the watcher has moved a released note on, directly inside a known agent's capture_inbox (releasedNote below).
   const NOTES_SUB = "pending_commands";   // where the phone watcher keeps held notes (the index `path` points there)
   const NOTE_NAME = /^[A-Za-z0-9_.-]+$/;
   const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;   // Windows device names
@@ -102,11 +103,12 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     if (hl.length > 5 || !hl.every((l) => META_KEYS.test(l))) return x;
     return x.slice(m[0].length);
   }
-  function readNote(p, sealedPaths) {
+  const readNote = (p, sealedPaths) => { try { return readNoteIn(path.join(dir(), NOTES_SUB), p, sealedPaths); } catch (e) { return null; } };
+  function readNoteIn(notesDir, p, sealedPaths) {
     try {
       const name = path.basename(String(p || ""));
       if (!NOTE_NAME.test(name) || name.startsWith(".") || /[. ]$/.test(name) || RESERVED.test(name) || (sealedPaths && sealedPaths.has(name.toLowerCase()))) return null;
-      const notesDir = path.join(dir(), NOTES_SUB), full = path.join(notesDir, name);
+      const full = path.join(notesDir, name);
       if (path.isAbsolute(String(p)) && path.dirname(path.resolve(String(p))).toLowerCase() !== path.resolve(notesDir).toLowerCase()) return null;
       if (fs.lstatSync(notesDir).isSymbolicLink() || fs.lstatSync(full).isSymbolicLink()) return null;
       const real = fs.realpathSync(full);
@@ -114,13 +116,31 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
       if (path.dirname(real).toLowerCase() !== fs.realpathSync(notesDir).toLowerCase()) return null;
       const fd = fs.openSync(real, "r");
       try {
-        const st = fs.fstatSync(fd); if (!st.isFile() || st.size > MAX_NOTE_BYTES) return null;
+        const st = fs.fstatSync(fd); if (!st.isFile() || st.nlink > 1 || st.size > MAX_NOTE_BYTES) return null;
         // same file by identity (dev+ino), not just by name: Windows name tricks (short names, trailing dots) cannot reach a sealed file
-        for (const sn of sealedPaths || []) { try { const ss = fs.statSync(path.join(notesDir, sn)); if (ss.ino && ss.ino === st.ino && ss.dev === st.dev) return null; } catch (e) { /* no such sealed file here */ } } const buf = Buffer.alloc(st.size); fs.readSync(fd, buf, 0, st.size, 0); return stripMeta(buf.toString("utf8")); }
+        for (const sn of sealedPaths || []) for (const d of [notesDir, path.join(dir(), NOTES_SUB)]) { try { const ss = fs.statSync(path.join(d, sn)); if (ss.ino && ss.ino === st.ino && ss.dev === st.dev) return null; } catch (e) { /* no such sealed file here */ } } const buf = Buffer.alloc(st.size); fs.readSync(fd, buf, 0, st.size, 0); return stripMeta(buf.toString("utf8")); }
       finally { fs.closeSync(fd); }
     } catch (e) { return null; }
   }
-  function messageOf(it, sealedPaths) { const note = it.path ? readNote(it.path, sealedPaths) : null; return L.buildMessage(it, note || it.title); }
+  // A released note: the watcher moves an approved (or never held) capture note out of pending_commands into the capture_inbox of one agent and records the new
+  // full path in the index. Without this the item shows only its cut-off title. Accepted ONLY as <a known agent's folder>\capture_inbox\<plain name>.md, for an
+  // item the index calls sent (or new and not held); the same name, link, size and sealed checks as above apply.
+  function releasedNote(it, sealedPaths) {
+    try {
+      if (!it.path || it.sealed || !(it.status === "sent" || (it.status === "new" && !it.held))) return null;
+      const p = String(it.path); if (!path.isAbsolute(p) || !/\.md$/i.test(p)) return null;
+      const box = path.dirname(path.resolve(p)); if (path.basename(box).toLowerCase() !== "capture_inbox") return null;
+      const home = path.dirname(box), name = path.basename(home);
+      if (!knownAgents().includes(name)) return null;
+      const ap = typeof agentPathFor === "function" ? agentPathFor(name) : null;
+      if (!ap || path.resolve(ap).toLowerCase() !== home.toLowerCase()) return null;
+      return readNoteIn(box, p, sealedPaths);
+    } catch (e) { return null; }
+  }
+  let known = { at: 0, names: [] };   // state() folds the whole index: list the agents once, not once per released note
+  const knownAgents = () => { if (Date.now() - known.at > 5000) known = { at: Date.now(), names: typeof listAgentNames === "function" ? listAgentNames() : [] }; return known.names; };
+  const noteOf = (it, sealedPaths) => { if (!it.path) return null; const n = readNote(it.path, sealedPaths); return n === null ? releasedNote(it, sealedPaths) : n; };
+  function messageOf(it, sealedPaths) { const note = noteOf(it, sealedPaths); return L.buildMessage(it, note || it.title); }
   handle("intake-agents", () => ({ ok: true, agents: typeof listAgentNames === "function" ? listAgentNames() : [], defaultAgent: opts().defaultAgent }));
   // action: approve | reject. `agent` other than the default -> AD delivers the held note itself (to_other).
   const inFlight = new Set();   // one decision per id at a time: no double delivery
@@ -145,8 +165,8 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     if (!again.ok) return again;
     const it2 = again.items.find((x) => x.id === a.id);
     const st2 = it2 ? L.effectiveStatus(it2, again.approvals) : "";
-    if (!it2 || it2.hash !== d.record.hash || (st2 === "approved" && !d.retry) || st2 === "sent") return { ok: false, reason: "This item changed. Open it again to review." };
-    if (L.sha256(msg) !== d.record.hash || L.sha256(msg) !== a.hash) return { ok: false, reason: "This item changed. Open it again to review." };   // delivered bytes = approved bytes
+    if (!it2 || it2.hash !== a.hash || (st2 === "approved" && !d.retry) || st2 === "sent") return { ok: false, reason: "This item changed. Open it again to review." };
+    if (L.sha256(msg) !== a.hash) return { ok: false, reason: "This item changed. Open it again to review." };   // delivered bytes = approved bytes
     if (!d.retry) writeApproval(d.record);           // the approval is on record BEFORE anything is delivered
     let res = null;
     try { res = await deliverToAgent(ap, msg); } catch (e) { res = null; }
@@ -280,9 +300,30 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
   });
   // ---- HISTORY (v1.179.0): everything already delivered to an agent stays viewable. READ-ONLY except the comment, which goes out through deliverToAgent (the same
   // verified delivery the approved items use). Every path is built here from a validated agent name + id + a file name that must appear in the real folder listing.
-  const HIST_PAGE = 50, HIST_MAX_SCAN = 3000, HIST_TEXT_MAX = 20000, HIST_Q_MAX = 100, HIST_PHOTO_MAX = 12 * 1024 * 1024, HIST_NOTE_MAX = 2000, HIST_FILES_MAX = 60;
-  const MEDIA_EXT = { jpg: "image", jpeg: "image", png: "image", mp3: "audio", m4a: "audio", wav: "audio", ogg: "audio", opus: "audio", aac: "audio", mp4: "video", mov: "video", webm: "video", "3gp": "video", mkv: "video" };
+  const HIST_PAGE = 50, HIST_MAX_SCAN = 3000, HIST_TEXT_MAX = 150000, HIST_Q_MAX = 100, HIST_PHOTO_MAX = 12 * 1024 * 1024, HIST_NOTE_MAX = 2000, HIST_FILES_MAX = 60;
+  const MEDIA_EXT = { jpg: "image", jpeg: "image", png: "image", gif: "image", webp: "image", mp3: "audio", m4a: "audio", wav: "audio", ogg: "audio", opus: "audio", aac: "audio", mp4: "video", mov: "video", webm: "video", "3gp": "video", mkv: "video", pdf: "doc", txt: "doc" };
+  // what the viewer may show inside the app. The MIME type is fixed HERE (pictures: from the file's own first bytes), never taken from the file name or content
+  // as markup: HTML, SVG and anything not listed is only ever "other" (Show in folder).
+  const PLAY_MIME = { mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", aac: "audio/aac", mp4: "video/mp4", mov: "video/mp4", webm: "video/webm", "3gp": "video/3gpp", mkv: "video/x-matroska" };
+  const SHOW_MAX = { image: 15 * 1024 * 1024, audio: 20 * 1024 * 1024, video: 120 * 1024 * 1024 };
+  const imageMime = (b) => (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? "image/jpeg" : b.length > 8 && b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? "image/png"
+    : b.length > 6 && /^GIF8[79]a$/.test(b.toString("latin1", 0, 6)) ? "image/gif" : b.length > 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP" ? "image/webp" : "");
   const FILE_NAME_RX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$/;
+  // all pictures / sound / video the viewer loads for ONE item stay within this total; the rest keep the Open file / Show in folder buttons
+  const INLINE_TOTAL_MAX = inlineMediaMax || 200 * 1024 * 1024;
+  const showable = (f) => Object.hasOwn(SHOW_MAX, f.kind) && (f.kind === "image" || Object.hasOwn(PLAY_MIME, f.ext)) && f.size <= SHOW_MAX[f.kind];
+  function inlineNames(it) {
+    const ok = new Set(); let total = 0, listed = 0;
+    for (const n of histNames(it)) {
+      if (n === "message.md" || listed >= HIST_FILES_MAX) continue;
+      const f = histFile(it, n); if (!f) continue;
+      listed++;
+      if (showable(f) && total + f.size <= INLINE_TOTAL_MAX) { total += f.size; ok.add(n); }
+    }
+    return ok;
+  }
+  let mediaGen = 0;   // bumped when the viewer closes: reads still running are dropped and send nothing back
+  handle("intake-history-media-stop", () => { mediaGen++; return { ok: true }; });
   const sameDir = (a, b) => a.toLowerCase() === b.toLowerCase();
   // -> {agent, ap, folder, row} for a delivered row, else null. The agent must be a known agent; the id must be in that agent's own index.
   // ctx (optional, for the search loop): {names, rowById: Map agent -> Map id -> row} computed ONCE per request, so a search does not re-read every agent per row.
@@ -306,13 +347,14 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     try {
       if (!fs.readdirSync(it.folder).includes(name)) return null;
       const full = path.join(it.folder, name), ls = fs.lstatSync(full);
-      if (ls.isSymbolicLink() || !ls.isFile()) return null;
+      if (ls.isSymbolicLink() || !ls.isFile() || ls.nlink > 1) return null;   // a hard link is a second name for a file that may live anywhere
       if (!sameDir(path.dirname(fs.realpathSync(full)), fs.realpathSync(it.folder))) return null;
       const ext = (name.split(".").pop() || "").toLowerCase();
-      return { full, size: ls.size, ext, kind: MEDIA_EXT[ext] || "other" };
+      return { full, size: ls.size, ext, kind: /^voice\./i.test(name) && Object.hasOwn(PLAY_MIME, ext) ? "audio" : Object.hasOwn(MEDIA_EXT, ext) ? MEDIA_EXT[ext] : "other" };   // a voice note in a .webm / .3gp box is sound
     } catch (e) { return null; }
   }
-  const histText = (it) => { const b = readSmall(path.join(it.folder, "message.md"), 256 * 1024); return b ? stripCtl(b.toString("utf8"), true).replace(/\r\n?/g, "\n").slice(0, HIST_TEXT_MAX) : ""; };
+  const histRaw = (it) => { const f = histFile(it, "message.md"); const b = f ? readSmall(f.full, 512 * 1024) : null; return b ? stripCtl(b.toString("utf8"), true).replace(/\r\n?/g, "\n") : ""; };
+  const histText = (it) => histRaw(it).slice(0, HIST_TEXT_MAX);
   // search text cache: message.md path -> {mtimeMs, size, low}; a delivered message rarely changes, so repeat searches skip the disk read. Bounded.
   const HIST_CACHE_MAX = 5000, histCache = new Map();
   const histLow = (it) => {
@@ -360,9 +402,11 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
   // one delivered item opened: the full text and its attachment list (names, kinds, sizes). No file contents here.
   handle("intake-history-item", (a) => {
     const it = histItem(a); if (!it) return { ok: false, reason: "That item is gone." };
-    const files = [];
-    for (const n of histNames(it)) { if (n === "message.md" || files.length >= HIST_FILES_MAX) continue; const f = histFile(it, n); if (f) files.push({ name: n, kind: f.kind, bytes: f.size }); }
-    return { ok: true, text: histText(it), files, folder: it.folder };
+    const files = [], inline = inlineNames(it);
+    for (const n of histNames(it)) { if (n === "message.md" || files.length >= HIST_FILES_MAX) continue; const f = histFile(it, n); if (f) files.push({ name: n, kind: f.kind, bytes: f.size, inline: inline.has(n) }); }
+    const raw = histRaw(it);
+    const unread = !raw && fs.existsSync(path.join(it.folder, "message.md"));
+    return { ok: true, text: raw.slice(0, HIST_TEXT_MAX), truncated: raw.length > HIST_TEXT_MAX, unread, files };
   });
   // preview pictures of one delivered item (lazy: only when the item is opened); each <= 150 KB, signature checked
   handle("intake-history-thumbs", (a) => {
@@ -382,10 +426,40 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     }
     return { ok: true, thumbs };
   });
-  // open one voice / video / photo file with the PC's default app. Only a listed media file inside this item's own folder; never message.md or anything executable.
+  // the bytes of ONE attachment, to show or play inside the viewer. Read through one open handle that is checked again after opening (plain file, one name only,
+  // still the listed file inside this item's folder, size cap). The renderer gets bytes and a MIME type from the table above, never a path.
+  handle("intake-history-media", async (a) => {
+    const it = histItem(a); if (!it) return { ok: false, reason: "That item is gone." };
+    const gen = mediaGen, closed = { ok: false, reason: "The item was closed." };
+    const f = histFile(it, a.name); if (!f || !Object.hasOwn(SHOW_MAX, f.kind) || (f.kind !== "image" && !Object.hasOwn(PLAY_MIME, f.ext))) return { ok: false, reason: "That file cannot be shown here." };
+    if (f.size > SHOW_MAX[f.kind] || !inlineNames(it).has(a.name)) return { ok: false, reason: "Too large to show here. Use Open file." };
+    let h = null;
+    try {
+      h = await fs.promises.open(f.full, "r");
+      const st = await h.stat({ bigint: true }), ls = fs.lstatSync(f.full, { bigint: true });
+      if (!st.isFile() || st.nlink > 1n || st.size > BigInt(SHOW_MAX[f.kind]) || ls.isSymbolicLink() || ls.ino !== st.ino || !histItem(a) || !histFile(it, a.name)) return { ok: false, reason: "That file cannot be shown here." };
+      const buf = Buffer.alloc(Number(st.size));
+      let off = 0; while (off < buf.length && gen === mediaGen) { const r = await h.read(buf, off, Math.min(4 * 1024 * 1024, buf.length - off), off); if (!r.bytesRead) break; off += r.bytesRead; }
+      if (gen !== mediaGen) return closed;
+      if (off !== buf.length) return { ok: false, reason: "That file changed while it was read. Open the item again." };
+      const mime = f.kind === "image" ? imageMime(buf) : f.kind === "audio" ? PLAY_MIME[f.ext].replace(/^video\//, "audio/") : PLAY_MIME[f.ext];
+      if (!mime) return { ok: false, reason: "This is not a picture the app can show. Use Show in folder." };
+      return { ok: true, kind: f.kind, mime, data: buf };
+    } catch (e) { return { ok: false, reason: "That file could not be read." }; }
+    finally { if (h) { try { await h.close(); } catch (e) { /* closed */ } } }
+  });
+  // any listed file: show it selected in the file manager (runs nothing): the fallback for types the app will not open itself
+  handle("intake-history-reveal", async (a) => {
+    const it = histItem(a); if (!it) return { ok: false, reason: "That item is gone." };
+    const f = histFile(it, a.name); if (!f || a.name === "message.md") return { ok: false, reason: "That file is not there." };
+    if (typeof showFile !== "function") return { ok: false, reason: "Not available." };
+    try { await showFile(f.full); } catch (e) { return { ok: false, reason: "The PC could not show that file." }; }
+    return { ok: true };
+  });
+  // open one voice / video / photo / PDF / text file with the PC's default app. Only a listed file of those types inside this item's own folder; never message.md or anything executable.
   handle("intake-history-open", async (a) => {
     const it = histItem(a); if (!it) return { ok: false, reason: "That item is gone." };
-    const f = histFile(it, a.name); if (!f || f.kind === "other") return { ok: false, reason: "That file cannot be opened here." };
+    const f = histFile(it, a.name); if (!f || f.kind === "other" || a.name === "message.md") return { ok: false, reason: "That file cannot be opened here." };
     if (typeof openFile !== "function") return { ok: false, reason: "Not available." };
     let err = ""; try { err = await openFile(f.full); } catch (e) { err = "x"; }
     return err ? { ok: false, reason: "The PC could not open that file." } : { ok: true };
