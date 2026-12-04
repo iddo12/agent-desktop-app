@@ -6307,6 +6307,7 @@ if (!demo.ON) {
   }
 }
 
+function intakeOpenStub(what, p) { try { fs.appendFileSync(path.join(app.getPath("userData"), "intake-open-stub.jsonl"), JSON.stringify({ what, path: p }) + "\n"); } catch (e) { /* ignore */ } return ""; }
 // INTAKE (phone app, PC side): handlers only. Not in demo mode.
 if (!demo.ON) {
   try {
@@ -6320,7 +6321,9 @@ if (!demo.ON) {
       deliverToAgent: (agentPath, text, label) => deliverToAgentVerified(agentPath, text, typeof label === "string" && label ? label : "an approved Intake item", { ttlSec: 600 }),
       listAgentNames: () => listAgents({ noAvatar: true }).map((a) => a.folderName),
       thumbOf: (buf) => { const im = require("electron").nativeImage.createFromBuffer(buf); if (im.isEmpty()) return null; const sz = im.getSize(); return (sz.width > 360 ? im.resize({ width: 360 }) : im).toJPEG(70); },
-      openFile: (p) => require("electron").shell.openPath(p),
+      // a test instance launches nothing: opens and reveals are only recorded in its own userData
+      openFile: (p) => (testMode.TEST_MODE ? intakeOpenStub("open", p) : require("electron").shell.openPath(p)),
+      showFile: (p) => (testMode.TEST_MODE ? intakeOpenStub("reveal", p) : require("electron").shell.showItemInFolder(p)),
     });
   } catch (e) {
     console.error("intake failed to load:", e && e.code);
