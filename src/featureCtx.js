@@ -6,6 +6,7 @@
 //
 //   const ctx = require("./featureCtx").create({ cfg: appConfig, guard: testGuard });
 //   ctx.argus()   -> { reports, builder, python }
+//   ctx.schedules() -> { file, script, python }
 //   ctx.memory()  -> { statsFile, baselineFile, keyPrefix }
 //   ctx.people()  -> { owner }                 (the configured name, or null)
 //   ctx.keepGoing() -> { ownerName, tasksTool, ready }   (texts nudges and relentless mode send to agents)
@@ -35,6 +36,19 @@ function create(deps) {
     return { reports, builder: isFile(builder) ? builder : null, python: cfg.get("pythonExe") || null };
   }
 
+  // ARGUS "Scheduled" tab (v1.191.0). Test mode: only the sandbox's reports folder, and a collector only when named explicitly.
+  function schedules() {
+    const none = { file: null, script: null, python: null };
+    if (off("argus")) return none;
+    let file = null, script = null;
+    if (testMode()) {
+      const reports = guard.workspaceDir("sharedReports", env);
+      file = guard.explicit("scheduleInventoryFile", env) ? cfg.get("scheduleInventoryFile") : reports ? require("path").join(reports, "schedules", "inventory.json") : null;
+      script = guard.explicit("scheduleInventoryScript", env) ? cfg.get("scheduleInventoryScript") : null;
+    } else { file = cfg.get("scheduleInventoryFile"); script = cfg.get("scheduleInventoryScript"); }
+    return { file: file || null, script: isFile(script) ? script : null, python: cfg.get("pythonExe") || null };
+  }
+
   function memory() {
     const none = { statsFile: null, baselineFile: null, keyPrefix: null };
     if (off("memory")) return none;
@@ -52,7 +66,7 @@ function create(deps) {
     return { ownerName: cfg.get("ownerName") || null, tasksTool: isFile(tasksTool) ? tasksTool : null, ready: cfg.isReady("keepGoing") };
   }
 
-  return { argus, memory, people, keepGoing };
+  return { argus, schedules, memory, people, keepGoing };
 }
 
 module.exports = { create };

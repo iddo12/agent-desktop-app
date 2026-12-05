@@ -88,6 +88,9 @@ const KEYS = {
   memoryStatsFile: { kind: "file", label: "Memory statistics file (memory_stats.json)", derive: () => null },
   memoryBaselineFile: { kind: "file", label: "Starting-context baseline file (baseline_context.json)", derive: () => null },
   argusBuilder: { kind: "file", exec: true, exts: [".py"], label: "ARGUS status builder (build_status.py)", derive: (c) => c.sub("sharedTools", "bridge", "build_status.py") },
+  // ARGUS "Scheduled" tab (v1.191.0): the read-only snapshot of what runs on a clock, and the local script that writes it. Derived from the security agent's folder; unset = the tab says it is not set up.
+  scheduleInventoryFile: { kind: "file", label: "ARGUS: schedule snapshot file (inventory.json)", derive: (c) => c.sub("sharedReports", "schedules", "inventory.json") },
+  scheduleInventoryScript: { kind: "file", exec: true, exts: [".py"], label: "ARGUS: schedule collector (schedule_inventory.py)", derive: (c) => { const r = c.get("roleSecurity"); return r && !r.endsWith("*") ? c.sub("agentsRoot", r, "Tools", "TaskInventory", "schedule_inventory.py") : null; } },
   // The cast of agent roles (exact agent folder names under the agents folder; a trailing * means "starts with"). Unset = that role is not on this computer
   // and the links that need it are simply not shown.
   roleCoo: { kind: "text", segment: true, star: true, label: "Folder name of your lead / coordinating agent", derive: () => null },

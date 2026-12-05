@@ -98,11 +98,22 @@
   const lampA = el("span", "argus-lamp agents clickable hidden", "AGENTS");
   lamps.append(lampW, lampC, lampD, lampA);
   const refreshBtn = el("button", "argus-btn", "Refresh");
-  refreshBtn.addEventListener("click", () => load(true));
+  refreshBtn.addEventListener("click", () => { if (tab === "scheduled") schedules.refresh(); else load(true); });
   const closeBtn = el("button", "argus-close", "×");
   closeBtn.title = "Back to the agents (Esc)";
   closeBtn.addEventListener("click", closeArgus);
-  head.append(title, stamp, lamps, refreshBtn, closeBtn);
+  // v1.191.0: two tabs. "Bridge" is the screen above; "Scheduled" (argus-schedules.js) is the read-only list of what runs on a clock.
+  const tabs = el("div", "argus-tabs");
+  tabs.setAttribute("role", "tablist");
+  const tabButtons = [["bridge", "Bridge"], ["scheduled", "Scheduled"]].map(([id, label]) => {
+    const b = el("button", "argus-tab", label);
+    b.dataset.tab = id;
+    b.setAttribute("role", "tab");
+    b.addEventListener("click", () => setTab(id));
+    tabs.appendChild(b);
+    return b;
+  });
+  head.append(title, tabs, stamp, lamps, refreshBtn, closeBtn);
 
   const strip = el("div", "argus-strip");
   const grid = el("div", "argus-grid");
@@ -111,8 +122,19 @@
   const colC = el("div", "argus-col");
   grid.append(colA, colB, colC);
   const scroller = el("div", "argus-scroll");
-  scroller.append(strip, grid);
+  const schedHost = el("div", "hidden");
+  scroller.append(strip, grid, schedHost);
   view.append(head, scroller);
+  const schedules = window.ArgusSchedules.create(schedHost, window.api);
+  let tab = "bridge";
+  function setTab(id) {
+    tab = id;
+    tabButtons.forEach((b) => { b.classList.toggle("on", b.dataset.tab === id); b.setAttribute("aria-selected", String(b.dataset.tab === id)); });
+    [strip, grid, stamp].forEach((n) => n.classList.toggle("hidden", id !== "bridge"));
+    schedHost.classList.toggle("hidden", id !== "scheduled");
+    if (id === "scheduled") schedules.show();
+  }
+  setTab("bridge");
 
   function openArgus(focus) {
     document.body.classList.add("argus-open");
@@ -126,6 +148,7 @@
     // The Library, if open, steps aside (it has its own close).
     const lib = document.getElementById("library-view");
     if (lib && !lib.classList.contains("hidden")) document.querySelector("#library-view .library-close")?.click();
+    if (focus === "decisions") setTab("bridge"); else if (tab === "scheduled") schedules.show();
     load(true).then(() => {
       if (focus === "decisions") document.getElementById("argus-decisions")?.scrollIntoView({ block: "start" });
     });

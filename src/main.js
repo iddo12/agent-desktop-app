@@ -5893,6 +5893,31 @@ const ARGUS_WORKSPACE = testGuard.workspaceRoot() || AGENTS_ROOT; // shared root
 ipcMain.handle("argus-open-subscriber", (event, opts) => argus.openSubscriberPage(featureCtx.argus(), String((opts && opts.id) || "")));
 ipcMain.handle("argus-data", (event, opts) => argus.getArgusData(featureCtx.argus(), opts || {}));
 ipcMain.handle("argus-decision-count", () => argus.getDecisionCount(featureCtx.argus()));
+// v1.191.0 ARGUS "Scheduled" tab (read only): the saved snapshot of the computer's schedules plus this app's own clocks.
+try {
+  require("./schedules/main-schedules").init({
+    ipcMain,
+    getMainWindow: () => mainWindow,
+    context: () => featureCtx.schedules(),
+    flowsEnabled: () => testGuard.flowsEnabled(),
+    disabled: () => demo.ON,
+    timers: () => {
+      let wake = false; try { wake = require("./appConfig").section("wakeWatcher").enabled === true; } catch (e) { wake = false; }
+      return [
+        { name: "Stuck-turn checks and Keep working", ms: STUCK_CHECK_INTERVAL_MS, what: "looks for halted or stuck agents; sends Keep working nudges where it is switched on" },
+        { name: "Keep agents alive", ms: ENSURE_AGENTS_ALIVE_INTERVAL_MS, what: "starts the background copy of an agent that has none (not paused ones)" },
+        { name: "Wake-up watcher", ms: require("./wakeWatcherMain").SWEEP_MS, what: "wakes an idle agent that has new mail", state: wake ? "switched on" : "switched off" },
+        { name: "Leftover process cleanup", ms: REAPER_INTERVAL_MS, what: "ends orphaned background agent processes" },
+        { name: "Agent names re-pinned", ms: REPIN_AGENT_NAMES_INTERVAL_MS, what: "keeps agent names on their sessions" },
+        { name: "Chat archive", ms: ARCHIVE_SYNC_INTERVAL_MS, what: "saves the transcript of each open session" },
+        { name: "Parcel tracking", ms: require("./daily/shipments-track").POLL_MS, what: "My Daily asks the carriers about open parcels, when tracking is set up" },
+      ];
+    },
+    log: (line) => console.log("[schedules] " + line),
+  });
+} catch (e) {
+  console.error("schedules failed to load:", e && e.code);
+}
 ipcMain.handle("memory-data", () => memoryData.getMemoryData(featureCtx.memory()));
 ipcMain.handle("memory-open-folder", (event, key) => memoryData.openMemoryFolder(featureCtx.memory(), key));
 // Drill-down (v1.42.0): opening the report behind a number. argus-data
