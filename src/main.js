@@ -3794,7 +3794,7 @@ function isApprovalsSender(event) {
 function saveApprovalsState(open) {
   const cur = approvalsWindowLib.readState(approvalsStateFile());
   let bounds = cur.bounds, full = cur.full, collapsed = cur.collapsed;
-  if (approvalsWin && !approvalsWin.isDestroyed()) { collapsed = !!approvalsWin.__thyraCollapsed; if (!approvalsWin.__thyraSettling) { try { bounds = approvalsWin.getNormalBounds(); } catch (e) { /* keep the old one */ } } if (!collapsed) full = null; else if (approvalsWin.__thyraFull) full = approvalsWin.__thyraFull; }
+  if (approvalsWin && !approvalsWin.isDestroyed()) { collapsed = !!approvalsWin.__thyraCollapsed; if (!approvalsWin.__thyraSettling) { try { const nb = approvalsWin.getNormalBounds(); if (!approvalsWindowLib.isLost(nb, approvalsWorkAreas())) bounds = nb; } catch (e) { /* keep the old one */ } } if (!collapsed) full = null; else if (approvalsWin.__thyraFull) full = approvalsWin.__thyraFull; }
   approvalsWindowLib.writeState(approvalsStateFile(), { open: open == null ? cur.open : open, onTop: approvalsWin && !approvalsWin.isDestroyed() ? (approvalsWin.isAlwaysOnTop() || !!approvalsWin.__thyraCapture) : cur.onTop, collapsed, bounds, full });   // capture mode is temporary: never saved as 'Top off'
 }
 // v1.154.1 Always-on-top that holds: the highest topmost band ("screen-saver"), re-asserted on every blur/focus change of any window, on hide/show and every 3 s
@@ -3835,8 +3835,20 @@ function assertApprovalsOnTop(w, soft) {
     if (w.isVisible() && !w.isMinimized()) w.moveTop();
   } catch (e) { /* cosmetic */ }
 }
+// v1.190.1 (Iddo 2026-12-05, "where is thyra"): the dock was open, "visible", not minimized, yet stranded at -32000. Put it back on its saved place (or the primary screen).
+function recoverLostApprovalsWindow(w) {
+  try {
+    if (!w || w.isDestroyed() || !approvalsWindowLib.isLost(w.getBounds(), approvalsWorkAreas())) return false;
+    const st = approvalsWindowLib.readState(approvalsStateFile());
+    const good = approvalsWindowLib.clampBounds(st.bounds, approvalsWorkAreas(), w.__thyraCollapsed ? approvalsWindowLib.TAB : approvalsWindowLib.MIN);
+    logStuckWatchdog("THYRA dock was off every screen, bringing it back");
+    if (w.isMinimized()) w.restore();
+    w.setBounds(good); w.setBounds(good);   // twice: the first call can use the old screen's scale
+    return true;
+  } catch (e) { return false; }
+}
 function openApprovalsWindow() {
-  if (approvalsWin && !approvalsWin.isDestroyed()) { if (approvalsWin.isMinimized()) approvalsWin.restore(); approvalsWin.show(); return; }
+  if (approvalsWin && !approvalsWin.isDestroyed()) { approvalsWin.__thyraUserMin = false; if (approvalsWin.isMinimized()) approvalsWin.restore(); approvalsWin.show(); recoverLostApprovalsWindow(approvalsWin); return; }
   const st = approvalsWindowLib.readState(approvalsStateFile());
   const was = st.collapsed ? approvalsWindowLib.TAB : approvalsWindowLib.MIN;   // a collapsed window is a small tab
   const b = approvalsWindowLib.clampBounds(st.bounds, approvalsWorkAreas(), was);
@@ -3856,7 +3868,7 @@ function openApprovalsWindow() {
   w.__thyraWantTop = !!st.onTop;
   const reassert = (why) => {
     // v1.155.9: Win+D / "Show desktop" / another program minimizing or hiding the dock must not make it vanish (it has no taskbar button): bring it back unless the owner minimized it with its own button.
-    try { if (!w.isDestroyed() && !w.__thyraUserMin && !w.__thyraCapture) { if (w.isMinimized()) { logStuckWatchdog("THYRA dock was minimized by something else, restoring"); w.restore(); } else if (!w.isVisible()) { logStuckWatchdog("THYRA dock was hidden by something else, showing"); w.showInactive(); } } } catch (e) { /* cosmetic */ }
+    try { if (!w.isDestroyed() && !w.__thyraUserMin && !w.__thyraCapture) { if (w.isMinimized()) { logStuckWatchdog("THYRA dock was minimized by something else, restoring"); w.restore(); } else if (!w.isVisible()) { logStuckWatchdog("THYRA dock was hidden by something else, showing"); w.showInactive(); } if (!w.__thyraSettling && !w.isMinimized()) recoverLostApprovalsWindow(w); } } catch (e) { /* cosmetic */ }
     if (w.__thyraWantTop) assertApprovalsOnTop(w, why === "fg" ? "fg" : true);
   };
   w.on("minimize", () => setTimeout(reassert, 150)); w.on("restore", () => { w.__thyraUserMin = false; });

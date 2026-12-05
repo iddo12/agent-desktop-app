@@ -43,6 +43,12 @@ function clampBounds(saved, workAreas, minSize) {
   const w = Math.min(s.width, p.width), h = Math.min(s.height, p.height);
   return { x: p.x + p.width - w - 16, y: p.y + 16, width: w, height: h };
 }
+// v1.190.1: is a window out of reach on every screen (e.g. stranded at -32000, where Windows parks minimized windows)? A window the owner
+// left partly off a screen is NOT lost: only less than a 40 x 20 grabbable patch on every display counts.
+function isLost(b, workAreas) {
+  if (!b || !workAreas || !workAreas.length) return false;
+  return !workAreas.some((a) => Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) >= Math.min(40, b.width) && Math.min(b.y + b.height, a.y + a.height) - Math.max(b.y, a.y) >= Math.min(20, b.height));
+}
 // v1.155.1: the main window remembers its size and place too. Same "at least half visible, capped to its screen" rule; maximized is remembered separately.
 function readMain(file) {
   try {
@@ -53,4 +59,4 @@ function readMain(file) {
 function writeMain(file, st) {
   try { fs.mkdirSync(path.dirname(file), { recursive: true }); const tmp = file + ".tmp"; fs.writeFileSync(tmp, JSON.stringify({ bounds: st.bounds || null, maximized: !!st.maximized })); fs.renameSync(tmp, file); return true; } catch (e) { return false; }
 }
-module.exports = { readState, writeState, clampBounds, readMain, writeMain, DEFAULT, MIN, TAB };
+module.exports = { readState, writeState, clampBounds, isLost, readMain, writeMain, DEFAULT, MIN, TAB };
