@@ -84,6 +84,18 @@ function loadShipmentMails(file, now) {
   return out;
 }
 
+// One banner sentence saying how old EACH mail source is, so a fresh source cannot hide a stale one.
+// parts: [{ name, at (ms) }]. Older than STALE_MS, or no time at all, is marked.
+const STALE_MS = 6 * 3600000;
+function feedLine(parts, now) {
+  return (parts || []).map((p) => {
+    if (!Number.isFinite(p.at) || p.at <= 0) return `${p.name}: \u26a0 age unknown`;
+    const m = Math.max(0, Math.round((now - p.at) / 60000));
+    const age = m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+    return `${p.name}: updated ${age}${now - p.at > STALE_MS ? " \u26a0 older than 6 h" : ""}`;
+  }).join(" \u00b7 ");
+}
+
 // Merge several sources (Betterbird feed, Gmail accounts): one entry per direction + Message-ID, oldest first.
 function mergeEmails(list) {
   const out = { top: [], needAnswer: [], sentNoReply: [], peopleToWrite: [], hidden: 0 };
@@ -169,4 +181,4 @@ function shapeEmails(em, rules, now) {
   return out;
 }
 
-module.exports = { loadMailFeed, loadShipmentMails, mergeEmails, loadRules, shapeEmails, normId };
+module.exports = { loadMailFeed, loadShipmentMails, mergeEmails, feedLine, loadRules, shapeEmails, normId };

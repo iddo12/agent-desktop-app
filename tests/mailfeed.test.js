@@ -75,6 +75,16 @@ t("people-first relevance: persons and Gmail-important stay, robots/own-site/no_
   assert.deepStrictEqual(shapeEmails(em, { keepSubjects: ["please unblock"] }, NOW).needAnswer.map((x) => x.id), ["1", "5", "7"]);
   assert.strictEqual(shapeEmails(em, { relevance: "all" }, NOW).needAnswer.length, 6);
 });
+t("banner line gives each source its own age and marks the ones over 6 h", () => {
+  const { feedLine } = require("../src/daily/mailfeed");
+  const H = 3600000;
+  assert.strictEqual(feedLine([{ name: "A", at: NOW - 4 * 60000 }, { name: "B", at: NOW - 50 * H }], NOW),
+    "A: updated 4 min ago \u00b7 B: updated 2 days ago \u26a0 older than 6 h");
+  assert.strictEqual(feedLine([{ name: "A", at: NOW - 6 * H }], NOW), "A: updated 6 h ago");
+  assert.strictEqual(feedLine([{ name: "A", at: NOW - 7 * H }], NOW), "A: updated 7 h ago \u26a0 older than 6 h");
+  assert.strictEqual(feedLine([{ name: "A", at: 0 }], NOW), "A: \u26a0 age unknown");
+  assert.strictEqual(feedLine([], NOW), "");
+});
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(fails ? `${fails} of ${n} FAILED` : `mailfeed: ${n} tests passed`);
 process.exit(fails ? 1 : 0);

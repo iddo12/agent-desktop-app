@@ -235,7 +235,9 @@
     if (kind === "emails") {
       const at = pv.emailsUpdatedAt ? new Date(pv.emailsUpdatedAt) : null;
       const when = at ? ` Updated ${at.getDate()} ${MONTHS[at.getMonth()]} ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}.` : "";
-      return el("div", "daily-banner info", pv.emailsConnected ? `${pv.emailsLabel}.${when} Google Mail is not connected yet.` : emailTxt);
+      const ages = pv.emailsFeedLine ? ` ${pv.emailsFeedLine}.` : when;
+      const noGoogle = pv.emailsGoogleOn ? "" : " Google Mail is not connected yet.";
+      return el("div", "daily-banner info", pv.emailsConnected ? `${pv.emailsLabel}.${ages}${noGoogle}` : emailTxt);
     }
     if (kind === "calendar") return el("div", "daily-banner", calTxt);
     return el("div", "daily-banner", `${emailTxt} ${calTxt}`);
