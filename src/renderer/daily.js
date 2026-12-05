@@ -978,7 +978,7 @@
     const accounts = payload.provider.accounts || [];
     const now = payload.now;
     const wrap = el("div", "daily-plain");
-    if (!payload.provider.emailsConnected) wrap.append(demoBanner("emails"));
+    if (!payload.provider.emailsConnected || payload.provider.emailsFeedLine) wrap.append(demoBanner("emails"));   // connected: the banner carries each source's age
 
     // accounts row: counts = items that need attention per account
     const counts = {};
