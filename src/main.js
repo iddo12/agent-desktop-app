@@ -5576,13 +5576,30 @@ function getSealer() {
   sealedSealer = sa.createSealer({ dir: sa.stateDir(), protect: (b) => safeStorage.encryptString(Buffer.from(b).toString("base64")), unprotect: (b) => Buffer.from(safeStorage.decryptString(b), "base64") });
   return sealedSealer;
 }
-ipcMain.handle("seal-answer", (event, id, text, via, shown) => {
+function sealAskAnswer(id, text, via, shown) {
   try {
     if (testMode.TEST_MODE && !process.env.AGENT_DESKTOP_SEALED_DIR) return { ok: false, error: "sealing is off in a test instance" };
     const r = require("./sealedAnswers").sealIntoFile(getSealer(), openQuestionsDir(), String(id || ""), text, via === "button" ? "button" : "typed", shown);
     if (!r.ok) console.error("[agent-desktop] seal-answer refused: " + r.error);
     return r;
   } catch (e) { console.error("[agent-desktop] seal-answer failed: " + (e && e.message)); return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
+}
+ipcMain.handle("seal-answer", (event, id, text, via, shown) => sealAskAnswer(id, text, via, shown));
+// v1.190.2 the asking agent is live in another chat (one copy per agent): the owner's answer is saved to its pending notes (src/askElsewhere.js
+// has the rules). Main window only; the note is built from the ask file, nothing is started or typed.
+ipcMain.handle("ask-save-elsewhere", async (event, req) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return { ok: false, error: "not from the main window" };
+  const r = await require("./askElsewhere").save({
+    questionsDir: openQuestionsDir(),
+    root: AGENTS_ROOT,
+    agents: () => listAgents({ noAvatar: true }),
+    foreignOwner: (agentPath) => foreignOwnerForCwd(sessionCwdFor(agentPath)),
+    seal: sealAskAnswer,
+    owner: () => require("./appConfig").get("ownerName"),
+    log: (line) => logStuckWatchdog(line),   // ids and file names only, never the answer
+  }, req);
+  if (r.ok) { try { notifyApprovalsChanged(true); } catch (e) { /* the list refreshes by itself */ } }
+  return r;
 });
 // v1.154.0 THYRA "Questions for you" (src/dockAsks.js has the rules): the dock window / pop-up lists the open asks and a click delivers through the
 // main window's renderer (answer-once.js: type into the ASKING agent's chat, seal, resolve) -- the same path as the inline cards.
@@ -5716,7 +5733,7 @@ ipcMain.handle("thyra-idea-built", async (event, req) => {
 const answerOnceWaiting = new Map(); // reqId -> {resolve, timer}
 ipcMain.handle("answer-once-result", (event, r) => {
   const w = r && answerOnceWaiting.get(r.reqId); if (!w) { if (r && r.ok) console.error("[agent-desktop] answer-once: late delivery confirmed after the 90 s timeout (" + r.reqId + ")"); return false; }
-  clearTimeout(w.timer); answerOnceWaiting.delete(r.reqId); w.resolve({ ok: !!r.ok, error: String(r.error || "").slice(0, 200), retry: !!r.retry }); return true;
+  clearTimeout(w.timer); answerOnceWaiting.delete(r.reqId); w.resolve(Object.assign({ ok: !!r.ok, error: String(r.error || "").slice(0, 200), retry: !!r.retry }, r.saved ? { saved: true, message: String(r.message || "").slice(0, 300) } : null)); return true;
 });
 try {
   if (!testMode.TEST_MODE || process.env.AGENT_DESKTOP_ANSWER_ONCE_DIR) {

@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld("api", {
   askAttachThumb: (askId, index, big) => ipcRenderer.invoke("ask-attach-thumb", askId, index, !!big),
   resolveOpenQuestion: (id) => ipcRenderer.invoke("resolve-open-question", id),
   sealAnswer: (id, text, via, shown) => ipcRenderer.invoke("seal-answer", id, text, via, shown),
+  saveAnswerElsewhere: (req) => ipcRenderer.invoke("ask-save-elsewhere", req), // v1.190.2 the asking agent is live in another chat: save the owner's answer to its notes
   onAnswerOnceDeliver: (callback) => { ipcRenderer.on("answer-once-deliver", (event, payload) => callback(payload)); }, // v1.152.0 answer from the confirm window
   answerOnceResult: (r) => ipcRenderer.invoke("answer-once-result", r),
   fleet: {

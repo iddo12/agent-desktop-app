@@ -1,3 +1,9 @@
+## v1.190.2 - An owner answer is never lost when the asking agent is live in another chat (2026-12-05, Security; Iddo's click on a THYRA question was dropped; branch fix/thyra-lost-click, NOT merged, NOT live; rollback: git revert of the 1.190.2 commit + full restart)
+- Since v1.190.0 an answer to an agent that is live in a Claude desktop app chat was refused and dropped. Now it is saved: a real click is sealed as before, a note goes to the agent's <slug>_pending_notes.md ("from <owner> via THYRA (ask <id>)", with a reply-id), the question is closed, and the card says "Saved: <agent> is working in a Claude desktop chat and will read it from its notes". Nothing is started or typed.
+- Covers the THYRA dock quick button and free-text reply ("Send, keep open": note only, question stays open, no seal), the inline ask card, and the confirm window (unsealed; the note says so).
+- src/askElsewhere.js (main process) builds the note from the ask file it re-reads and checks again that the agent is live elsewhere. New IPC "ask-save-elsewhere", main window only. If the note cannot be written nothing is closed and a seal made for it is taken back.
+- Not covered: the "waiting for you" bar and THYRA Ideas > Send to still refuse (text stays on screen). shared_tools\reply_ack.py needs "via THYRA" in its OWNER pattern to list these notes. Test tests/thyraLostClick.test.js.
+
 ## v1.190.1 - THYRA comes back when it ends up off every screen (2026-12-05, Security; Iddo: "fix Thyra so it won't happen again"; rollback: git revert of the 1.190.1 commit + full restart)
 - Seen 5 Dec: dock open, visible, not minimized, but parked at -32000; no guard looked at its position. approvalsWindow.isLost() + main.js recoverLostApprovalsWindow(): 1 s check (not while the owner minimized it, capturing or settling) and on tray / Ctrl+Alt+A. Lost positions are never saved. What stranded it is unknown. Test tests/thyraOffscreen.test.js.
 

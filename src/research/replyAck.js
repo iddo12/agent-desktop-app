@@ -39,7 +39,7 @@ function ackFor(fileText, id) {
 }
 // every note from the owner that is not answered yet (with or without an id), for the watcher / audit
 function unanswered(fileText, ownerRx) {
-  const rx = ownerRx || /from Iddo|via My Research|via My Recommendations/i;
+  const rx = ownerRx || /from Iddo|via My Research|via My Recommendations|via THYRA/i;
   const out = [];
   for (const b of blocks(fileText)) {
     if (!rx.test(b.head)) continue;

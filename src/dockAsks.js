@@ -87,6 +87,8 @@ function checkAnswer(request, current) {
   if (now.quick.indexOf(r.label) < 0) return { ok: false, error: "not one of the question's quick answers" };
   return { ok: true, shown: now };
 }
+// v1.190.2 saved = not typed into the chat (the agent is live elsewhere) but written to its pending notes: the dock must say so
+function delivered(d) { return d.saved ? { ok: true, saved: true, message: String(d.message || "Saved to the agent's notes") } : { ok: true }; }
 // deps = { readOne(id)->ask|null, deliver({id,label,shown})->Promise<{ok,error?,retry?}> }. The one entry point main.js calls on a click.
 async function answerFromDock(deps, request) {
   const r = request || {};
@@ -94,7 +96,7 @@ async function answerFromDock(deps, request) {
   if (!c.ok) return { ok: false, error: c.error };
   let d;
   try { d = await deps.deliver({ id: r.id, label: r.label, shown: c.shown }); } catch (e) { d = { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
-  return d && d.ok ? { ok: true } : { ok: false, error: String(d && d.error || "unknown error").slice(0, 200), retry: !!(d && d.retry) };
+  return d && d.ok ? delivered(d) : { ok: false, error: String(d && d.error || "unknown error").slice(0, 200), retry: !!(d && d.retry) };
 }
 
 // "No longer needed": clears an ask WITHOUT sending anything and WITHOUT a seal (the file just moves to answered\, like `ask_iddo.py resolve`).
@@ -135,7 +137,7 @@ async function replyFromDock(deps, request) {
   if (!c.ok) return { ok: false, error: c.error };
   let d;
   try { d = await deps.deliver({ id: r.id, text: c.text, keep: r.keep === true, shown: c.shown }); } catch (e) { d = { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
-  return d && d.ok ? { ok: true } : { ok: false, error: String(d && d.error || "unknown error").slice(0, 200), retry: !!(d && d.retry) };
+  return d && d.ok ? delivered(d) : { ok: false, error: String(d && d.error || "unknown error").slice(0, 200), retry: !!(d && d.retry) };
 }
 
 // STILL WAITING / CLEARED AUTOMATICALLY (v1.155.0)

@@ -4,7 +4,7 @@
 // Nothing is answered on a timer, an ask without quick answers gets no button. Shared by approvals-popup.js (loaded before it).
 (function (root) {
   "use strict";
-  var SETTLE_MS = 1000, NOTE_MS = 6000, OLDER_CAP = 200;
+  var SETTLE_MS = 1000, NOTE_MS = 6000, SAVED_NOTE_MS = 20000, OLDER_CAP = 200;
 
   // "5 min", "2 h", "1 day", "3 days": how old the ask is, shown on every row so stale ones stand out
   function ageText(ms) {
@@ -41,9 +41,9 @@
       });
     }
 
-    function note(text, bad) {
+    function note(text, bad, ms) {
       var n = { text: text, bad: bad }; done.push(n);
-      later(function () { done = done.filter(function (d) { return d !== n; }); onChange(); }, NOTE_MS);
+      later(function () { done = done.filter(function (d) { return d !== n; }); onChange(); }, ms || NOTE_MS);
     }
     // "No longer needed": clears the ask without sending or sealing anything. Real click only; main re-reads the file and refuses if it changed.
     function dismiss(ev, row) {
@@ -74,7 +74,8 @@
         if (r && r.ok) {
           delete drafts[row.id];
           if (!keep) rows = rows.filter(function (x) { return x.id !== row.id; });
-          note("Sent to " + row.agent + (keep ? " (question stays open)" : " (question closed)"), false);
+          if (r.saved) note(r.message, false, SAVED_NOTE_MS);   // v1.190.2: not sent into the chat, say so
+          else note("Sent to " + row.agent + (keep ? " (question stays open)" : " (question closed)"), false);
         } else errors[row.id] = "Not sent: " + String((r && r.error) || "unknown error");
         return refresh().then(function () {
           if (!(r && r.ok) && !rows.some(function (x) { return x.id === row.id; })) note("Not sent (" + row.agent + "): " + String((r && r.error) || "unknown error"), true);
@@ -105,7 +106,8 @@
         delete busy[row.id];
         if (r && r.ok) {
           rows = rows.filter(function (x) { return x.id !== row.id; });
-          note("Answered: " + label + " (sent to " + row.agent + ")", false);
+          if (r.saved) note("Answered: " + label + ". " + r.message, false, SAVED_NOTE_MS);
+          else note("Answered: " + label + " (sent to " + row.agent + ")", false);
         } else errors[row.id] = "Not answered: " + String((r && r.error) || "unknown error");
         return refresh().then(function () {
           // refused because the ask is gone (answered elsewhere / withdrawn): its row disappears with the refresh, so keep the reason visible for a moment

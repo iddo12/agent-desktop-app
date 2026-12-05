@@ -4451,7 +4451,7 @@ async function sendToAgentFromQueue(agentPath, combined) {
   // so the answer seemed to vanish. the owner answering from the queue is an explicit act: start the agent in the background first.
   // v1.190.0: the agent is live in another chat: send nothing; the question / queue item stays open and the error says why
   const elsewhere = window.api.foreignOwnerCheck ? await window.api.foreignOwnerCheck(agentPath).catch(() => null) : null;
-  if (elsewhere) return { ok: false, retry: true, error: elsewhere.message };
+  if (elsewhere) return { ok: false, retry: true, elsewhere: true, error: elsewhere.message }; // v1.190.2: answer-once.js then saves an ask answer to the agent's notes
   let session = terminals.get(agentPath);
   if (!session || !session.started) {
     const ag = agents.find((x) => x.path === agentPath);

@@ -97,8 +97,8 @@ function createService(o) {
         try { fs.mkdirSync(used, { recursive: true }); fs.writeFileSync(path.join(used, nonce), ""); } catch (e) { /* the done/rejected check still applies */ }   // claimed before delivery: a failed move can never allow a replay
         let r; try { r = await o.deliver({ id: req.id, agent: ask.agent, answer: req.answer }); } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
         if (r && r.retry) { try { fs.unlinkSync(path.join(used, nonce)); } catch (e) { /* ignore */ } if (now() - req.ts > MAX_AGE_MS) { audit("reject " + name + ": not delivered in time"); result(nonce, { ok: false, error: "Agent Desktop was not ready in time" }); move(name, rejected); } continue; }
-        audit((r && r.ok ? "delivered " : "failed ") + name + " (" + req.id + ", " + ask.agent + ") answer=" + JSON.stringify(req.answer) + (r && r.error ? " error=" + r.error : ""));
-        result(nonce, { ok: !!(r && r.ok), error: r && r.error || "" }); move(name, r && r.ok ? done : rejected); handled++;
+        audit((r && r.ok ? (r.saved ? "saved-to-notes " : "delivered ") : "failed ") + name + " (" + req.id + ", " + ask.agent + ") answer=" + JSON.stringify(req.answer) + (r && r.error ? " error=" + r.error : ""));
+        result(nonce, Object.assign({ ok: !!(r && r.ok), error: r && r.error || "" }, r && r.saved ? { saved: true, message: r.message } : null)); move(name, r && r.ok ? done : rejected); handled++;
       }
     } catch (e) { log("answerOnce scan: " + (e && e.message)); } finally { busy = false; }
     return handled;
