@@ -145,11 +145,21 @@
   }
   function heartbeatQuiet(quietMs, pendingTool) { return !pendingTool && (Number(quietMs) || 0) >= HEARTBEAT_QUIET_MS; }
 
+  // v1.191.0: the same facts for the chat view's "Working..." line. hb = the last activity read plus when it was read;
+  // an old read says nothing rather than a growing, made-up age.
+  const CHAT_BEAT_MAX_AGE_MS = 60000;
+  function chatBeat(hb, now) {
+    if (!hb) return "";
+    const since = (Number(now) || 0) - (Number(hb.at) || 0);
+    if (!(since >= 0) || since > CHAT_BEAT_MAX_AGE_MS) return "";
+    return heartbeatLabel("working", hb.lastToolName, (Number(hb.quietMs) || 0) + since, hb.pendingTool).replace(/^working · /, "");
+  }
+
   // v1.165.0: an agent whose own turn ended but that still has a sub-agent / background job / monitor running is waiting, not stopped.
   function bgLabel(n) {
     n = Math.max(0, Math.floor(Number(n) || 0));
     return n < 1 ? "" : (n === 1 ? "1 job running in background" : n + " jobs running in background");
   }
 
-  return { heartbeatLabel, heartbeatQuiet, HEARTBEAT_QUIET_MS, queuedLabel, bgLabel, countText, legendInitial, comingLine, stateWord, stateShape, needsWord, healthWord, LAYOUTS, LAYOUT_LABELS, parsePct, memoryLine, dockModel, DEFAULT_LAYOUT, SYSTEMS, SOON, LEGEND, normalizeLayout, parseCollapsed, serializeCollapsed, planTiles };
+  return { chatBeat, heartbeatLabel, heartbeatQuiet, HEARTBEAT_QUIET_MS, queuedLabel, bgLabel, countText, legendInitial, comingLine, stateWord, stateShape, needsWord, healthWord, LAYOUTS, LAYOUT_LABELS, parsePct, memoryLine, dockModel, DEFAULT_LAYOUT, SYSTEMS, SOON, LEGEND, normalizeLayout, parseCollapsed, serializeCollapsed, planTiles };
 });

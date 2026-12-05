@@ -9,6 +9,14 @@ const LP = require(path.join(root, "leftpane.js"));
 let n = 0, fails = 0;
 function t(name, fn) { n++; try { fn(); } catch (e) { fails++; console.log("FAIL " + name + "\n  " + (e && e.stack || e)); } }
 
+t("chat line: age keeps counting between reads; old or missing reads say nothing", () => {
+  const hb = { at: 1000000, lastToolName: "Bash", quietMs: 10000, pendingTool: "" };
+  assert.strictEqual(LP.chatBeat(hb, 1002000), "Bash · last step 12 s ago");
+  assert.strictEqual(LP.chatBeat(Object.assign({}, hb, { pendingTool: "Bash", quietMs: 400000 }), 1000000), "running Bash · 6 min");
+  assert.strictEqual(LP.chatBeat(Object.assign({}, hb, { lastToolName: "" }), 1000000), "last step 10 s ago");
+  assert.strictEqual(LP.chatBeat(hb, 1061000), "");
+  assert.strictEqual(LP.chatBeat(null, 1000000), "");
+});
 t("label: only for working agents", () => {
   for (const s of ["ready", "idle", "", undefined, null]) assert.strictEqual(LP.heartbeatLabel(s, "Bash", 1000), "");
 });
