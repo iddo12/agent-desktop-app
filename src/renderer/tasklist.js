@@ -22,6 +22,10 @@
   const S = { data: null, agent: "all", err: "", live: false, lastAt: 0, busy: false, undoTimer: null, undoAgent: null, show: {} };
   let open = false, navEl = null, poll = null, tick = null;
 
+  // The "Which agent" select is built once too (same reason): render() only refreshes its options when the agent list changes.
+  const sel = el("select", "tl-pick"); sel.setAttribute("aria-label", "Which agent"); let pickKey = null;
+  sel.addEventListener("change", () => { S.agent = sel.value; S.show = {}; refresh(); });
+
   cb.addEventListener("change", () => { cb.disabled = true; api.auto(S.agent, cb.checked).then((r) => { if (!r || !r.ok) say((r && r.reason) || "That did not work."); refresh(); }).catch(() => refresh()); });
 
   let loadSeq = 0;
@@ -102,22 +106,22 @@
   }
 
   function render() {
-    head.textContent = ""; stats.textContent = ""; body.textContent = "";
-    head.append(el("h2", "tl-title", "Task List"));
+    for (const n of [...head.children]) if (n !== sel) n.remove();   // everything except the "Which agent" select is rebuilt; the select is kept so an open drop-down and its focus survive a refresh
+    stats.textContent = ""; body.textContent = "";
+    const lead = [el("h2", "tl-title", "Task List")];
     const dot = el("span", "tl-live " + (S.live ? "on" : "off"), S.live ? "● Live" : "○ Paused"); dot.title = S.live ? "Updated " + ago() : "Not updating. Close and open the Task List.";
-    head.append(dot, el("span", "tl-ago", S.live ? "updated " + ago() : ""), el("span", "tl-sp"));
-    if (S.err) { body.append(el("p", "tl-note", S.err)); return; }
-    if (!S.data) { body.append(el("p", "tl-note", "Loading…")); return; }
+    lead.push(dot, el("span", "tl-ago", S.live ? "updated " + ago() : ""), el("span", "tl-sp"));
+    if (S.err || !S.data) { sel.remove(); head.append(...lead); body.append(el("p", "tl-note", S.err || "Loading…")); return; }
     const d = S.data, c = d.counts;
-    const sel = el("select", "tl-pick"); sel.setAttribute("aria-label", "Which agent");
-    const all = el("option", "", "All agents"); all.value = "all"; sel.append(all);
-    for (const a of d.agents) { const o = el("option", "", a.agent); o.value = a.agent; sel.append(o); }
-    sel.value = S.agent; sel.addEventListener("change", () => { S.agent = sel.value; S.show = {}; refresh(); });
+    const key = d.agents.map((a) => a.agent).join("\n");
+    if (key !== pickKey) { pickKey = key; sel.textContent = ""; const all = el("option", "", "All agents"); all.value = "all"; sel.append(all); for (const a of d.agents) { const o = el("option", "", a.agent); o.value = a.agent; sel.append(o); } }
+    sel.value = S.agent;
+    if (sel.parentElement === head) { for (const n of lead) sel.before(n); } else head.append(...lead, sel);
     const clr = el("button", "tl-btn", "Clear finished" + (c.finished ? " (" + c.finished + ")" : "")); clr.type = "button"; clr.disabled = !c.finished || S.busy || !d.canWrite;
     clr.addEventListener("click", () => {
       S.busy = true; api.clear(S.agent).then((r) => { S.busy = false; if (r && r.ok && r.batch) showUndo(r.batch); else if (r && r.ok) say("Nothing to clear."); else say((r && r.reason) || "That did not work."); refresh(); }).catch(() => { S.busy = false; });
     });
-    head.append(sel, clr);
+    head.append(clr);
     const isAll = S.agent === "all", autoOn = isAll ? d.auto.global : !!(d.auto.agent || d.auto.global);
     cb.checked = autoOn; cb.disabled = !d.canWrite || (!isAll && d.auto.global);
     labText.textContent = isAll ? " Every agent always continues to its next task, even after a handoff" : " This agent always continues to its next task, even after a handoff" + (d.auto.global ? " (on for everyone)" : "");
