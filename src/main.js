@@ -5893,7 +5893,7 @@ const ARGUS_WORKSPACE = testGuard.workspaceRoot() || AGENTS_ROOT; // shared root
 ipcMain.handle("argus-open-subscriber", (event, opts) => argus.openSubscriberPage(featureCtx.argus(), String((opts && opts.id) || "")));
 ipcMain.handle("argus-data", (event, opts) => argus.getArgusData(featureCtx.argus(), opts || {}));
 ipcMain.handle("argus-decision-count", () => argus.getDecisionCount(featureCtx.argus()));
-// v1.191.0 ARGUS "Scheduled" tab (read only): the saved snapshot of the computer's schedules plus this app's own clocks.
+// v1.192.0 ARGUS "Scheduled" tab (read only): the saved snapshot of the computer's schedules plus this app's own clocks.
 try {
   require("./schedules/main-schedules").init({
     ipcMain,

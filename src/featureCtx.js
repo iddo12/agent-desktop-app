@@ -36,7 +36,7 @@ function create(deps) {
     return { reports, builder: isFile(builder) ? builder : null, python: cfg.get("pythonExe") || null };
   }
 
-  // ARGUS "Scheduled" tab (v1.191.0). Test mode: only the sandbox's reports folder, and a collector only when named explicitly.
+  // ARGUS "Scheduled" tab (v1.192.0). Test mode: only the sandbox's reports folder, and a collector only when named explicitly.
   function schedules() {
     const none = { file: null, script: null, python: null };
     if (off("argus")) return none;

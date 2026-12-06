@@ -1,4 +1,4 @@
-// ARGUS "Scheduled" tab (v1.191.0): a read-only list of what runs on a clock on this computer. No button here changes,
+// ARGUS "Scheduled" tab (v1.192.0): a read-only list of what runs on a clock on this computer. No button here changes,
 // runs or deletes anything; "Refresh" only reads again. Every string comes from files and task definitions, so all text
 // goes in through textContent. argus.js owns the tab switch and calls show() / refresh().
 (() => {

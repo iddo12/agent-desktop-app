@@ -1,4 +1,4 @@
-// ARGUS "Scheduled" tab IPC (v1.191.0, main process). Two channels, both read only for the computer's tasks:
+// ARGUS "Scheduled" tab IPC (v1.192.0, main process). Two channels, both read only for the computer's tasks:
 //   schedules-load     the saved snapshot + Agent Desktop's own timers
 //   schedules-refresh  run the collector again (it only reads), then the same
 // Neither takes an argument: the renderer cannot choose a file, a script or a task.

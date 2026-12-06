@@ -1,4 +1,4 @@
-/* ARGUS tabs and the read-only "Scheduled" list (v1.191.0). Colours and cards come from styles-argus.css:
+/* ARGUS tabs and the read-only "Scheduled" list (v1.192.0). Colours and cards come from styles-argus.css:
    amber = something to look at, red only on a task that is gone. The layout follows the width of the panel itself
    (container query), because the sidebar width changes it independently of the window. */
 .argus-tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }

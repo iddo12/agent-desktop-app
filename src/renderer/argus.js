@@ -102,7 +102,7 @@
   const closeBtn = el("button", "argus-close", "×");
   closeBtn.title = "Back to the agents (Esc)";
   closeBtn.addEventListener("click", closeArgus);
-  // v1.191.0: two tabs. "Bridge" is the screen above; "Scheduled" (argus-schedules.js) is the read-only list of what runs on a clock.
+  // v1.192.0: two tabs. "Bridge" is the screen above; "Scheduled" (argus-schedules.js) is the read-only list of what runs on a clock.
   const tabs = el("div", "argus-tabs");
   tabs.setAttribute("role", "tablist");
   const tabButtons = [["bridge", "Bridge"], ["scheduled", "Scheduled"]].map(([id, label]) => {

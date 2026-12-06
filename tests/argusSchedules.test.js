@@ -1,4 +1,4 @@
-// node tests/argusSchedules.test.js - ARGUS "Scheduled" tab (v1.191.0): snapshot loader, collector run, IPC guard, wiring.
+// node tests/argusSchedules.test.js - ARGUS "Scheduled" tab (v1.192.0): snapshot loader, collector run, IPC guard, wiring.
 "use strict";
 const assert = require("assert");
 const fs = require("fs"), os = require("os"), path = require("path");

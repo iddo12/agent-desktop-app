@@ -2229,6 +2229,7 @@ async function rebuildChatView(agentPath, opts = {}) {
     const wasWorking = session.transcriptWorking;
     session.transcriptWorking = !!activity.working;
     session.bgRunning = Number(activity.bgRunning) || 0;   // v1.165.0: sub-agents / background jobs / monitors still running
+    session.heartbeat = activity.working ? { at: Date.now(), lastToolName: activity.lastToolName, quietMs: activity.quietMs, pendingTool: activity.pendingToolUse ? activity.pendingToolName || "tool" : "" } : null; // v1.191.0
     session.transcriptWorkingSince = activity.working ? Date.now() - (activity.sinceMs || 0) : null;
     // The turn just ended as far as the transcript is concerned - this is the
     // moment a message queued during it can safely go (2026-09-23).
@@ -3160,6 +3161,8 @@ function updateThinkingIndicator() {
   } else {
     text = `● Working…${secLabel}`;
   }
+  const beat = window.LeftPane && window.LeftPane.chatBeat ? window.LeftPane.chatBeat(session.heartbeat, Date.now()) : ""; // v1.191.0
+  if (beat) text += ` · ${beat}`;
   if (chatThinkingIndicatorEl.textContent !== text) chatThinkingIndicatorEl.textContent = text;
   if (chatThinkingIndicatorEl.classList.contains("hidden")) chatThinkingIndicatorEl.classList.remove("hidden");
   const isLong = elapsedMs > LONG_BUSY_HINT_MS;

@@ -1,4 +1,4 @@
-// ARGUS "Scheduled" tab (v1.191.0): the data side. Read only.
+// ARGUS "Scheduled" tab (v1.192.0): the data side. Read only.
 //
 // A local collector script writes one snapshot file (schema "schedule-inventory/1"): the computer's scheduled tasks with
 // their last / next run and result, whether one disappeared or is new against the accepted baseline, and the schedules

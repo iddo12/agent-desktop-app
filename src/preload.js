@@ -103,7 +103,7 @@ contextBridge.exposeInMainWorld("api", {
   argusData: (opts) => ipcRenderer.invoke("argus-data", opts),
   argusOpenSubscriber: (id) => ipcRenderer.invoke("argus-open-subscriber", { id }),
   argusDecisionCount: () => ipcRenderer.invoke("argus-decision-count"),
-  // v1.191.0 ARGUS "Scheduled" tab: read only; no argument crosses
+  // v1.192.0 ARGUS "Scheduled" tab: read only; no argument crosses
   schedulesLoad: () => ipcRenderer.invoke("schedules-load"),
   schedulesRefresh: () => ipcRenderer.invoke("schedules-refresh"),
   // v1.111.0 PC health panel: the collector runs only between start and stop (main kills it on stop, hide, cap, reload and quit)
