@@ -13,10 +13,16 @@
   const head = el("div", "tl-head"), stats = el("div", "tl-stats"), body = el("div", "tl-body"), undoBar = el("div", "tl-undo hidden");
   undoBar.setAttribute("role", "status");
   view.append(head, stats, body, undoBar);
+  // The "Options" drop-down is built once and only updated by render(): a new <details> on every refresh would close it (and drop keyboard focus).
+  const opts = el("details", "tl-opts"), lab = el("label", "tl-auto"), cb = el("input"), labText = el("span"); cb.type = "checkbox";
+  lab.append(cb, labText); opts.append(el("summary", "", "Options"), lab);
+  lab.title = "When on, an agent that fills its memory and restarts goes straight on to its next task without waiting for you. Tasks that need you are skipped.";
   document.getElementById("main-panel").appendChild(view);
 
   const S = { data: null, agent: "all", err: "", live: false, lastAt: 0, busy: false, undoTimer: null, undoAgent: null, show: {} };
   let open = false, navEl = null, poll = null, tick = null;
+
+  cb.addEventListener("change", () => { cb.disabled = true; api.auto(S.agent, cb.checked).then((r) => { if (!r || !r.ok) say((r && r.reason) || "That did not work."); refresh(); }).catch(() => refresh()); });
 
   let loadSeq = 0;
   function refresh() {
@@ -113,12 +119,9 @@
     });
     head.append(sel, clr);
     const isAll = S.agent === "all", autoOn = isAll ? d.auto.global : !!(d.auto.agent || d.auto.global);
-    view.querySelectorAll(".tl-opts").forEach((n) => n.remove());
-    const lab = el("label", "tl-auto"); const cb = el("input"); cb.type = "checkbox"; cb.checked = autoOn; cb.disabled = !d.canWrite || (!isAll && d.auto.global);
-    lab.append(cb, document.createTextNode(isAll ? " Every agent always continues to its next task, even after a handoff" : " This agent always continues to its next task, even after a handoff" + (d.auto.global ? " (on for everyone)" : "")));
-    lab.title = "When on, an agent that fills its memory and restarts goes straight on to its next task without waiting for you. Tasks that need you are skipped.";
-    cb.addEventListener("change", () => { cb.disabled = true; api.auto(S.agent, cb.checked).then((r) => { if (!r || !r.ok) say((r && r.reason) || "That did not work."); refresh(); }).catch(() => refresh()); });
-    const opts = el("details", "tl-opts"); opts.append(el("summary", "", "Options"), lab); stats.before(opts);
+    cb.checked = autoOn; cb.disabled = !d.canWrite || (!isAll && d.auto.global);
+    labText.textContent = isAll ? " Every agent always continues to its next task, even after a handoff" : " This agent always continues to its next task, even after a handoff" + (d.auto.global ? " (on for everyone)" : "");
+    if (!opts.parentElement) stats.before(opts);
     const stat = (n, label, cls, y) => { const b = el("div", "tl-stat " + cls); b.append(el("b", "tl-n", String(n)), el("span", "tl-l", label + (y != null ? " (yesterday " + y + ")" : ""))); stats.append(b); };
     stat(c.needs_you, "Need you", "amber"); stat(c.stuck, "Stuck", "red"); stat(c.working, "Working", "blue"); stat(c.not_started, "Not started", "grey"); stat(c.doneToday, "Done today", "green", c.doneYesterday);
     if (!d.rows.length) { body.append(el("p", "tl-note", "Nothing here. When an agent starts a task, it appears in this list.")); return; }
@@ -180,7 +183,7 @@
     open = false; document.removeEventListener("keydown", onKey); if (off) off(); off = null; clearInterval(poll); clearInterval(tick);
     document.body.classList.remove("tasklist-open"); view.classList.add("hidden");
     if (navEl) navEl.classList.remove("active");
-    S.data = null; clearTimeout(S.undoTimer); head.textContent = ""; stats.textContent = ""; body.textContent = ""; undoBar.textContent = ""; undoBar.classList.add("hidden");
+    S.data = null; opts.open = false; opts.remove(); clearTimeout(S.undoTimer); head.textContent = ""; stats.textContent = ""; body.textContent = ""; undoBar.textContent = ""; undoBar.classList.add("hidden");
   }
   window.tasklistView = { toggle(nav) { if (nav) navEl = nav; open ? close() : openView(); }, close };
 })();
