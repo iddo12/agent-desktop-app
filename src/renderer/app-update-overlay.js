@@ -34,6 +34,9 @@
   let applying = false;
   let lastError = null;
   let autoOff = false; // set after a failed apply: no automatic retry loop, only "Restart now"
+  // v1.191.3: opening the window only SHOWS what's new. It restarts by itself only after the owner presses
+  // "Restart when idle" (before, merely looking at the changelog started a 5 s countdown and restarted the app).
+  let autoArmed = false;
 
   const btn = document.getElementById("app-update-btn");
   const versionEl = document.getElementById("app-version");
@@ -225,6 +228,7 @@
     restartAt = null;
     applying = false;
     autoOff = false;
+    autoArmed = false;
     lastError = null;
     renderOverlay({ busy: null });
     poll();
@@ -258,7 +262,7 @@
     const guard = typeof window.guardsBusyReason === "function" ? window.guardsBusyReason() : null;
     const queued = queuedCount();
     const blocked = !!(status && status.needsPull && !status.canApply);
-    const clear = !autoOff && !blocked && busy.length === 0 && !guard && queued === 0;
+    const clear = autoArmed && !autoOff && !blocked && busy.length === 0 && !guard && queued === 0;
     if (clear) {
       if (restartAt == null) restartAt = Date.now() + AUTO_RESTART_SECONDS * 1000;
     } else {
@@ -335,8 +339,10 @@
       statusLine.textContent = countdownText();
     } else if (!blocked && autoOff) {
       statusLine.textContent = "Automatic restart is off after that error - use Restart now to try again.";
-    } else if (!blocked && busy != null) {
+    } else if (!blocked && busy != null && autoArmed) {
       statusLine.textContent = "Will restart by itself as soon as everything is idle.";
+    } else if (!blocked && busy != null) {
+      statusLine.textContent = "Nothing will restart until you press a button.";
     }
     // v1.119.4 (small screens): a long error is clamped to 2 lines; the full text sits behind a native <details>.
     if (error && String(error).length > 140) {
@@ -356,6 +362,14 @@
       now.disabled = applying;
       now.addEventListener("click", () => restartNow(true));
       actions.appendChild(now);
+      if (!autoArmed && !applying) {
+        const idle = el("button", "", "Restart when idle");
+        idle.addEventListener("click", () => {
+          autoArmed = true;
+          poll();
+        });
+        actions.appendChild(idle);
+      }
     } else {
       const again = el("button", "", "Check again");
       again.addEventListener("click", async () => {

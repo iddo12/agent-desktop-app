@@ -6,6 +6,9 @@
 - Test tests/argusSchedules.test.js.
 - Fixed after the independent check (collector, outside this repo): a task Windows still lists is no longer reported gone when it starts to look like a one-off; more password forms are recognised and hidden; private-sounding Claude scheduled tasks are not listed (only counted); a damaged saved-definitions file no longer crashes accepting a gone task.
 
+## v1.191.2 - Task list: the "Which agent" drop-down stays open when the list refreshes (2026-12-06, Security; branch fix/tasklist-which-agent-select, NOT merged, NOT live; real app window not checked; rollback: git revert)
+- src/renderer/tasklist.js builds the "Which agent" select once and keeps it in the header; render() only rebuilds its options when the agent list changes and re-sets its value. Before, every refresh made a new select, which closed an open drop-down and dropped keyboard focus. Test tests/tasklistPick.test.js (in npm test).
+
 ## v1.191.1 - Task list: the Options drop-down stays open when the list refreshes (2026-12-06, Security; QA Verifier PASS in a browser harness, real app window not checked; Iddo's merge OK, sealed card 20261206-045852-96f4; live only after a full restart; rollback: git revert)
 - src/renderer/tasklist.js builds the "Options" details once and only updates its checkbox and label in render(); before, every refresh made a new details element, which closed it and dropped keyboard focus. Closing the view removes it. Test tests/tasklistView.test.js (in npm test).
 
