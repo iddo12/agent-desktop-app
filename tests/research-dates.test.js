@@ -1,6 +1,7 @@
 // node tests/research-dates.test.js - My Research card dates (v1.121.1): "<source date> · found <day month>" on every card, found-date only when the
 // finding has no usable sourceDate, defensive parsing (ISO, free text, junk), and the renderer shows the line on all four card kinds. Temp folders only.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

@@ -1,6 +1,7 @@
 // node tests/tools-fixes.test.js - TOOLS v1.83.1: tests for the independent review's fixes (trust pin, REPO regex, cache robustness,
 // absolute system exes, single-flight, a11y, seed, process hints). Temp folders and dummy launchers only; no live GitHub.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

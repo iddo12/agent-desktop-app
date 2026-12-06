@@ -1,4 +1,5 @@
 // node tests/wake-agent.test.js - wake-agent (v1.96.0).
+require("./helpers/tmpCleanup");
 //   src/wakeAgent.js: caller identity by process ancestry (verifyCaller, parseCommandLine), allow-list + never-wake (incl.
 //   Hebrew, personal flag), control / invisible characters, forged headers (incl. fullwidth), HOLD, rate limits (midnight,
 //   reservation, corrupt state), one use per CLI process, log coalescing.

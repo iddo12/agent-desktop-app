@@ -1,4 +1,5 @@
 "use strict";
+require("./helpers/tmpCleanup");
 // 2026-10-07: agent_groups.json re-saved with a BOM by another agent made Agent Desktop silently show NO groups.
 const test = require("node:test");
 const assert = require("node:assert");

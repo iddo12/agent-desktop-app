@@ -1,4 +1,5 @@
 // node tests/calendar.test.js - My Daily calendar sources (src/daily/calendar.js), with a fake fetcher (no network)
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

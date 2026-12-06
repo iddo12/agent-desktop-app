@@ -1,4 +1,5 @@
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert"); const fs = require("fs"); const os = require("os"); const path = require("path");
 const am = require("../src/agentModel");
 const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "am-")), "agent-model.json");

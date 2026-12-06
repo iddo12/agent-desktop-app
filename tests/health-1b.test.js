@@ -1,6 +1,7 @@
 // node tests/health-1b.test.js - My Health stage 1b (v1.82.0): biological age (PhenoAge), longevity tiles, interactions, evidence map,
 // weekly review, reading list, routines and challenges, reminders (single timer). SYNTHETIC data and temp folders only.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

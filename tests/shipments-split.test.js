@@ -1,5 +1,6 @@
 // node tests/shipments-split.test.js - one order, two shipments (Amazon split). Temp folders only.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const M = require("../src/daily/shipments-model");
 const S = require("../src/daily/shipments-main");

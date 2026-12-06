@@ -1,4 +1,5 @@
 // Run: node tests/predict.test.js
+require("./helpers/tmpCleanup");
 // v1.108.0 predicted replies: context builder, secret stripping, NONE handling, caps/cooldown, stale-result dropping,
 // only-open-agent rule, prefs validation, log hygiene. No Electron, no CLI, no model: callModel is a stub.
 const assert = require("assert");

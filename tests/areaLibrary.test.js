@@ -2,6 +2,7 @@
 // roots can be functions (read on every use), messages to agents carry the configured owner name (or a neutral "the user"), and the
 // command-line digest tool refuses to guess a workspace. Temp folders only.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert"), cp = require("child_process");
 const { createOpener } = require("../src/openPath");
 const W = require("../src/research/write");

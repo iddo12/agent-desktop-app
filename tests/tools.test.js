@@ -1,6 +1,7 @@
 // node tests/tools.test.js - TOOLS v1 (v1.83.0): catalogue schema, seed merge, launcher allow-list, GitHub stats (recorded fixtures,
 // no live calls), card/status logic, service, IPC wiring, privacy and lightness guards. Only dummy launchers in a temp folder are run.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

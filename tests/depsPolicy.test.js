@@ -8,6 +8,7 @@
 // Changing the allow-list below is a deliberate decision: it means every installed copy older than v1.119.1 will be
 // blocked until someone runs `npm install` by hand.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), path = require("path"), assert = require("assert"), Module = require("module");
 const ROOT = path.join(__dirname, "..");
 const SRC = path.join(ROOT, "src");

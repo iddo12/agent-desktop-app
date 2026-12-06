@@ -2,6 +2,7 @@
 // Pure rules (src/research/unread.js), the art finder (src/research/art.js) and the IPC wiring (main-research.js + service.js flags).
 // Writes only into temp folders.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

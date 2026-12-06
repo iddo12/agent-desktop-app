@@ -5,6 +5,7 @@
 // hostile files: huge lines, wide files, many files, event loop never blocked for long), the IPC allow-list and guards (incl. a log-leak
 // test that can fail), prefs safety, and the static privacy / lightness / design guards. Writes only into temp folders.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

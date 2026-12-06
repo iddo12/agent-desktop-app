@@ -2,6 +2,7 @@
 // the finance-feed IPC channel, the config keys, and static guards (nothing hard-coded, read-only, no figures in logs). Synthetic data only
 // (tests/fixtures/finance_feed_synthetic.json). Writes only into temp folders.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

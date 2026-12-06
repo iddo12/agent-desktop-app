@@ -1,6 +1,7 @@
 // node tests/answerOnce.test.js - src/answerOnce.js (verify + inbox service), the Python signer in shared_tools/ask_confirm.py (cross-language),
 // and src/renderer/answer-once.js (id finding, agent match, the one delivery path), loaded in a vm with stubs.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), path = require("path"), os = require("os"), vm = require("vm"), assert = require("assert"), cp = require("child_process");
 const A = require("../src/answerOnce");
 let n = 0, fails = 0; const queue = [];

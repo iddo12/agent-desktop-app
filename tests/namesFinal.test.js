@@ -2,6 +2,7 @@
 // Covers predict's system prompt, the dep-doctor message, the research week summary, the tools group heading, ARGUS role wording,
 // the Claude Code card (calm), the research needs-setup answer + F1 (test mode honours an explicit research folder) and the health sample being test-only.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const ROOT = path.join(__dirname, "..");
 let n = 0, fails = 0;

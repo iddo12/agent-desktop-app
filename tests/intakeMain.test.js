@@ -1,4 +1,5 @@
 "use strict";
+require("./helpers/tmpCleanup");
 // main-intake against a temp folder with a fake ipcMain: appends only to the approvals file, delivers only after the approval line exists.
 const assert = require("assert");
 const fs = require("fs");
@@ -21,7 +22,7 @@ const win = { webContents: wc, isDestroyed: () => false };
 const ev = { sender: wc, senderFrame: wc.mainFrame };
 let delivered = [];
 require("../src/intake/main-intake").init({
-  localApprovalsPath: path.join(dir, "..", "intake-local-appr-" + process.pid + ".jsonl"),
+  localApprovalsPath: require("./helpers/tmpCleanup").track(path.join(dir, "..", "intake-local-appr-" + process.pid + ".jsonl")),
   ipcMain: { handle: (c, f) => { h[c] = f; } }, getMainWindow: () => win, cfg: (k) => (k === "intakeDir" ? dir : k === "intakeDefaultAgent" ? "Personal Assistant" : null),
   agentPathFor: (n) => (n === "Marketing" ? agentDir : null),
   deliverToAgent: async (p, t) => { delivered.push([p, t, fs.existsSync(path.join(dir, "intake_approvals.jsonl"))]); return { delivered: true }; },

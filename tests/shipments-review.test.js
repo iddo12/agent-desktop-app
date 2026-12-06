@@ -1,6 +1,7 @@
 // node tests/shipments-review.test.js - fixes after the second review (SE, 2026-10-27): A serialised store access, B safe migration,
 // C order-number warning with "use it anyway", D changecarrier/deletetrack handling, E rate-limit wording. Temp folders and a dummy key only.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");

@@ -1,5 +1,6 @@
 // node tests/replyAck.test.js - v1.180.0: pending notes get a reply id; ack state read from the agent's notes file; thread shows it.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path");
 const RA = require("../src/research/replyAck"), W = require("../src/research/write");
 let n = 0; const ok = (name, fn) => { fn(); n++; console.log("ok - " + name); };

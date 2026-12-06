@@ -1,5 +1,6 @@
 ﻿// node tests/shipments-vision.test.js - screenshot reading, applying a reading, Amazon junk numbers, the EPERM save fallback. Temp folders only.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const M = require("../src/daily/shipments-model");
 const E = require("../src/daily/shipments-email");

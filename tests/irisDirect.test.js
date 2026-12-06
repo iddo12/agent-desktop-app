@@ -1,4 +1,5 @@
 // IRIS direct agent messaging (v1.126.0, design v3) - run with:  node --test tests/irisDirect.test.js
+require("./helpers/tmpCleanup");
 // Gateway checks, addressing, caps, framing, settings gate, two services side by side on loopback, no hard-coding.
 // Token-shaped test strings are built with join() so no secret-looking literal sits in the source.
 const test = require("node:test");

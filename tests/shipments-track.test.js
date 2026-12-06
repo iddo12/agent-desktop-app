@@ -1,5 +1,6 @@
 // node tests/shipments-track.test.js - Shipments providers, key storage, polling rules and the IPC shape. No network, no Electron.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
