@@ -4,6 +4,7 @@
 // (week, agent name, path tricks, finding must exist, length cap), duplicate + rate limit, one send per finding at a time, the IPC
 // allow-list and arg cap, and static guards on the renderer and css. Writes only into temp folders.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

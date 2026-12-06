@@ -5,7 +5,11 @@ const fs = require("fs"), path = require("path"), os = require("os"), assert = r
 const S = require("../src/sealedAnswers");
 let fails = 0; const queue = [];
 const t = (name, fn) => queue.push([name, fn]);
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "sa-"));
+// every temp folder is removed when the process ends: they hold seal.key.enc, a name the NAS ransomware monitor
+// flags if TEMP points into a folder that is mirrored to the NAS (5 Dec 2026: 12 false "ransomware" files)
+const made = [];
+process.on("exit", () => { for (const d of made) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { console.log("temp not removed: " + d + " " + e.message); } } });
+const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "sa-")); made.push(d); return d; };
 // stand-in for DPAPI: reversible, not plaintext
 const protect = (b) => Buffer.from(Buffer.from(b).toString("base64").split("").reverse().join(""));
 const unprotect = (b) => Buffer.from(Buffer.from(b).toString().split("").reverse().join(""), "base64");

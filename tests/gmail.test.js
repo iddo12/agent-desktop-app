@@ -1,4 +1,5 @@
 // node tests/gmail.test.js - My Daily Gmail connector (src/daily/gmail.js) with a fake Google (no network, no real tokens)
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

@@ -1,4 +1,5 @@
 // Run: node tests/handoffLogic.test.js
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const L = require("../src/handoffLogic");
 

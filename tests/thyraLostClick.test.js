@@ -1,6 +1,7 @@
 // v1.190.2 AN OWNER CLICK IS NEVER LOST: the asking agent is live in another chat (one-copy rule), so the answer is saved to its pending notes.
 // Offline, temp folders only, a real sealer with a throwaway key; no agent, no model, no Electron.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path"), vm = require("vm");
 const AE = require("../src/askElsewhere");
 const DA = require("../src/dockAsks");

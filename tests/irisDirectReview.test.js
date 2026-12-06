@@ -1,4 +1,5 @@
 // IRIS direct messaging - tests for the independent security review of 2026-10-15 (one test group per finding).
+require("./helpers/tmpCleanup");
 // Run:  node --test tests/irisDirectReview.test.js   (token-shaped strings are built with join())
 const test = require("node:test");
 const assert = require("node:assert");

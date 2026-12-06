@@ -3,6 +3,7 @@
 // the screen-capture flag, the bridge gate, the folder import and the accessibility guards. SYNTHETIC data and temp folders only.
 // (The link policy and the dose filter have their own tests in health-agent.test.js.)
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

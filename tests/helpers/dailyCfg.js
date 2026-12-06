@@ -2,6 +2,7 @@
 // Test helper (v1.121.0): an appConfig for My Daily tests that points at a temp root, with an optional "daily" section. No D:/E: paths.
 //   const cfg = cfgFor(root, { daily: { sharePartnerDefault: true }, values: { ownerName: "Ana" }, tools: true })
 // root is used as the workspace and as the agents folder (the old tests keep their fixtures at <root>/shared_reports/tasks and <root>/daily).
+require("./tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path");
 const { createAppConfig } = require("../../src/appConfig");
 const features = require("../../src/features");

@@ -1,4 +1,5 @@
 // node tests/voiceInbox.test.js - voice inbox (src/voiceInbox.js): request parsing, the active-agent file, the inbox watcher /
+require("./helpers/tmpCleanup");
 // claim / delivery / result protocol on a real temp folder, and the Python PHEME side (pheme_pin.py) against the real inbox.
 // No Electron is started.
 const assert = require("assert");

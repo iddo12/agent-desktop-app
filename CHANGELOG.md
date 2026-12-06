@@ -6,6 +6,9 @@
 - Test tests/argusSchedules.test.js.
 - Fixed after the independent check (collector, outside this repo): a task Windows still lists is no longer reported gone when it starts to look like a one-off; more password forms are recognised and hidden; private-sounding Claude scheduled tasks are not listed (only counted); a damaged saved-definitions file no longer crashes accepting a gone task.
 
+## v1.191.1 - Task list: the Options drop-down stays open when the list refreshes (2026-12-06, Security; QA Verifier PASS in a browser harness, real app window not checked; Iddo's merge OK, sealed card 20261206-045852-96f4; live only after a full restart; rollback: git revert)
+- src/renderer/tasklist.js builds the "Options" details once and only updates its checkbox and label in render(); before, every refresh made a new details element, which closed it and dropped keyboard focus. Closing the view removes it. Test tests/tasklistView.test.js (in npm test).
+
 ## v1.191.0 - The chat's "Working..." line names the tool and the time since the last step (2026-12-05, Software Engineering; Iddo's screenshot showed the v1.174.0 heartbeat was only on the side tile; branch se/heartbeat-chat, NOT merged, needs Security review + full restart; rollback: git revert)
 - "Working... 259s (taking a while - still going) - Bash - last step 12 s ago", or "running Bash - 4 min" while a tool call is open. Same transcript read as the tile, no AI call. leftpane.chatBeat (pure) + three lines in renderer.js; a read older than 60 s shows nothing. Test: tests/heartbeat.test.js.
 

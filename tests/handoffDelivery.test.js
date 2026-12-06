@@ -1,4 +1,5 @@
 // node tests/handoffDelivery.test.js  (also: npm test)
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

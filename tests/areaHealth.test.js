@@ -1,6 +1,7 @@
 // node tests/areaHealth.test.js - My Health on the configuration layer (v1.121.0): the health folder comes from the configuration, live mode with none
 // is refused, a folder made by Setup gets its vault + marker once, and every existing refusal (synced, outside, redirected, marker) still holds. Temp folders only.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const roots = require("../src/health/roots");
 const SV = require("../src/health/service");

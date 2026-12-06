@@ -1,4 +1,5 @@
 // Run: node tests/perfPass.test.js
+require("./helpers/tmpCleanup");
 // v1.93.0 performance pass: perfLog (AD_PERF gate, IPC wrapping), fsRetry (no retry of test-mode refusals).
 // Later sections cover the other v1.93.0 fixes.
 const assert = require("assert");

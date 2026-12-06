@@ -1,5 +1,6 @@
 // Run: node tests/wakeWatcherMain.test.js - v1.137.0 wake-up watcher glue (src/wakeWatcherMain.js) with a real temp mail folder and fake agents/delivery.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path");
 const GM = require("../src/wakeWatcherMain");
 

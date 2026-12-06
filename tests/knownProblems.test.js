@@ -1,6 +1,7 @@
 // node tests/knownProblems.test.js - "Known problems" (v1.165.0): catalog matching, quiet time, the fix allow-list, the IPC guard,
 // words for every id in every language, and the banner's static rules (textContent only, ids only over IPC).
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const kp = require("../src/knownProblems");
 const kpMain = require("../src/knownProblemsMain");

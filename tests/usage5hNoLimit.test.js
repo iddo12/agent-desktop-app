@@ -1,6 +1,7 @@
 // node tests/usage5hNoLimit.test.js - v1.177.0: usage_now.json windows.5h.notApplicable (no 5-hour limit on the plan)
 // sets getUsageWindows().fiveHourNotApplicable, so the 5h bar reads "no limit" instead of a message estimate.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "u5h-"));
 fs.mkdirSync(path.join(home, ".claude", "projects"), { recursive: true }); fs.mkdirSync(path.join(home, "um"));
