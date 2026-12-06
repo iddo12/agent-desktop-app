@@ -1,5 +1,6 @@
 // node tests/shipments-fixes.test.js - Shipments fixes 1-7 (research 2026-10-31, fixtures F1-F20). Anonymised synthetic data only; temp folders only.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const M = require("../src/daily/shipments-model");
 const E = require("../src/daily/shipments-email");

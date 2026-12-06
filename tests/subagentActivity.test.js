@@ -1,4 +1,5 @@
 // Run: node tests/subagentActivity.test.js
+require("./helpers/tmpCleanup");
 // v1.150.1: a parent session waiting on background sub-agents writes nothing itself; the stuck-turn watchdog must count the sub-agents'
 // transcripts (<session>/subagents/*.jsonl) as activity (Specs, 30 Oct 2026: sub-agent wrote until 23:47, parent silent since 23:33, healthy agent restarted).
 const assert = require("assert");

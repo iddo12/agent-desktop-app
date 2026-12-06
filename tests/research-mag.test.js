@@ -5,6 +5,7 @@
 // prefs (Magazine | List, "This image is wrong"), the service attaching charts, and static guards on the renderer and the css.
 // No real network: every transport is faked; the only real DNS use is resolving "localhost" (local) to prove it is refused.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

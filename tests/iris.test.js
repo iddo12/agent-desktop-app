@@ -1,4 +1,5 @@
 // IRIS tests - run with:  node --test tests/iris.test.js
+require("./helpers/tmpCleanup");
 // Two IrisService instances on loopback, each with its own temp folder,
 // exercising pairing, delivery and every rejection path the design promises.
 const test = require("node:test");

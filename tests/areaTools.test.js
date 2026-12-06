@@ -1,6 +1,7 @@
 // node tests/areaTools.test.js - Tools area on the configuration layer (v1.121.0): the service takes every location from cfg, shows the
 // calm needs-setup state when nothing is configured, and behaves exactly as before for the migrated owner config. Temp folders only.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const { createAppConfig } = require("../src/appConfig");
 const features = require("../src/features");

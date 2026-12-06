@@ -1,6 +1,7 @@
 // node tests/health-agent.test.js - My Health stage 1, agent-written screens: the file contract (validation, atomic writes, append),
 // trends rules, experiment before/after, service actions, feedback, links. SYNTHETIC data and temp folders only.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

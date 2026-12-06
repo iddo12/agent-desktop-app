@@ -2,6 +2,7 @@
 // (curated, title match, missing, invalid, fallback), taste.json (atomic, no BOM, toggle, unreadable file untouched), IPC allow-list,
 // external-link allow-list, and the privacy/lightness guards. Writes only into temp folders; never into shared_reports.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

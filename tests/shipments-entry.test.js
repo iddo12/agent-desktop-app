@@ -2,6 +2,7 @@
 // entry flow (number / carrier / label / review tag), and the persisted per-number reason. Uses temp folders only, never the
 // real daily\shipments.json and never a real key.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");

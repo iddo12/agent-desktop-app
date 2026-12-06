@@ -1,5 +1,6 @@
 // node tests/argusSubscribers.test.js - ARGUS follower counters (v1.186.0)
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs"), os = require("os"), path = require("path");
 const argus = require("../src/argus-data");

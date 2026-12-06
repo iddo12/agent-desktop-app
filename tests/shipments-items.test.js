@@ -1,5 +1,6 @@
 // node tests/shipments-items.test.js - what is in each parcel: mail reading, model merge, picture fetch, renderer wiring.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const M = require("../src/daily/shipments-model");
 const E = require("../src/daily/shipments-email");

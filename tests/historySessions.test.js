@@ -1,4 +1,5 @@
 "use strict";
+require("./helpers/tmpCleanup");
 // Run: node tests/historySessions.test.js
 // v1.185.0 History: days -> sessions ("14:05-15:32") -> the live chat's own blocks; replay drawn with the live chat's classes.
 const assert = require("assert");

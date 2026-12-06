@@ -1,5 +1,6 @@
 // Regression tests for the independent IRIS security review (2026-09-25).
 // Each test is named after the finding it pins down.   node --test tests/
+require("./helpers/tmpCleanup");
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");

@@ -1,6 +1,7 @@
 // node tests/skillsRotation.test.js - v1.141.0: editing WHO looks for skills/plugins this week (src/skills/rotationWrite.js, IPC skills-rotation-set)
 // and the hidden-agent rule for "Discuss": a hidden agent never gets a live delivery, only its pending notes. Temp folders only.
 "use strict";
+require("./helpers/tmpCleanup");
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const RW = require("../src/skills/rotationWrite");
 const W = require("../src/research/write");

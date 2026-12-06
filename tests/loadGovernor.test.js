@@ -1,4 +1,5 @@
 // node tests/loadGovernor.test.js - load governor (src/loadGovernor.js, src/foregroundProbe.js) and its gates: settings, the state machine
+require("./helpers/tmpCleanup");
 // (warmup/calm/busy/slow/unknown/off, hysteresis, forced release), admission (start one at a time, working cap, heavy-app cap, FIFO waits and
 // their bound), the start limiter gate, the voice inbox wait. A fake clock drives everything; no Electron, no real measuring, no spawned process.
 const assert = require("assert");

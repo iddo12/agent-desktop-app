@@ -2,6 +2,7 @@
 // importers (SYNTHETIC samples only), the view model, the service (temp folder only), IPC wiring, privacy and lightness guards.
 // No test ever touches the real vault (C:\Example\Scratch\Health\vault) or real data.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

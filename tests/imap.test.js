@@ -1,4 +1,5 @@
 // node tests/imap.test.js - My Daily IMAP connector (src/daily/imap.js) against a fake IMAP server (no network, no real credentials)
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

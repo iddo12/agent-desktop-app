@@ -2,6 +2,7 @@
 // and projection, sorting), disk reads (damaged files, retries on a transient failure, last-good cache, slug safety), the IPC handlers (main-window only,
 // writes only through the tool, refusal wording), and the static privacy / wiring / design guards. Writes only into temp folders.
 "use strict";
+require("./helpers/tmpCleanup");
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
