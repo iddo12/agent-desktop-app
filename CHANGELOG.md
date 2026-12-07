@@ -1,3 +1,6 @@
+## v1.191.4 - Task list: the Need you / Stuck / Working / Not started tiles are buttons that filter the list (2026-12-07, Security; Iddo: "I can't press the stuck/need you"; branch fix/tasklist-clickable-tiles, NOT merged, NOT live; real app window not checked; rollback: git revert)
+- src/renderer/tasklist.js: the four tiles are real buttons (Enter/Space, aria-pressed, selected look in styles-tasklist.css). A click shows only that group (title, agent, reason); click again or "Show all" clears it. The tiles are built once so focus survives a refresh; the filter survives the live refresh and resets when the view is reopened. Done today stays a plain counter. Test tests/tasklistTiles.test.js (in npm test).
+
 ## v1.191.2 - Task list: the "Which agent" drop-down stays open when the list refreshes (2026-12-06, Security; branch fix/tasklist-which-agent-select, NOT merged, NOT live; real app window not checked; rollback: git revert)
 - src/renderer/tasklist.js builds the "Which agent" select once and keeps it in the header; render() only rebuilds its options when the agent list changes and re-sets its value. Before, every refresh made a new select, which closed an open drop-down and dropped keyboard focus. Test tests/tasklistPick.test.js (in npm test).
 

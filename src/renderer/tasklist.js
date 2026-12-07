@@ -28,6 +28,8 @@
 
   cb.addEventListener("change", () => { cb.disabled = true; api.auto(S.agent, cb.checked).then((r) => { if (!r || !r.ok) say((r && r.reason) || "That did not work."); refresh(); }).catch(() => refresh()); });
 
+  const TILES = [["needs_you", "Need you", "amber"], ["stuck", "Stuck", "red"], ["working", "Working", "blue"], ["not_started", "Not started", "grey"]], TILE_GROUPS = TILES.map((t) => t[0]), tiles = {};
+
   let loadSeq = 0;
   function refresh() {
     const mine = ++loadSeq;
@@ -107,7 +109,8 @@
 
   function render() {
     for (const n of [...head.children]) if (n !== sel) n.remove();   // everything except the "Which agent" select is rebuilt; the select is kept so an open drop-down and its focus survive a refresh
-    stats.textContent = ""; body.textContent = "";
+    for (const n of [...stats.children]) n.remove();   // the clickable tiles are detached here and put back below, not rebuilt
+    body.textContent = "";
     const lead = [el("h2", "tl-title", "Task List")];
     const dot = el("span", "tl-live " + (S.live ? "on" : "off"), S.live ? "● Live" : "○ Paused"); dot.title = S.live ? "Updated " + ago() : "Not updating. Close and open the Task List.";
     lead.push(dot, el("span", "tl-ago", S.live ? "updated " + ago() : ""), el("span", "tl-sp"));
@@ -126,10 +129,27 @@
     cb.checked = autoOn; cb.disabled = !d.canWrite || (!isAll && d.auto.global);
     labText.textContent = isAll ? " Every agent always continues to its next task, even after a handoff" : " This agent always continues to its next task, even after a handoff" + (d.auto.global ? " (on for everyone)" : "");
     if (!opts.parentElement) stats.before(opts);
-    const stat = (n, label, cls, y) => { const b = el("div", "tl-stat " + cls); b.append(el("b", "tl-n", String(n)), el("span", "tl-l", label + (y != null ? " (yesterday " + y + ")" : ""))); stats.append(b); };
-    stat(c.needs_you, "Need you", "amber"); stat(c.stuck, "Stuck", "red"); stat(c.working, "Working", "blue"); stat(c.not_started, "Not started", "grey"); stat(c.doneToday, "Done today", "green", c.doneYesterday);
+    // The count tiles are built once (like the select) so a focused tile keeps focus across a refresh. Need you / Stuck / Working / Not started
+    // are buttons: a click shows only that group below, a second click (or "Show all") clears it. Done today is a plain counter.
+    if (S.group && !TILE_GROUPS.includes(S.group)) S.group = null;
+    for (const [gid, label, cls] of TILES) {
+      let t = tiles[gid];
+      if (!t) {
+        t = tiles[gid] = { b: el("button", "tl-stat tl-tile " + cls), n: el("b", "tl-n"), l: el("span", "tl-l", label) }; t.b.type = "button"; t.b.append(t.n, t.l);
+        t.b.addEventListener("click", () => { S.group = S.group === gid ? null : gid; render(); });
+      }
+      t.n.textContent = String(c[gid]); t.b.setAttribute("aria-pressed", S.group === gid ? "true" : "false");
+      t.b.setAttribute("aria-label", label + ": " + c[gid] + (S.group === gid ? ". Showing only this group. Press to show all." : ". Press to show only this group."));
+      t.b.title = S.group === gid ? "Press to show all tasks again" : "Show only: " + label;
+      if (S.group === gid) t.b.classList.add("on"); else t.b.classList.remove("on");
+      if (t.b.parentElement !== stats) stats.append(t.b);
+    }
+    { const b = el("div", "tl-stat green"); b.append(el("b", "tl-n", String(c.doneToday)), el("span", "tl-l", "Done today" + (c.doneYesterday != null ? " (yesterday " + c.doneYesterday + ")" : ""))); stats.append(b); }
+    if (S.group) { const all = el("button", "tl-btn tl-showall", "Show all"); all.type = "button"; all.addEventListener("click", () => { S.group = null; render(); }); stats.append(all); }
     if (!d.rows.length) { body.append(el("p", "tl-note", "Nothing here. When an agent starts a task, it appears in this list.")); return; }
+    if (S.group && !d.rows.some((r) => r.group === S.group)) body.append(el("p", "tl-note", "Nothing in \"" + G.find((g) => g[0] === S.group)[2] + "\" right now."));
     for (const [gid, label] of G) {
+      if (S.group && gid !== S.group) continue;
       const rows = d.rows.filter((r) => r.group === gid); if (!rows.length) continue;
       const lim = gid === "finished" && !S.show.finished ? 15 : 500;
       const sec = el("section", "tl-group tl-" + gid); sec.append(el("h3", "tl-gh", label + " " + rows.length));
@@ -180,7 +200,7 @@
     off = api.onChanged(refresh);                 // live: the main process tells us when a task file changed
     poll = setInterval(() => { if (!document.hidden) refresh(); }, 15000);   // safety net only
     tick = setInterval(() => { if (S.live) { const a = head.querySelector(".tl-ago"); if (a) a.textContent = "updated " + ago(); } }, 5000);
-    S.data = null; S.agent = "all"; render(); refresh();
+    S.data = null; S.agent = "all"; S.group = null; render(); refresh();
   }
   function close() {
     if (!open) return;

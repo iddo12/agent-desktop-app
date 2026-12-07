@@ -24,6 +24,11 @@ body.tasklist-open #memory-view, body.tasklist-open #daily-view, body.tasklist-o
 .tl-btn:disabled { opacity: .5; cursor: default; }
 .tl-stats { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 18px 4px; }
 .tl-stat { display: flex; flex-direction: column; min-width: 96px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
+button.tl-tile { font: inherit; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+button.tl-tile:hover { background: var(--bg-hover); }
+button.tl-tile:focus-visible { outline: 2px solid var(--tl-blue); outline-offset: 2px; }
+button.tl-tile.on { background: var(--bg-hover); border-width: 2px; padding: 7px 11px; box-shadow: inset 0 2px 4px rgba(0,0,0,.18); }
+.tl-showall { align-self: center; }
 .tl-n { font-size: 30px; line-height: 1.1; }
 .tl-l { font-size: 12.5px; opacity: .85; }
 .tl-stat.amber .tl-n { color: #8a5a00; } .tl-stat.red .tl-n { color: var(--tl-red); } .tl-stat.blue .tl-n { color: var(--tl-blue); } .tl-stat.green .tl-n { color: var(--tl-green); } .tl-stat.grey .tl-n { color: var(--tl-grey); }
