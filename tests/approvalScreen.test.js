@@ -61,3 +61,20 @@ assert.strictEqual(A.openPromptFor(agentScreen + "\n Esc to interrupt", "approve
 assert.strictEqual(A.openPromptFor("working Esc to interrupt", "approve Agent"), false, "no dialog: not open");
 
 console.log("approvalScreen ok");
+
+// --- v1.191.9: repainted footer without the name line (SE "Entering worktree", 7 Dec 2026) ---
+{
+  const raw = require("fs").readFileSync(require("path").join(__dirname, "fixtures", "enter_worktree_repaint_raw.txt"), "utf8"); // real CLI 2.1.323 pty text, dialog repainted after a resize
+  const nd = "approve Entering worktree";
+  assert.strictEqual(A.openPromptFor(A.appendLong("", raw), nd), true, "real repaint of the same dialog is still the shown prompt");
+  const foot = "\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend\n";
+  const one = "● Entering worktree(E-x)\n Tool use\n Entering worktree(E-x)\n │ note" + foot;
+  assert.strictEqual(A.openPromptFor(A.appendLong("", one), nd), true, "single paint still passes");
+  assert.strictEqual(A.openPromptFor(A.appendLong("", one + foot + foot), nd), true, "footer-only repaints pass");
+  // a DIFFERENT prompt drawn after the first one must still be refused (Enter would answer it, owner never saw it)
+  const other = "\n Bash command\n   rm -rf something_else\n" + foot;
+  assert.strictEqual(A.openPromptFor(A.appendLong("", one + other), nd), false, "second different prompt refused");
+  // answered prompt then working marker: not open
+  assert.strictEqual(A.openPromptFor(A.appendLong("", one + foot + "\n* Working (esc to interrupt)"), nd), false);
+}
+console.log("approvalScreen: v1.191.9 repaint cases ok");

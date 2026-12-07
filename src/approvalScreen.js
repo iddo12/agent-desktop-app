@@ -55,7 +55,21 @@ function openPromptFor(longText, needs) {
   if (i < 0 || i <= l.lastIndexOf("esctointerrupt")) return false;
   const seg = l.slice(i + want.length);
   const count = (m) => seg.split(m).length - 1;
-  return count("doyouwanttoproceed") + count("entertoconfirm") <= 1 && count("esctocancel") === 1 && longPromptOpen(longText);
+  if (!longPromptOpen(longText) || count("esctocancel") < 1) return false;
+  if (count("doyouwanttoproceed") + count("entertoconfirm") <= 1 && count("esctocancel") === 1) return true;
+  return onlyRepaints(seg);
+}
+// v1.191.9 (Security, 2026-12-07): the CLI repaints the same open dialog (resize, a queued message arriving, tab switch). A repaint can
+// re-draw the footer and option rows WITHOUT the line that carries the tool name, so the old "exactly one footer after the name" rule
+// refused a prompt that really was the shown one ("the prompt on the agent's screen is not the one shown here", SE "Entering worktree",
+// 7 Dec 2026). Still never guess: after the first footer only dialog chrome may follow; any other text could be a second, different prompt.
+const CHROME = ["tabtoamend", "ctrlxrtoreportunwantedprompt", "doyouwanttoproceed", "esctocancel", "entertoconfirm", "yesanddontaskagain", "1yes", "2yes", "2no", "3no", "yes", "no"];
+function onlyRepaints(seg) {
+  const k = seg.indexOf("esctocancel");
+  if (k < 0) return false;
+  let rest = seg.slice(k).replace(/[^a-z0-9]/g, "");
+  for (const w of CHROME.slice().sort((a, b) => b.length - a.length)) rest = rest.split(w).join("");
+  return rest.replace(/[0-9]/g, "") === "";
 }
 // the whole promptLikelyOpen decision, pure so it is testable: o = { dialogOpen, shortWaiting, pending, long }
 function likelyOpen(o) {
@@ -63,4 +77,12 @@ function likelyOpen(o) {
   return !!o.pending && longPromptOpen(o.long);
 }
 
-module.exports = { wantedText, appendLong, longPromptOpen, commandOnScreen, openPromptFor, likelyOpen, diagnose, LONG_KEEP, squash };
+// v1.191.9: structure only (numbers, never prompt text) so the next refusal says WHICH rule failed
+function shape(longText, needs) {
+  const want = squash(wantedText(needs)).slice(0, 120).toLowerCase(), l = squash(longText).toLowerCase();
+  const i = want.length >= 3 ? l.lastIndexOf(want) : -1, w = l.lastIndexOf("esctointerrupt");
+  const seg = i < 0 ? "" : l.slice(i + want.length), c = (m) => seg.split(m).length - 1;
+  return "nameAt=" + i + " lastInterruptAt=" + w + " nameAfterInterrupt=" + (i > w) + " footersAfterName=" + c("esctocancel") + " dialogsAfterName=" + (c("doyouwanttoproceed") + c("entertoconfirm")) + " onlyRepaints=" + (i >= 0 && onlyRepaints(seg));
+}
+
+module.exports = { shape, wantedText, appendLong, longPromptOpen, commandOnScreen, openPromptFor, likelyOpen, diagnose, LONG_KEEP, squash };
