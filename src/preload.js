@@ -384,6 +384,8 @@ contextBridge.exposeInMainWorld("api", {
   },
   // v1.180.0 Job Costs (read only). No argument: main reads job_costs.json from the configured file.
   jobCosts: { load: () => ipcRenderer.invoke("jobcosts-load") },
+  // v1.191.8 How-To library (read only): main runs the shared howto.py json; refresh=true skips the 60 s cache.
+  howto: { load: (refresh) => ipcRenderer.invoke("howto-load", { refresh: refresh === true }) },
   // v1.165.0 Products (read only). No argument: main reads products.json from the configured folder.
   products: {
     load: () => ipcRenderer.invoke("products-load"), model: (id) => ipcRenderer.invoke("products-model", { id }),

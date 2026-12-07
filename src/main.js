@@ -6026,6 +6026,18 @@ try {
 } catch (e) {
   console.error("my designs failed to load:", e && e.code);
 }
+// v1.191.8 How-To library (read only): handler only; runs the shared howto.py json on demand.
+try {
+  require("./howtoMain").init({
+    ipcMain,
+    getMainWindow: () => mainWindow,
+    cfg: require("./appConfig"),
+    disabled: () => demo.ON,
+    log: (line) => console.log("[howto] " + line),
+  });
+} catch (e) {
+  console.error("howto failed to load:", e && e.code);
+}
 // v1.165.0 Products (read only): handler only; the library is read on each open of the page.
 try {
   require("./productsMain").init({

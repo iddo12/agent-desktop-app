@@ -1,3 +1,8 @@
+## v1.191.8 - Library gets a How-To tab: browse the shared fixes library (2026-12-07, Software Engineering; spec by Security, Iddo approved; branch se/howto-tab, NOT merged, live only after merge + a full restart via Confirm-Restart; rollback: git revert)
+- Read only. Tab "How-To" next to Projects / Documents / Images: entry count (per side), live search (title, tags, symptom, steps, all words), topic buttons, newest first, click a card for symptom / tool / steps (textContent only), Refresh button (no polling).
+- Data: main runs `<sharedTools>\howto.py json` with the configured Python (IPC howto-load, main window only, 4 MB cap, 20 s timeout, 60 s cache). Failure shows "How-To library unavailable"; the rest of the Library is untouched.
+- Files: src/howtoData.js, src/howtoMain.js, src/howtoFilter.js, src/renderer/library-howto.js, styles-howto.css; small edits in library.js, index.html, preload.js, main.js. Test tests/howto.test.js (in npm test).
+
 ## v1.191.6 - Task list: Undo of Done also reopens the THYRA questions Done closed; reply toast says when the note was not saved (2026-12-07, Security; QA follow-up on 1.191.5; branch fix/tasklist-clickable-tiles, NOT merged, NOT live; needs the re-patched shared_tools\tasks\tasks.py and a full restart; real app window not checked; rollback: git revert)
 - tasklist-done returns the ids that tasks.py --close printed ("resolved N linked question(s): ..."); Undo passes them to tasks.py --reopen --restore-asks, which moves back only questions resolved by agent-cli for that same task (never ones Iddo answered), safe ids only, max 20.
 - Reply toast: "Reply WAS delivered to <agent> but the note was NOT saved on the task, and it may still show as needing you" when delivery worked but the note save failed.
