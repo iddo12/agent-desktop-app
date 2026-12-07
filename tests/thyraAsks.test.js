@@ -91,7 +91,7 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   eq(order, [], "label not in quick: nothing typed"); ok(!win._result.ok);
 
   // ---- the dock renderer (thyra-asks.js) with a tiny fake DOM ----
-  const E = (tag, cls, text) => { const e = { tag, className: cls || "", textContent: text == null ? "" : text, children: [], listeners: {}, disabled: false, title: "", append(...k) { this.children.push(...k); }, addEventListener(t, f) { this.listeners[t] = f; } }; return e; };
+  const E = (tag, cls, text) => { const e = { tag, className: cls || "", textContent: text == null ? "" : text, children: [], listeners: {}, dataset: {}, disabled: false, title: "", append(...k) { this.children.push(...k); }, addEventListener(t, f) { this.listeners[t] = f; } }; return e; };
   const walk = (e, f) => { f(e); e.children.forEach((c) => walk(c, f)); };
   const find = (e, pred) => { const out = []; walk(e, (x) => { if (pred(x)) out.push(x); }); return out; };
   let clock = NOW, timers = [];
@@ -213,6 +213,15 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   const mj = rd("main.js");
   ok(/setAlwaysOnTop\(true, "screen-saver"\)/.test(mj) && /moveTop\(\)/.test(mj) && /setInterval\(\(\) => \{ if \(w\.isDestroyed\(\)\) clearInterval\(topTimer\); else reassert\(\); \}, 1000\)/.test(mj) && /w\.on\("blur"/.test(mj), "always-on-top re-asserted on blur and every 1 s");
   ok(!/parent:/.test(mj.split("function openApprovalsWindow()")[1].split("w.loadFile")[0]), "dock window has no parent/owner");
+  // v1.191.9: rows from a non-chat agent (chat:false, e.g. a watchdog) get buttons but no reply box; chat:true or unknown keeps it
+  { const rr = [Object.assign({}, rows[0], { id: "20261105-100000-c001", agent: "Watchdog", chat: false }), Object.assign({}, rows[0], { id: "20261105-100000-c002", agent: "Security", chat: true }), Object.assign({}, rows[0], { id: "20261105-100000-c003", agent: "Other" })];
+    const api4 = { dockAsksList: async () => ({ ok: true, rows: rr }), dockAskAnswer: async () => ({ ok: true }), dockAskReply: async () => ({ ok: true }) };
+    const A4 = ctx2.window.ThyraAsks.create({ api: api4, el: E, fmt: String, onChange() {}, now: () => NOW, later() {} }); await A4.refresh();
+    const pp = E("div"); A4.render(pp);
+    eq(find(pp, (x) => x.className === "ap-qbtn").length, 2 * rows[0].quick.length, "answer buttons only on the two chat/unknown asks"); ok(find(pp, (x) => /has no chat/.test(x.textContent)).length === 1, "no-chat ask says why");
+    eq(find(pp, (x) => x.className === "ap-reply").length, 2, "reply box on chat agents and unknown, none on chat:false");
+    ok(find(pp, (x) => x.className === "ap-reply-in").every((x) => x.dataset.rid !== "20261105-100000-c001"), "no reply box for the watchdog ask"); }
+  ok(/r\.chat = !!a/.test(rd("main.js")), "main marks each ask row chat true/false");
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("thyraAsks: " + n + " checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });

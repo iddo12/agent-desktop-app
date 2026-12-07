@@ -3774,7 +3774,14 @@ const ownerActivity = require("./ownerActivity");
 function ownerActivityDir() { return path.dirname(openQuestionsDir()); }
 function dockAskRows() {
   const map = ownerActivity.read(ownerActivityDir());
-  return dockAsks.buildRows(dockAsks.readAll(openQuestionsDir()), Date.now(), { activityMs: (agent) => ownerActivity.lastOwnerMs(map, agent) });
+  const rows = dockAsks.buildRows(dockAsks.readAll(openQuestionsDir()), Date.now(), { activityMs: (agent) => ownerActivity.lastOwnerMs(map, agent) });
+  // v1.191.9: a card from a watchdog/monitor has no chat agent; a typed reply could only fail with "not in the list". chat=false hides the reply box (same match as answer-once.js matchAgent).
+  try {
+    const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const ags = listAgents({ noAvatar: true }).map((x) => ({ f: norm(x.folderName), d: norm(x.displayName) }));
+    for (const r of rows) { const a = norm(r.agent); r.chat = !!a && ags.some((x) => a === x.f || a === x.d || (x.f && x.f.indexOf(a + " ") === 0) || (x.d && x.d.indexOf(a + " ") === 0)); }
+  } catch (e) { /* unknown: leave chat undefined, the box shows as before */ }
+  return rows;
 }
 let approvalsWin = null, approvalsTray = null, approvalsQuitting = false, approvalsSaveTimer = null;
 // THYRA's own amber bell icons (build/make-thyra-icon.py): plain, and with a red dot while something waits. Not the Agent Desktop logo.
