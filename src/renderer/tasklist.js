@@ -216,7 +216,7 @@
   function actionButtons(r, acts) {
     const mk = (label, cls, fn) => { const b = el("button", "tl-btn tl-act " + cls, label); b.type = "button"; b.disabled = !!S.busy; b.setAttribute("aria-label", label + ": " + (r.title || "task")); b.addEventListener("click", fn); acts.append(b); return b; };
     mk("Reply", "tl-a-reply", () => { S.reply = S.reply && rowKey(S.reply) === rowKey(r) ? null : { agent: r.agent, id: r.id, text: "", focus: true }; render(); });
-    mk("Done", "tl-a-done", () => act(r, () => api.done(r.agent, r.id), () => "Marked done. ", (res) => api.reopen(r.agent, r.id, res.was)));
+    mk("Done", "tl-a-done", () => act(r, () => api.done(r.agent, r.id), () => "Marked done. ", (res) => api.reopen(r.agent, r.id, res.was, res.asks)));
     mk("Snooze 1 week", "tl-a-snooze", () => act(r, () => api.snooze(r.agent, r.id), (res) => "Hidden until " + res.until + ". ", () => api.unsnooze(r.agent, r.id)));
     mk("Not needed", "tl-a-no", () => act(r, () => api.cancel(r.agent, r.id), () => "Marked not needed. ", (res) => api.undo(res.batch)));
   }
@@ -226,7 +226,7 @@
     const send = el("button", "tl-btn tl-yes2", "Send reply"); send.type = "button"; send.disabled = !!S.busy || !S.reply.text.trim();
     const cancel = el("button", "tl-btn", "Cancel"); cancel.type = "button";
     ta.addEventListener("input", () => { if (S.reply) S.reply.text = ta.value; send.disabled = !!S.busy || !ta.value.trim(); });
-    const go = () => { const text = ta.value.trim(); if (!text || S.busy) return; S.reply.text = ta.value; act(r, () => api.reply(r.agent, r.id, text), (res) => res.sent ? "Reply sent to " + r.agent + " and saved on the task. " : "Saved on the task as a note only: " + r.agent + " was not messaged. "); };   // no Undo: a sent message cannot be taken back
+    const go = () => { const text = ta.value.trim(); if (!text || S.busy) return; S.reply.text = ta.value; act(r, () => api.reply(r.agent, r.id, text), (res) => res.noteSaved === false ? "Reply WAS delivered to " + r.agent + " but the note was NOT saved on the task, and it may still show as needing you. " : res.sent ? "Reply sent to " + r.agent + " and saved on the task. " : "Saved on the task as a note only: " + r.agent + " was not messaged. "); };   // no Undo: a sent message cannot be taken back
     send.addEventListener("click", go); cancel.addEventListener("click", () => { S.reply = null; render(); });
     ta.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); S.reply = null; render(); } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
     box.append(ta, send, cancel); return box;

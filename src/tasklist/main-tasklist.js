@@ -111,11 +111,15 @@ function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHin
   handle("tasklist-done", async (a) => {
     const c = rowOk(a); if (!c.ok) return c; if (c.it.status === "done") return { ok: false, reason: "That task is already finished." };
     const r = await runTool(["--agent", a.agent, "--close", a.id, "--note", "Closed by Iddo from the Task List"]); say("tasklist-done: " + (r.ok ? "ok" : "FAILED"));
-    return r.ok ? { ok: true, was: c.it.status === "blocked" ? "blocked" : "open" } : r;
+    if (!r.ok) return r;
+    // --close prints "resolved N linked question(s): id, id" for the THYRA questions it closed; Undo must reopen exactly those (never answered ones)
+    const m = /linked question\(s\): ([^\r\n]*)/.exec(String(r.out || "")), asks = m ? m[1].split(",").map((x) => x.trim()).filter((x) => /^[A-Za-z0-9._-]{1,80}$/.test(x)).slice(0, 20) : [];
+    return { ok: true, was: c.it.status === "blocked" ? "blocked" : "open", asks };
   });
   handle("tasklist-reopen", async (a) => {
     const c = rowOk(a); if (!c.ok) return c; if (c.it.status !== "done") return { ok: true };
-    let r = await runTool(["--agent", a.agent, "--reopen", a.id, "--keep-started"]);
+    const asks = Array.isArray(a.asks) ? a.asks.filter((x) => typeof x === "string" && /^[A-Za-z0-9._-]{1,80}$/.test(x)).slice(0, 20) : [];
+    let r = await runTool(["--agent", a.agent, "--reopen", a.id, "--keep-started"].concat(asks.length ? ["--restore-asks", asks.join(",")] : []));
     if (r.ok && a.was === "blocked") r = await runTool(["--agent", a.agent, "--update", a.id, "--status", "blocked"]);
     return r.ok ? { ok: true } : r;
   });

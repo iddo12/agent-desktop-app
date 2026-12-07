@@ -336,7 +336,7 @@ contextBridge.exposeInMainWorld("api", {
     cancel: (agent, id) => ipcRenderer.invoke("tasklist-cancel", { agent, id }),
     clear: (agent) => ipcRenderer.invoke("tasklist-clear", { agent }),
     done: (agent, id) => ipcRenderer.invoke("tasklist-done", { agent, id }),
-    reopen: (agent, id, was) => ipcRenderer.invoke("tasklist-reopen", { agent, id, was }),
+    reopen: (agent, id, was, asks) => ipcRenderer.invoke("tasklist-reopen", { agent, id, was, asks }),
     snooze: (agent, id) => ipcRenderer.invoke("tasklist-snooze", { agent, id, days: 7 }),
     unsnooze: (agent, id) => ipcRenderer.invoke("tasklist-unsnooze", { agent, id }),
     reply: (agent, id, text) => ipcRenderer.invoke("tasklist-reply", { agent, id, text }),

@@ -39,8 +39,8 @@ const reply = (name, dflt) => () => { calls.push(name); return Promise.resolve(r
 const api = {
   load: () => Promise.resolve({ ok: true, rows: live, agents: [{ agent: "Alpha" }, { agent: "Beta" }], auto: { global: false, agent: false }, canWrite: true, canReorder: false, truncated: false, counts: { needs_you: 1, stuck: 1, working: 1, not_started: 0, finished: 0, doneToday: 0, doneYesterday: 0, snoozed: 2 } }),
   onChanged: (fn) => { changed = fn; return () => { changed = null; }; },
-  done: (a, id) => { calls.push(["done", a, id]); return Promise.resolve(results.done || { ok: true, was: "open" }); },
-  reopen: (a, id, was) => { calls.push(["reopen", a, id, was]); return Promise.resolve({ ok: true }); },
+  done: (a, id) => { calls.push(["done", a, id]); return Promise.resolve(results.done || { ok: true, was: "open", asks: ["q1"] }); },
+  reopen: (a, id, was, asks) => { calls.push(["reopen", a, id, was, asks]); return Promise.resolve({ ok: true }); },
   snooze: (a, id) => { calls.push(["snooze", a, id]); return Promise.resolve(results.snooze || { ok: true, until: "2026-12-14" }); },
   unsnooze: (a, id) => { calls.push(["unsnooze", a, id]); return Promise.resolve({ ok: true }); },
   cancel: (a, id) => { calls.push(["cancel", a, id]); return Promise.resolve({ ok: true, batch: "abcdef0123456789" }); },
@@ -75,7 +75,7 @@ const toast = () => view.querySelector(".tl-undo");
   assert.deepStrictEqual(calls.shift(), ["done", "Alpha", "ask"]);
   assert.ok(toast().textContent.startsWith("Marked done."), "toast says what happened"); assert.ok(!toast().classList.contains("hidden"));
   toast().all("tl-btn")[0].fire("click"); await tick();
-  assert.deepStrictEqual(calls.filter((c) => c[0] === "reopen"), [["reopen", "Alpha", "ask", "open"]], "Undo reopens the task");
+  assert.deepStrictEqual(calls.filter((c) => c[0] === "reopen"), [["reopen", "Alpha", "ask", "open", ["q1"]]], "Undo reopens the task and the questions Done closed");
   calls = [];
   // Snooze + Undo
   btn(rowOf("ask"), "Snooze 1 week").fire("click"); await tick();
@@ -105,6 +105,8 @@ const toast = () => view.querySelector(".tl-undo");
   assert.ok(/Reply sent to Alpha/.test(toast().textContent) && toast().all("tl-btn").length === 0, "no Undo for a sent message");
   results.reply = { ok: true, sent: false, noteSaved: true }; btn(rowOf("ask"), "Reply").fire("click"); rowOf("ask").querySelector(".tl-replybox").value = "n"; rowOf("ask").querySelector(".tl-replybox").fire("input"); send().fire("click"); await tick();
   assert.ok(/note only/.test(toast().textContent), "a note-only save says the agent was not messaged");
+  results.reply = { ok: true, sent: true, noteSaved: false }; btn(rowOf("ask"), "Reply").fire("click"); rowOf("ask").querySelector(".tl-replybox").value = "m"; rowOf("ask").querySelector(".tl-replybox").fire("input"); send().fire("click"); await tick();
+  assert.ok(/WAS delivered to Alpha but the note was NOT saved/.test(toast().textContent), "delivered-but-not-saved says so"); delete results.reply;
   btn(rowOf("ask"), "Reply").fire("click"); rowOf("ask").querySelector(".tl-replybox").fire("keydown", { key: "Escape" });
   assert.ok(!rowOf("ask").querySelector(".tl-replybox"), "Escape closes the box");
   window.tasklistView.toggle(); window.tasklistView.toggle(); await tick();
