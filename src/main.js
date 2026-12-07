@@ -5411,6 +5411,7 @@ async function startTerminalSessionInner(agentPath, sessionCwd, cols, rows, know
   logStuckWatchdog(`attach: ${agentPath} path=${pathName} pid=${proc.pid} agentId=${agentId}`);
   ptySessions.set(agentPath, { proc, sessionCwd, archiveTimer, shell, spawnEnv, agentId, cols, rows, attachedAt: Date.now(), dataBytes: peekBytes });
   connHealth.onConnected(agentPath, { delayMs: pendingInput && pendingInput.length ? 5000 : 0 });
+  try { if (irisSvc) irisSvc.refreshDirectory(); } catch (e) { /* IRIS only: never blocks a session */ }
 }
 
 ipcMain.handle("start-terminal", async (event, { agentPath, cols, rows, knownAgentId }) => {
@@ -6267,6 +6268,7 @@ try {
 // v1.121.0: IRIS listens on the local network, so it starts only with a consent record (iris.enabled AND iris.consentAt in app-config.json,
 // written by the Setup UI, the one-time existing-pairing rule, or the deploy tool; src/irisGate.js). Until then its IPC channels answer "off".
 let irisStarted = false;
+let irisSvc = null; // v1.192.0: the IRIS service, so an agent session opening can refresh the peers' agent list (refreshDirectory)
 function startIrisIfAllowed() {
   if (demo.ON || irisStarted) return;
   const cfg = require("./appConfig");
@@ -6274,8 +6276,11 @@ function startIrisIfAllowed() {
   irisStarted = true;
   require("./irisGate").removeStubs(ipcMain);
   try {
-    require("./iris/main-iris").init({
+    irisSvc = require("./iris/main-iris").init({
       ipcMain,
+      // v1.192.0: IRIS never types into an Agent Desktop copy while a session outside Agent Desktop owns the agent (one-copy rule, foreignOwnerNow)
+      outsideOwners: (agentPath) => { const o = foreignOwnerNow(sessionCwdFor(agentPath)); return o ? [o] : []; },
+      adRunning: (agentPath) => { const s = ptySessions.get(agentPath); return !!(s && s.proc); },
       dialog,
       getLang: () => { try { const f = readUiFlags(); return f && f.setupLang ? f.setupLang : (/^he\b/i.test(app.getLocale() || "") ? "he" : "en"); } catch (e) { return "en"; } },
       ownerName: () => { try { return require("./appConfig").get("ownerName") || ""; } catch (e) { return ""; } },

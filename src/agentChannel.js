@@ -216,6 +216,23 @@ function relayAlive() {
   try { return Date.now() - fs.statSync(heartbeatPath()).mtimeMs < HEARTBEAT_MAX_AGE_MS; } catch (e) { return false; }
 }
 
+// v1.192.0: the address of ONE named live session of this agent (the outside owner), not "the freshest one". Only cwd/pid/socket are read.
+function resolveAddressByPid(agentPath, pid, sessionsDir) {
+  const dir = sessionsDir || path.join(os.homedir(), ".claude", "sessions");
+  const want = norm(agentPath);
+  let names;
+  try { names = fs.readdirSync(dir); } catch (e) { return null; }
+  for (const f of names) {
+    if (!f.endsWith(".json")) continue;
+    let d;
+    try { d = readJsonFile(path.join(dir, f)); } catch (e) { continue; }
+    if (!d || !d.cwd || !d.messagingSocketPath || Number(d.pid) !== Number(pid) || !inFolder(d.cwd, want)) continue;
+    if (!pidAlive(d.pid)) return null;
+    return { socketPath: d.messagingSocketPath, pid: d.pid, updatedAt: d.updatedAt || d.startedAt || 0 };
+  }
+  return null;
+}
+
 let seq = 0;
 function fileDropTransport(socketPath, text, meta) {
   // No fresh heartbeat = nobody is delivering these files: report unavailable so the caller types into the pty.
@@ -245,7 +262,7 @@ let transport = fileDropTransport;
 function setTransport(fn) { transport = typeof fn === "function" ? fn : null; }
 
 async function send(agentPath, text, sessionsDir, opts) {
-  const addr = resolveAddress(agentPath, sessionsDir);
+  const addr = opts && opts.pid ? resolveAddressByPid(agentPath, opts.pid, sessionsDir) : resolveAddress(agentPath, sessionsDir);
   if (!addr) return { ok: false, reason: "no live session address" };
   if (!transport) return { ok: false, reason: "no channel transport registered" };
   try {
@@ -256,4 +273,4 @@ async function send(agentPath, text, sessionsDir, opts) {
   }
 }
 
-module.exports = { processStart, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
+module.exports = { processStart, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, resolveAddressByPid, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };

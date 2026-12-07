@@ -23,16 +23,19 @@ const crypto = require("crypto");
 const ic = require("./crypto");
 const gw = require("./gateway");
 const { ChatStore } = require("./chats");
+const route = require("./deliveryRoute");
 
 const DEFAULT_PORT = 47321;
 // v1.126.0 direct agent messaging
 const CHAT_LIFETIME_MS = 12 * 3600 * 1000;      // a chat message waits this long for the other PC before "Not delivered"
 const DIRECTORY_EVERY_MS = 6 * 3600 * 1000;      // how often we re-tell a peer which agents they may message
-const DELIVERY_RETRY_MS = 3 * 60 * 1000;         // handing a message to an agent that was not running / busy
-const DELIVERY_MAX_TRIES = 6;
+// v1.192.0: a hand-over that cannot happen yet is retried by TIME (backoff 1, 2, 5, 10, then 30 min, see deliveryRoute.backoffMs) until the
+// envelope expires, not after 6 tries. A result the app could not read in time (timeout-state-unknown) may already have arrived, so it gets only
+// UNSURE_MAX_TRIES attempts in total (duplicate risk), then "Not delivered" + Retry as before.
+const UNSURE_MAX_TRIES = 3;
+const DIRECTORY_DEBOUNCE_MS = 5 * 1000;          // refreshDirectory(): many agent sessions opening at once send the list once
 const THREAD_KEEP_MS = 8 * 24 * 3600 * 1000;
 const AUTO_REPLY_MAX_CHARS = 4000;               // longer agent replies are held for the owner's click
-const RETRYABLE_RE = /^(never-wake-agent-not-running|could-not-start-session|no-session|no-window|agent-paused|rate-limited|no-inbox)/;
 const INVITE_TTL_MS = 10 * 60 * 1000;
 const INVITE_MAX_TRIES = 20;          // across all IPs, valid-looking hellos only
 const INVITE_MAX_BAD_PER_IP = 3;
@@ -300,6 +303,27 @@ class IrisService {
     if (r.ok) { p.directorySentAt = this.now(); this._save(); }
   }
 
+  // v1.192.0: an agent session opened (or any roster change): tell every direct-enabled peer the new list of agents they may message.
+  // Debounced (one send per DIRECTORY_DEBOUNCE_MS burst); it only re-sends what the peer is ALREADY allowed - it never changes the allow list.
+  refreshDirectory() {
+    if (this._dirTimer) return false;
+    this._dirTimer = setTimeout(() => {
+      this._dirTimer = null;
+      for (const p of Object.values(this.peers)) {
+        if (p.direct && p.direct.enabled) this._sendDirectory(p).catch(() => {});
+      }
+    }, this.opts.directoryDebounceMs != null ? this.opts.directoryDebounceMs : DIRECTORY_DEBOUNCE_MS);
+    if (this._dirTimer.unref) this._dirTimer.unref();
+    return true;
+  }
+
+  // Agents of this PC that this peer cannot message (not allowed by its direct settings). Display only: widening stays a human click.
+  unreachableAgentsFor(peerId) {
+    const p = this._peer(peerId);
+    if (!p || !p.direct || !p.direct.enabled || typeof this.opts.listAgents !== "function") return [];
+    return (this.opts.listAgents() || []).filter((n) => !gw.directAllows(p.direct, n, this.opts.isSensitive)).slice(0, 300);
+  }
+
   // ---------- status / settings ----------
   status() {
     return {
@@ -409,6 +433,8 @@ class IrisService {
   async stop() {
     if (this.retryTimer) clearInterval(this.retryTimer);
     this.retryTimer = null;
+    if (this._dirTimer) clearTimeout(this._dirTimer);
+    this._dirTimer = null;
     this.invite = null;
     if (this.server) {
       const s = this.server;
@@ -623,16 +649,30 @@ class IrisService {
     }
     if ((replyTo || viaAgent) && !autoOk) {
       this.pendingSends.push({ peerId: peer.id, env, queuedAt: new Date(now).toISOString() });
+      this._recordLead(peer, env, "needs-approval");
       this._save();
       this._audit({ event: "send-pending-approval", peer: peer.id, id: env.id, type, hop, text });
       this._changed("pending-sends");
       return { ok: true, pending: true, id: env.id, peer: peer.name, reason: "awaiting-approval" };
     }
     this.outbox.push({ peerId: peer.id, env, status: "pending", tries: 0 });
+    this._recordLead(peer, env, "queued");
     this._save();
     this._audit({ event: "queued", dir: "out", peer: peer.id, id: env.id, type, hop, text });
     this.flushOutbox().catch(() => {});
     return { ok: true, id: env.id, peer: peer.name };
+  }
+
+  // v1.192.0: remember WHICH of our agents sent an (unaddressed) lead message, so the other side's answer can find its way back to that agent
+  // (_routeInbound, rule "routed-by-reply"). Only when fromAgent is a real, non-sensitive agent of this PC; a label we cannot resolve is not recorded.
+  // The record carries no thread (lead messages have none), so the Chats page lists it as a one-message conversation.
+  _recordLead(peer, env, status) {
+    try {
+      if (!env.fromAgent || typeof this.opts.resolveAgent !== "function") return;
+      const real = this.opts.resolveAgent(env.fromAgent);
+      if (!real) return;
+      this.chats.add({ id: env.id, peerId: peer.id, thread: null, dir: "out", at: env.sent, text: env.text, localAgent: real, remoteAgent: null, status, replyTo: env.replyTo || null, byHuman: false, expires: env.expires, hop: env.hop || 0, lead: true });
+    } catch (e) { /* the chat page can be wrong, the transport must not */ }
   }
 
   // ---------- direct agent messaging (v1.126.0, design v3) ----------
@@ -749,11 +789,53 @@ class IrisService {
     if (m.status !== "not-delivered") return { ok: false, reason: "nothing-to-retry" };
     const q = this.state.directQueue.find((x) => x.envId === id);
     if (!q) return { ok: false, reason: "no-longer-available" };
-    q.tries = 0; q.nextAt = 0; q.failedKeep = false; q.expires = this.now() + 3600 * 1000;
+    q.tries = 0; q.nextAt = 0; q.failedKeep = false; q.autoRequeued = true; q.expires = this.now() + 3600 * 1000;
     this.chats.setStatus(id, "received");
     this._save();
     this._pumpDirect();
     return { ok: true };
+  }
+
+  // Where should an inbound agent message really go? Returns { agent, how } when it should be re-addressed, else null (stay with the addressed agent).
+  // (a) "routed-by-reply": replyTo is a message one of our agents sent (lead record or direct chat, dir out, same peer) -> that agent.
+  // (b) "routed-by-text": the first line is "To|For|Re|From <Agent>" with a roster-exact name -> that agent (a heuristic: always audited).
+  // Never to a sensitive/never-wake agent, never to a name that is not on this PC's reachable roster, never to an agent the peer's direct
+  // settings do not allow, never out of a thread already bound to another agent. This only chooses among agents the peer may already reach.
+  _routeInbound(peer, env, res) {
+    try {
+      const sens = this.opts.isSensitive, resolve = this.opts.resolveAgent;
+      if (typeof resolve !== "function") return null;
+      const bound = has(this.state.threads, `${peer.id}:${env.thread}`) ? this.state.threads[`${peer.id}:${env.thread}`] : null;
+      const ok = (name, how) => {
+        const real = name ? resolve(name) : null;
+        if (!real || String(real).toLowerCase() === String(res.agent).toLowerCase()) return null;
+        if (typeof sens === "function" && sens(real)) return null;
+        if (!gw.directAllows(peer.direct, real, sens)) return null;
+        if (bound && bound.agent && String(bound.agent).toLowerCase() !== String(real).toLowerCase()) return null;
+        return { agent: real, how };
+      };
+      if (env.replyTo) {
+        const m = this.chats.get(env.replyTo);
+        if (m && m.peerId === peer.id && m.dir === "out" && !m.byHuman && m.localAgent) {
+          const r = ok(m.localAgent, "routed-by-reply");
+          if (r) return r;
+        }
+      }
+      const first = gw.stripInvisible(String(env.text || "")).split(/\r?\n/).find((l) => l.trim()) || "";
+      const m = /^\s*(?:to|for|re|from)\s*[:\-]?\s+(.+)$/i.exec(first);
+      if (m && typeof this.opts.listAgents === "function") {
+        const rest = m[1].toLowerCase();
+        const names = (this.opts.listAgents() || []).slice().sort((x, y) => y.length - x.length);
+        for (const n of names) {
+          const nl = n.toLowerCase();
+          if (!rest.startsWith(nl)) continue;
+          const nx = rest.charAt(nl.length);
+          if (nx && /[\p{L}\p{N}_]/u.test(nx)) continue; // "Research" must not match "Researcher"
+          return ok(n, "routed-by-text");
+        }
+      }
+    } catch (e) { /* routing is a convenience: any doubt = stay with the addressed agent */ }
+    return null;
   }
 
   // A direct message passed every gateway check: file it in the conversation and hand it to the agent (or the person).
@@ -768,6 +850,10 @@ class IrisService {
       return;
     }
     const fromAgent = env.fromAgent && env.fromAgent !== "@person" ? env.fromAgent : null;
+    // v1.192.0: a message that reached the funnel agent (Security) but is meant for another agent goes to that agent
+    const routed = res.kind === "agent" ? this._routeInbound(peer, env, res) : null;
+    const origAgent = res.agent;
+    if (routed) res = Object.assign({}, res, { agent: routed.agent });
     const msg = {
       id: env.id, peerId: peer.id, thread: env.thread, dir: "in", at, text: gw.stripInvisible(env.text),
       localAgent: res.kind === "agent" ? res.agent : null, remoteAgent: fromAgent,
@@ -778,7 +864,7 @@ class IrisService {
     const tkey = `${peer.id}:${env.thread}`;
     const ex = has(this.state.threads, tkey) ? this.state.threads[tkey] : null;
     this.state.threads[tkey] = { agent: (ex && ex.agent) || res.agent || null, replyTarget: fromAgent || "@person", lastEnvId: env.id, at: this.now() };
-    this._audit({ event: res.kind === "agent" ? "direct-received" : "chat-received", dir: "in", peer: peer.id, id: env.id, to: env.toAgent, from: env.fromAgent || null, thread: env.thread, hop: env.hop, text: env.text });
+    this._audit(Object.assign({ event: res.kind === "agent" ? "direct-received" : "chat-received", dir: "in", peer: peer.id, id: env.id, to: routed ? routed.agent : env.toAgent, from: env.fromAgent || null, thread: env.thread, hop: env.hop, text: env.text }, routed ? { routed: routed.how, addressedTo: origAgent } : {}));
     this._changed("chats");
     if (res.kind === "person") { try { if (typeof this.opts.notifyChat === "function") this.opts.notifyChat(peer, msg); } catch (e) { /* cosmetic */ } return; }
     // to an agent: queue the hand-over (retried while the agent is not running); the ack to the sender does not wait for it
@@ -789,7 +875,7 @@ class IrisService {
   }
 
   // Hand queued direct messages to their agents, one at a time. One that cannot be handed over yet (agent not running, window busy)
-  // is retried every DELIVERY_RETRY_MS, up to DELIVERY_MAX_TRIES or its expiry, then it shows "Not delivered" + Retry.
+  // is retried with backoff (1, 2, 5, 10, 30 min) until its expiry, then it shows "Not delivered" + Retry.
   async _pumpDirect() {
     if (this._pumping) return;
     this._pumping = true;
@@ -800,6 +886,14 @@ class IrisService {
       }
       for (const k of Object.keys(this.state.threads)) if (now - this.state.threads[k].at > THREAD_KEEP_MS) delete this.state.threads[k];
       if (typeof this.opts.deliverDirect !== "function") return;
+      // v1.192.0: one automatic second chance for a message that was given up on (earlier versions stopped after 6 tries) while its envelope is still valid
+      for (const q of this.state.directQueue) {
+        if (q.failedKeep && !q.done && !q.autoRequeued && q.expires > this.now() && !/^timeout-state-unknown/.test(String(q.lastReason || ""))) { // an unsure one may already have arrived: never auto-repeated
+          q.autoRequeued = true; q.failedKeep = false; q.tries = 0; q.nextAt = 0;
+          this.chats.setStatus(q.envId, "received");
+          this._audit({ event: "direct-requeued", id: q.envId, peer: q.peerId, agent: q.agent, reason: "auto-second-chance" });
+        }
+      }
       for (const q of this.state.directQueue.slice()) {
         if (q.done || q.failedKeep || q.nextAt > this.now()) continue;
         if (q.expires <= this.now()) { this._deliveryFailed(q, "expired"); continue; }
@@ -810,11 +904,13 @@ class IrisService {
         if (r && r.ok) {
           q.done = true;
           this.chats.setStatus(q.envId, "with-agent");
-          this._audit({ event: "handed-to-agent", id: q.envId, peer: q.peerId, agent: q.agent, how: r.how || undefined });
+          this._audit({ event: "handed-to-agent", id: q.envId, peer: q.peerId, agent: q.agent, how: r.how || r.route || undefined });
         } else {
           const reason = String((r && r.reason) || "failed");
-          if (RETRYABLE_RE.test(reason) && q.tries < DELIVERY_MAX_TRIES) {
-            q.nextAt = this.now() + DELIVERY_RETRY_MS;
+          const wait = route.backoffMs(q.tries);
+          const unsure = /^timeout-state-unknown/.test(reason);
+          if (route.isRetryable(reason) && (!unsure || q.tries < UNSURE_MAX_TRIES) && this.now() < q.expires) {
+            q.nextAt = Math.min(this.now() + wait, q.expires);
             this.chats.update(q.envId, { waitingFor: reason.slice(0, 60) });
             this._audit({ event: "direct-waiting", id: q.envId, peer: q.peerId, agent: q.agent, reason });
           } else this._deliveryFailed(q, reason);
@@ -829,6 +925,7 @@ class IrisService {
   // The agent never got it. Kept (failedKeep) so Retry can hand it over again.
   _deliveryFailed(q, reason) {
     q.failedKeep = true;
+    q.lastReason = String(reason).slice(0, 60);
     this.chats.setStatus(q.envId, "not-delivered", reason);
     this._audit({ event: "direct-not-delivered", id: q.envId, peer: q.peerId, agent: q.agent, reason });
   }
