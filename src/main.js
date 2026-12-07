@@ -3775,7 +3775,7 @@ function ownerActivityDir() { return path.dirname(openQuestionsDir()); }
 function dockAskRows() {
   const map = ownerActivity.read(ownerActivityDir());
   const rows = dockAsks.buildRows(dockAsks.readAll(openQuestionsDir()), Date.now(), { activityMs: (agent) => ownerActivity.lastOwnerMs(map, agent) });
-  // v1.191.9: a card from a watchdog/monitor has no chat agent; a typed reply could only fail with "not in the list". chat=false hides the reply box (same match as answer-once.js matchAgent).
+  // v1.191.10: a card from a watchdog/monitor has no chat agent; a typed reply could only fail with "not in the list". chat=false hides the reply box (same match as answer-once.js matchAgent).
   try {
     const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     const ags = listAgents({ noAvatar: true }).map((x) => ({ f: norm(x.folderName), d: norm(x.displayName) }));

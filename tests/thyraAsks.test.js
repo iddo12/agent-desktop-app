@@ -213,7 +213,7 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   const mj = rd("main.js");
   ok(/setAlwaysOnTop\(true, "screen-saver"\)/.test(mj) && /moveTop\(\)/.test(mj) && /setInterval\(\(\) => \{ if \(w\.isDestroyed\(\)\) clearInterval\(topTimer\); else reassert\(\); \}, 1000\)/.test(mj) && /w\.on\("blur"/.test(mj), "always-on-top re-asserted on blur and every 1 s");
   ok(!/parent:/.test(mj.split("function openApprovalsWindow()")[1].split("w.loadFile")[0]), "dock window has no parent/owner");
-  // v1.191.9: rows from a non-chat agent (chat:false, e.g. a watchdog) get buttons but no reply box; chat:true or unknown keeps it
+  // v1.191.10: rows from a non-chat agent (chat:false, e.g. a watchdog) get buttons but no reply box; chat:true or unknown keeps it
   { const rr = [Object.assign({}, rows[0], { id: "20261105-100000-c001", agent: "Watchdog", chat: false }), Object.assign({}, rows[0], { id: "20261105-100000-c002", agent: "Security", chat: true }), Object.assign({}, rows[0], { id: "20261105-100000-c003", agent: "Other" })];
     const api4 = { dockAsksList: async () => ({ ok: true, rows: rr }), dockAskAnswer: async () => ({ ok: true }), dockAskReply: async () => ({ ok: true }) };
     const A4 = ctx2.window.ThyraAsks.create({ api: api4, el: E, fmt: String, onChange() {}, now: () => NOW, later() {} }); await A4.refresh();

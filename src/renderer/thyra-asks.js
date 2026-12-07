@@ -135,7 +135,7 @@
         q.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { if (String(window.getSelection()).length) return; } catch (e) { }   /* v1.162.1: selecting text to copy it must not toggle/redraw */ if (expanded[r.id]) delete expanded[r.id]; else expanded[r.id] = true; onChange(); });   // full text on click; hover shows it too
         item.append(top, q);
         if (root.AskAttach && r.attachments && r.attachments.length) item.append(root.AskAttach.render({ api: api, askId: r.id, attachments: r.attachments, el: el }));   // v1.156.0 links / thumbnails
-        var btns = el("div", "ap-btns"), quick = r.quick || [], noChat = !isNote(r) && r.chat === false;   // v1.191.9: no chat agent = a click would go nowhere
+        var btns = el("div", "ap-btns"), quick = r.quick || [], noChat = !isNote(r) && r.chat === false;   // v1.191.10: no chat agent = a click would go nowhere
         if (noChat) quick = [];
         if (isNote(r)) { var gb = el("button", "ap-qbtn", "Got it"); gb.title = "Clear this note (nothing is sent to the agent)"; gb.disabled = !!busy[r.id] || set; gb.addEventListener("click", function (ev) { dismiss(ev, r); }); btns.append(gb); }
         else if (noChat) btns.append(el("span", "ap-msg", "This agent has no chat, so answers cannot be sent from here. Use \"No longer needed\" to clear it."));
@@ -154,7 +154,7 @@
         if (errors[r.id]) btns.append(el("span", "ap-msg", errors[r.id]));
         if (busy[r.id]) btns.append(el("span", "ap-msg", "Sending..."));
         item.append(btns);
-        if (api.dockAskReply && !isNote(r) && r.chat !== false) {   // v1.191.9: no reply box for asks from non-chat agents (watchdogs)
+        if (api.dockAskReply && !isNote(r) && r.chat !== false) {   // v1.191.10: no reply box for asks from non-chat agents (watchdogs)
           var rb = el("div", "ap-reply"), ta = el("input", "ap-reply-in"); ta.type = "text"; ta.dataset.rid = r.id; ta.maxLength = 600; ta.placeholder = "Write to " + r.agent + "..."; ta.value = drafts[r.id] || ""; ta.dir = "auto"; ta.disabled = !!busy[r.id];
           ta.addEventListener("input", function () { drafts[r.id] = ta.value; });
           ta.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && ev.isTrusted && !ev.isComposing) { ev.preventDefault(); reply(ev, r, ta.value, false); } });
