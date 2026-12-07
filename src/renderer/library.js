@@ -756,7 +756,7 @@
     TABS.forEach((t) => {
       const b = navBtns.get(t.type);
       const n = tabCount(t.type);
-      b.querySelector(".library-nav-count").textContent = countText(n, t.type === "howto" ? !!(HT() && HT().count() != null) : entriesLoaded);
+      b.querySelector(".library-nav-count").textContent = t.type === "howto" ? countText(n, !!(HT() && HT().count() != null)) : countText(n, entriesLoaded);
     });
   }
 
