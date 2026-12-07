@@ -67,9 +67,12 @@ const CHROME = ["tabtoamend", "ctrlxrtoreportunwantedprompt", "doyouwanttoprocee
 function onlyRepaints(seg) {
   const k = seg.indexOf("esctocancel");
   if (k < 0) return false;
-  let rest = seg.slice(k).replace(/[^a-z0-9]/g, "");
+  // only ASCII punctuation/space and box-drawing glyphs are ignored: digits and non-ASCII letters (e.g. a Hebrew command) count as content
+  const before = seg.slice(0, k);
+  if (before.split("doyouwanttoproceed").length - 1 + before.split("entertoconfirm").length - 1 > 1) return false;   // two dialog bodies before the first footer
+  let rest = seg.slice(k).replace(/[\s!-\/:-@\[-`{-~\u2500-\u257f\u276f\u00b7\u000f]/g, "");
   for (const w of CHROME.slice().sort((a, b) => b.length - a.length)) rest = rest.split(w).join("");
-  return rest.replace(/[0-9]/g, "") === "";
+  return rest === "";
 }
 // the whole promptLikelyOpen decision, pure so it is testable: o = { dialogOpen, shortWaiting, pending, long }
 function likelyOpen(o) {
