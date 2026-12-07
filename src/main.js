@@ -6553,6 +6553,9 @@ if (!demo.ON) {
       getMainWindow: () => mainWindow,
       log: (line) => logStuckWatchdog(line),   // channel names and codes only, never task text
       cfg: (k) => { try { return require("./appConfig").get(k); } catch (e) { return null; } },
+      // v1.191.5: Reply on a row reaches the agent through the same verified delivery as My Daily decisions and Intake comments
+      agentPathFor: (name) => { const n = String(name || ""); return n && !/[\\/:*?"<>|]/.test(n) && n !== "." && n !== ".." && fs.existsSync(path.join(AGENTS_ROOT, n)) ? path.join(AGENTS_ROOT, n) : null; },
+      deliverToAgent: (agentPath, text, label) => deliverToAgentVerified(agentPath, text, typeof label === "string" && label ? label : "a Task List reply", { ttlSec: 600 }),
     });
   } catch (e) {
     console.error("tasklist failed to load:", e && e.code);

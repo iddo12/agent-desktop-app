@@ -81,3 +81,17 @@ body.tl-dragging-body, body.tl-dragging-body * { cursor: grabbing !important; us
 .tl-row .tl-txt { flex: 1 1 0; min-width: 0; }
 .tl-acts { flex: 0 0 auto; flex-wrap: nowrap; }
 .tl-chip { flex: 0 0 auto; }
+
+/* v1.191.5 row actions: Reply / Done / Snooze / Not needed, the inline reply box, readable in dark mode */
+.tl-row { flex-wrap: wrap; }
+.tl-acts.tl-has-acts { flex-wrap: wrap; max-width: 100%; }
+.tl-act { font-size: 13px; padding: 4px 10px; }
+.tl-act:focus-visible, .tl-more:focus-visible, .tl-replybox:focus-visible { outline: 2px solid var(--tl-blue); outline-offset: 2px; }
+.tl-a-done { border-color: var(--tl-green); }
+.tl-a-no { color: #a33; }
+body.dark .tl-a-no { color: #f0a299; }
+.tl-reply { flex: 1 0 100%; display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.tl-replybox { flex: 1 1 320px; min-width: 0; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; resize: vertical; }
+body.dark .tl-replybox { background: rgba(255,255,255,.06); }
+.tl-yes2 { background: var(--tl-blue); color: #fff; border-color: var(--tl-blue); }
+.tl-yes2:disabled { opacity: .5; }

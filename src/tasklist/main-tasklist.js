@@ -8,7 +8,7 @@ const L = require("./tasklistLogic");
 const MAX_STORE_BYTES = 4 * 1024 * 1024;
 const MAX_ROWS = 400;
 
-function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHint }) {
+function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHint, deliverToAgent, agentPathFor }) {
   // Host-specific wording for "where to fix this" (Agent Desktop has a Setup screen; the standalone app has a Choose folder button).
   const hint = setupHint || { workspace: "Open Setup and fill in sharedReports.", tool: "Open Setup." };
   const say = typeof log === "function" ? log : () => {};
@@ -103,6 +103,55 @@ function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHin
     const s = readStore(a.agent); if (!s || !s.items.some((i) => i && i.id === a.id)) return { ok: false, reason: "That task is not in the list any more." };
     const batch = require("crypto").randomBytes(8).toString("hex");
     const r = await runTool(["--agent", a.agent, "--cancel", a.id, "--batch", batch]); say("tasklist-cancel: " + (r.ok ? "ok" : "FAILED")); return r.ok ? { ok: true, batch } : r;
+  });
+  // ---- Row actions for Iddo (v1.191.5). Every one goes through tasks.py; the renderer sends an agent, a task id and an action name, never a path or a date.
+  const itemOf = (agent, id) => { const s = readStore(agent); return s ? s.items.find((i) => i && i.id === id) || null : null; };
+  const rowOk = (a) => { if (!known(a.agent)) return { ok: false, reason: "That agent has no task list." }; if (typeof a.id !== "string" || !L.ID_OK.test(a.id)) return { ok: false, reason: "Bad request." }; const it = itemOf(a.agent, a.id); return it ? { ok: true, it } : { ok: false, reason: "That task is not in the list any more." }; };
+  // Done: tasks.py --close (it also clears the questions that task raised). Undo = --reopen --keep-started (+ back to blocked when it was), nothing else is touched.
+  handle("tasklist-done", async (a) => {
+    const c = rowOk(a); if (!c.ok) return c; if (c.it.status === "done") return { ok: false, reason: "That task is already finished." };
+    const r = await runTool(["--agent", a.agent, "--close", a.id, "--note", "Closed by Iddo from the Task List"]); say("tasklist-done: " + (r.ok ? "ok" : "FAILED"));
+    return r.ok ? { ok: true, was: c.it.status === "blocked" ? "blocked" : "open" } : r;
+  });
+  handle("tasklist-reopen", async (a) => {
+    const c = rowOk(a); if (!c.ok) return c; if (c.it.status !== "done") return { ok: true };
+    let r = await runTool(["--agent", a.agent, "--reopen", a.id, "--keep-started"]);
+    if (r.ok && a.was === "blocked") r = await runTool(["--agent", a.agent, "--update", a.id, "--status", "blocked"]);
+    return r.ok ? { ok: true } : r;
+  });
+  // Snooze: hide until a day (today + days, computed here) - tasks.py --snooze stores snoozeUntil; the task is not changed otherwise.
+  handle("tasklist-snooze", async (a) => {
+    const c = rowOk(a); if (!c.ok) return c;
+    const days = a.days === undefined ? 7 : a.days; if (!Number.isInteger(days) || days < 1 || days > 365) return { ok: false, reason: "Bad request." };
+    const until = L.addDays(L.dayOf(clock()), days);
+    const r = await runTool(["--agent", a.agent, "--snooze", a.id, "--until", until]); say("tasklist-snooze: " + (r.ok ? "ok" : "FAILED"));
+    return r.ok ? { ok: true, until } : r;
+  });
+  handle("tasklist-unsnooze", async (a) => { const c = rowOk(a); if (!c.ok) return c; const r = await runTool(["--agent", a.agent, "--unsnooze", a.id]); return r.ok ? { ok: true } : r; });
+  // Reply: the text goes to the owning agent through the same verified delivery as My Daily decision answers / Intake comments (deliverToAgent), THEN
+  // it is saved as a note on the task and "needs Iddo" is cleared (tasks.py --reply). A failed delivery records nothing, so the box can be sent again.
+  // Without a delivery function (standalone app) it is saved as a note only and the answer says so. One reply per task at a time.
+  const replyBusy = new Set();
+  handle("tasklist-reply", async (a) => {
+    const c = rowOk(a); if (!c.ok) return c; if (c.it.status === "done") return { ok: false, reason: "That task is already finished." };
+    const text = typeof a.text === "string" ? L.clip(a.text.replace(/\r\n?/g, "\n"), 1500).trim() : ""; if (!text) return { ok: false, reason: "Write your answer first." };
+    const key = a.agent + "/" + a.id; if (replyBusy.has(key)) return { ok: false, reason: "Wait a moment, then try again." };
+    replyBusy.add(key);
+    try {
+      let sent = false;
+      if (typeof deliverToAgent === "function" && typeof agentPathFor === "function") {
+        const ap = agentPathFor(a.agent); if (!ap) return { ok: false, reason: "That agent was not found, so nothing was sent." };
+        const title = L.clip(String(c.it.plain || c.it.title || ""), 200).replace(/\s+/g, " ");
+        const msg = "Reply from Iddo on your task \"" + title + "\" (id " + a.id + "):\n\n" + text + "\n\n(Sent from the Task List. It is saved as a note on the task and the task no longer shows as needing Iddo.)";
+        let res = null; try { res = await deliverToAgent(ap, msg, "Iddo's reply from the Task List"); } catch (e) { res = null; }
+        if (res && res.dry) return { ok: false, reason: "Test mode: nothing was sent." };
+        if (!(res && (res.delivered || (res.via && !res.aborted)))) { say("tasklist-reply: delivery failed"); return { ok: false, reason: a.agent + " did not take the message (it may not be running, or its input is busy). Nothing was saved; try again." }; }
+        sent = true;
+      }
+      const r = await runTool(["--agent", a.agent, "--reply", a.id, "--note", text]); say("tasklist-reply: sent=" + sent + " note=" + (r.ok ? "ok" : "FAILED"));
+      if (!r.ok) return sent ? { ok: true, sent: true, noteSaved: false } : r;
+      return { ok: true, sent, noteSaved: true };
+    } finally { replyBusy.delete(key); }
   });
   // Clear tags what it archives with one batch id and reports which agents it really cleared; Undo restores exactly that batch (never an older clear).
   handle("tasklist-clear", async (a) => {

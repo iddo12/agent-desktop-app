@@ -335,6 +335,11 @@ contextBridge.exposeInMainWorld("api", {
     move: (agent, id, dir, target) => ipcRenderer.invoke("tasklist-move", { agent, id, dir, target }),
     cancel: (agent, id) => ipcRenderer.invoke("tasklist-cancel", { agent, id }),
     clear: (agent) => ipcRenderer.invoke("tasklist-clear", { agent }),
+    done: (agent, id) => ipcRenderer.invoke("tasklist-done", { agent, id }),
+    reopen: (agent, id, was) => ipcRenderer.invoke("tasklist-reopen", { agent, id, was }),
+    snooze: (agent, id) => ipcRenderer.invoke("tasklist-snooze", { agent, id, days: 7 }),
+    unsnooze: (agent, id) => ipcRenderer.invoke("tasklist-unsnooze", { agent, id }),
+    reply: (agent, id, text) => ipcRenderer.invoke("tasklist-reply", { agent, id, text }),
     undo: (batch) => ipcRenderer.invoke("tasklist-undo", { batch }),
     auto: (agent, on) => ipcRenderer.invoke("tasklist-auto", { agent, on: !!on }),   // Iddo switch: continue to the next task after a handoff
     onChanged: (fn) => { const h = () => { try { fn(); } catch (e) { /* view gone */ } }; ipcRenderer.on("tasklist-changed", h); return () => ipcRenderer.removeListener("tasklist-changed", h); },
