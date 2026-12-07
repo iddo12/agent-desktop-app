@@ -1,3 +1,5 @@
+## v1.191.11 - Tasks list: "done today" counts by local day (was UTC, wrong 00:00-02:00)
+
 ## v1.191.10 - THYRA cards from non-chat agents (watchdogs) get no reply box and no dead answer buttons; only "No longer needed" stays (2026-12-08, Software Engineering; branch se/thyra-reply-nochat rebased on 1.191.9; needs full restart via Confirm-Restart; rollback: git revert)
 
 ## v1.191.9 - Approve no longer refuses the shown prompt when the CLI repaints its footer (2026-12-07, Security; branch fix/approval-prompt-match on top of 1.191.8, NOT merged, NOT live; needs Iddo's yes and a full restart via Confirm-Restart; real app window not checked, matcher checked on a real Claude Code 2.1.323 dialog in a pty; rollback: git revert)

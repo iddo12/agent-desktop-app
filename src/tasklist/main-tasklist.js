@@ -12,7 +12,8 @@ function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHin
   // Host-specific wording for "where to fix this" (Agent Desktop has a Setup screen; the standalone app has a Choose folder button).
   const hint = setupHint || { workspace: "Open Setup and fill in sharedReports.", tool: "Open Setup." };
   const say = typeof log === "function" ? log : () => {};
-  const clock = now || (() => new Date().toISOString());
+  const localIso = () => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + "T" + z(d.getHours()) + ":" + z(d.getMinutes()) + ":" + z(d.getSeconds()); };   // tasks.py writes LOCAL dates; a UTC clock showed 'done today' as 0 between 00:00 and 02:00
+  const clock = now || localIso;
   const wc = () => { try { const w = getMainWindow(); return w && !(typeof w.isDestroyed === "function" && w.isDestroyed()) ? w.webContents : null; } catch (e) { return null; } };
   const handle = (channel, fn) => raw.handle(channel, async (event, arg) => {
     try {
