@@ -134,6 +134,7 @@
         q.title = r.question + (r.context ? "\n\n" + r.context : ""); q.dir = "auto";
         q.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { if (String(window.getSelection()).length) return; } catch (e) { }   /* v1.162.1: selecting text to copy it must not toggle/redraw */ if (expanded[r.id]) delete expanded[r.id]; else expanded[r.id] = true; onChange(); });   // full text on click; hover shows it too
         item.append(top, q);
+        if (r.alsoTo && r.alsoTo.length) item.append(el("div", "ap-wait", "Your answer goes to " + [r.agent].concat(r.alsoTo).join(", ") + "."));   // v1.193.0 multi-agent card
         if (root.AskAttach && r.attachments && r.attachments.length) item.append(root.AskAttach.render({ api: api, askId: r.id, attachments: r.attachments, el: el }));   // v1.156.0 links / thumbnails
         var btns = el("div", "ap-btns"), quick = r.quick || [], noChat = !isNote(r) && r.chat === false;   // v1.191.10: no chat agent = a click would go nowhere
         if (noChat) quick = [];

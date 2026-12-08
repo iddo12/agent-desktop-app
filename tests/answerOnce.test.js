@@ -160,6 +160,25 @@ t("renderer: a request from the confirm window goes through the same path and re
   assert.deepStrictEqual(m.sent, [["/a/Security", `Iddo answers NO to your question: "${ASK.question}" (ask ${ASK.id}). He declines: May I restart the NAS app.`]]); assert.strictEqual(got.reqId, "r1"); assert.strictEqual(got.ok, true);
 });
 
+t("renderer v1.193.0 multi-agent card: the answer also goes to each also_to agent, after the asker, with the ask id and the verify hint", async () => {
+  const ASK2 = Object.assign({}, ASK, { also_to: ["SEO", "Software Engineering", "Security", "seo", "Nobody"] });
+  const rows = [{ folder: "Security", name: "Security", path: "/a/Security" }, { folder: "SEO", name: "SEO", path: "/a/SEO" }, { folder: "Software Engineering Agent", name: "SE", path: "/a/SE" }];
+  const m = loadRenderer({ rows, api: { listOpenQuestions: async () => [ASK2] } }); const r = await m.win.AnswerOnce.answer(ASK2.id, "Yes", true);
+  assert.strictEqual(r.ok, true); assert.strictEqual(m.sent.length, 3, "asker + SEO + SE (own name, duplicate and unknown agent do not add a send)");
+  assert.strictEqual(m.sent[0][0], "/a/Security"); assert.strictEqual(m.sent[1][0], "/a/SEO"); assert.strictEqual(m.sent[2][0], "/a/SE");
+  assert.ok(m.sent[1][1].indexOf(ASK2.id) >= 0 && /ask_iddo\.py verify/.test(m.sent[1][1]) && /you must act/.test(m.sent[1][1]));
+  assert.strictEqual(r.saved, true); assert.match(r.message, /Also sent to SEO, Software Engineering\./); assert.match(r.message, /NOT delivered to Nobody/);
+});
+t("renderer v1.193.0: a failed extra send never undoes the answer; an ask without also_to behaves exactly as before; no extras on a failed primary send", async () => {
+  const ASK3 = Object.assign({}, ASK, { also_to: ["SEO"] }); const rows = [{ folder: "Security", name: "Security", path: "/a/Security" }, { folder: "SEO", name: "SEO", path: "/a/SEO" }];
+  let m = loadRenderer({ rows, api: { listOpenQuestions: async () => [ASK3] } }); const orig = m.win.queueSendToAgent;
+  m.win.queueSendToAgent = async (p, text) => (p === "/a/SEO" ? { ok: false, elsewhere: true } : orig(p, text));
+  let r = await m.win.AnswerOnce.answer(ASK3.id, "Yes", true); assert.strictEqual(r.ok, true); assert.deepStrictEqual(m.resolved, [ASK3.id]); assert.match(r.message, /NOT delivered to SEO/);
+  m = loadRenderer(); r = await m.win.AnswerOnce.answer(ASK.id, "Yes"); assert.strictEqual(r.ok, true); assert.strictEqual(r.saved, undefined); assert.strictEqual(m.sent.length, 1);
+  m = loadRenderer({ rows, api: { listOpenQuestions: async () => [ASK3] }, sendResult: { ok: false, error: "paused" } }); r = await m.win.AnswerOnce.answer(ASK3.id, "Yes");
+  assert.strictEqual(r.ok, false); assert.strictEqual(m.sent.length, 1, "only the asker was tried"); assert.strictEqual(m.resolved.length, 0);
+});
+
 (async () => {
   for (const [name, fn] of queue) { n++; try { await fn(); } catch (e) { fails++; console.error("FAIL " + name + "\n  " + e.message); } }
   console.log(n - fails + "/" + n + " answerOnce tests passed"); process.exit(fails ? 1 : 0);

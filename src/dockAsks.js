@@ -64,7 +64,7 @@ function buildRows(asks, now, opts) {
     const t = createdMs(a), s = shownOf(a);
     const act = typeof o.activityMs === "function" ? (o.activityMs(s.agent) || 0) : 0, sw = Date.parse(String(a.still_waiting || "")) || 0;
     return { id: String(a.id), agent: s.agent, question: s.question, context: s.context, quick: s.quick, merav: s.merav, created: s.created, attachments: s.attachments || [], ageMs: t ? Math.max(0, now - t) : 0, older: !t || now - t > RECENT_MS, _t: t,
-      kind: a.kind === "note" ? "note" : "ask", maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
+      kind: a.kind === "note" ? "note" : "ask", alsoTo: (Array.isArray(a.also_to) ? a.also_to : []).map((n) => String(n).slice(0, 60)).filter(Boolean).slice(0, 5), maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
   });
   rows.sort((a, b) => b._t - a._t || (a.id < b.id ? 1 : -1));
   return rows.map((r) => { delete r._t; return r; });
