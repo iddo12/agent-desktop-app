@@ -30,9 +30,10 @@ const DEFAULT_PORT = 47321;
 const CHAT_LIFETIME_MS = 12 * 3600 * 1000;      // a chat message waits this long for the other PC before "Not delivered"
 const DIRECTORY_EVERY_MS = 6 * 3600 * 1000;      // how often we re-tell a peer which agents they may message
 // v1.192.0: a hand-over that cannot happen yet is retried by TIME (backoff 1, 2, 5, 10, then 30 min, see deliveryRoute.backoffMs) until the
-// envelope expires, not after 6 tries. A result the app could not read in time (timeout-state-unknown) may already have arrived, so it gets only
-// UNSURE_MAX_TRIES attempts in total (duplicate risk), then "Not delivered" + Retry as before.
-const UNSURE_MAX_TRIES = 3;
+// envelope expires, not after 6 tries. v1.192.1: a result the app could not read in time (timeout-state-unknown, interrupted-state-unknown) may
+// already have arrived: it is NEVER retried or re-queued by the service (straight to "Not delivered" + the manual Retry, which is the person's
+// choice). A hand-over that was running when the app stopped (q.inflight) counts as unsure after the restart. A queue entry without lastReason
+// (written before 1.192.0 recorded it) is treated as unsure too: no automatic re-queue.
 const DIRECTORY_DEBOUNCE_MS = 5 * 1000;          // refreshDirectory(): many agent sessions opening at once send the list once
 const THREAD_KEEP_MS = 8 * 24 * 3600 * 1000;
 const AUTO_REPLY_MAX_CHARS = 4000;               // longer agent replies are held for the owner's click
@@ -789,7 +790,8 @@ class IrisService {
     if (m.status !== "not-delivered") return { ok: false, reason: "nothing-to-retry" };
     const q = this.state.directQueue.find((x) => x.envId === id);
     if (!q) return { ok: false, reason: "no-longer-available" };
-    q.tries = 0; q.nextAt = 0; q.failedKeep = false; q.autoRequeued = true; q.expires = this.now() + 3600 * 1000;
+    // the person's own choice (also for a "state unknown" one: the person can look at the agent first). New hand-over, new request id.
+    q.tries = 0; q.nextAt = 0; q.failedKeep = false; q.autoRequeued = true; q.expires = this.now() + 3600 * 1000; q.relay = null; q.waitNotified = false; delete q.waitSince; delete q.inflight;
     this.chats.setStatus(id, "received");
     this._save();
     this._pumpDirect();
@@ -860,11 +862,15 @@ class IrisService {
       status: res.kind === "agent" ? "received" : "for-you", replyTo: env.replyTo || null, hop: res.hop,
     };
     this.chats.add(msg);
-    // a thread stays bound to the agent it started with (the gateway refuses a message that names another one)
+    // a thread stays bound to the agent it started with (the gateway refuses a message that names a third agent)
     const tkey = `${peer.id}:${env.thread}`;
     const ex = has(this.state.threads, tkey) ? this.state.threads[tkey] : null;
-    this.state.threads[tkey] = { agent: (ex && ex.agent) || res.agent || null, replyTarget: fromAgent || "@person", lastEnvId: env.id, at: this.now() };
-    this._audit(Object.assign({ event: res.kind === "agent" ? "direct-received" : "chat-received", dir: "in", peer: peer.id, id: env.id, to: routed ? routed.agent : env.toAgent, from: env.fromAgent || null, thread: env.thread, hop: env.hop, text: env.text }, routed ? { routed: routed.how, addressedTo: origAgent } : {}));
+    // routedFrom = the funnel agent the thread was re-addressed from (set when routing created the binding): a later message to the funnel in
+    // this thread is accepted by the gateway and goes on to the bound agent (v1.192.1)
+    const routedFrom = (ex && ex.routedFrom) || (!ex && routed ? origAgent : null);
+    this.state.threads[tkey] = Object.assign({ agent: (ex && ex.agent) || res.agent || null, replyTarget: fromAgent || "@person", lastEnvId: env.id, at: this.now() }, routedFrom ? { routedFrom } : {});
+    const how = routed ? routed.how : res.reroutedFrom ? "thread-bound" : null;
+    this._audit(Object.assign({ event: res.kind === "agent" ? "direct-received" : "chat-received", dir: "in", peer: peer.id, id: env.id, to: res.kind === "agent" ? res.agent : env.toAgent, from: env.fromAgent || null, thread: env.thread, hop: env.hop, text: env.text }, how ? { routed: how, addressedTo: routed ? origAgent : res.reroutedFrom } : {}));
     this._changed("chats");
     if (res.kind === "person") { try { if (typeof this.opts.notifyChat === "function") this.opts.notifyChat(peer, msg); } catch (e) { /* cosmetic */ } return; }
     // to an agent: queue the hand-over (retried while the agent is not running); the ack to the sender does not wait for it
@@ -886,9 +892,13 @@ class IrisService {
       }
       for (const k of Object.keys(this.state.threads)) if (now - this.state.threads[k].at > THREAD_KEEP_MS) delete this.state.threads[k];
       if (typeof this.opts.deliverDirect !== "function") return;
-      // v1.192.0: one automatic second chance for a message that was given up on (earlier versions stopped after 6 tries) while its envelope is still valid
+      this._recoverInflight();
+      this._reconcileLeads();
+      // v1.192.0: one automatic second chance for a message that was given up on (earlier versions stopped after 6 tries) while its envelope is
+      // still valid. v1.192.1: only when we KNOW why it failed (lastReason set) and that reason is not "it may have arrived"; an entry without
+      // lastReason (written by an older version) is treated as unsure.
       for (const q of this.state.directQueue) {
-        if (q.failedKeep && !q.done && !q.autoRequeued && q.expires > this.now() && !/^timeout-state-unknown/.test(String(q.lastReason || ""))) { // an unsure one may already have arrived: never auto-repeated
+        if (q.failedKeep && !q.done && !q.autoRequeued && q.expires > this.now() && q.lastReason && !route.isUnsure(q.lastReason)) {
           q.autoRequeued = true; q.failedKeep = false; q.tries = 0; q.nextAt = 0;
           this.chats.setStatus(q.envId, "received");
           this._audit({ event: "direct-requeued", id: q.envId, peer: q.peerId, agent: q.agent, reason: "auto-second-chance" });
@@ -896,30 +906,71 @@ class IrisService {
       }
       for (const q of this.state.directQueue.slice()) {
         if (q.done || q.failedKeep || q.nextAt > this.now()) continue;
-        if (q.expires <= this.now()) { this._deliveryFailed(q, "expired"); continue; }
+        if (q.expires <= this.now()) { this._deliveryFailed(q, "expired"); this._save(); continue; }
         q.tries += 1;
+        // written BEFORE the hand-over: if the app stops in the middle, the next start knows it may have been typed (_recoverInflight)
+        q.inflight = this.now();
+        this._save();
         let r;
-        try { r = await this.opts.deliverDirect({ peerId: q.peerId, agent: q.agent, framed: q.framed, envId: q.envId, who: q.who || "", owner: typeof this.opts.ownerName === "function" ? this.opts.ownerName() : "" }); }
+        try { r = await this.opts.deliverDirect({ peerId: q.peerId, agent: q.agent, framed: q.framed, envId: q.envId, who: q.who || "", owner: typeof this.opts.ownerName === "function" ? this.opts.ownerName() : "", relay: q.relay || null, ownerPid: q.ownerPid || null }); }
         catch (e) { r = { ok: false, reason: "deliver-error: " + e.message }; }
+        delete q.inflight;
+        if (r && r.relay !== undefined) q.relay = r.relay || null;      // relay request id + sent time + count: survives a restart
+        if (r && r.ownerPid) q.ownerPid = r.ownerPid;                    // the outside session this message waits for (route stays on it while it lives)
         if (r && r.ok) {
-          q.done = true;
+          q.done = true; delete q.waitReason;
           this.chats.setStatus(q.envId, "with-agent");
           this._audit({ event: "handed-to-agent", id: q.envId, peer: q.peerId, agent: q.agent, how: r.how || r.route || undefined });
         } else {
           const reason = String((r && r.reason) || "failed");
-          const wait = route.backoffMs(q.tries);
-          const unsure = /^timeout-state-unknown/.test(reason);
-          if (route.isRetryable(reason) && (!unsure || q.tries < UNSURE_MAX_TRIES) && this.now() < q.expires) {
+          if (route.isRetryable(reason) && !route.isUnsure(reason) && this.now() < q.expires) {
+            const wait = Number(r && r.retryInMs) > 0 ? Number(r.retryInMs) : route.backoffMs(q.tries);
             q.nextAt = Math.min(this.now() + wait, q.expires);
+            if (!q.waitSince) q.waitSince = this.now();
+            q.waitReason = reason.slice(0, 60);
             this.chats.update(q.envId, { waitingFor: reason.slice(0, 60) });
             this._audit({ event: "direct-waiting", id: q.envId, peer: q.peerId, agent: q.agent, reason });
-          } else this._deliveryFailed(q, reason);
+            if (/^waiting-owner/.test(reason) && !q.waitNotified) this._notifyWaitingOwner(q);
+          } else this._deliveryFailed(q, reason); // includes every "state unknown" result: never repeated by itself
         }
         this._changed("chats");
+        this._save(); // after EACH item, not only at the end (a restart in the middle must not repeat the earlier ones)
       }
       this.state.directQueue = this.state.directQueue.filter((q) => !q.done && now - q.expires < THREAD_KEEP_MS);
       this._save();
     } finally { this._pumping = false; }
+  }
+
+  // v1.192.1: a hand-over that was running when the app stopped may have been typed already: Not delivered + manual Retry, never automatic.
+  _recoverInflight() {
+    if (this._recovered) return;
+    this._recovered = true;
+    for (const q of this.state.directQueue) {
+      if (q.inflight && !q.done && !q.failedKeep) { delete q.inflight; this._deliveryFailed(q, "interrupted-state-unknown (the app stopped during the hand-over)"); }
+    }
+  }
+
+  // v1.192.1: an agent lead record stuck at "needs-approval" although no approval is pending any more (the pending item was dropped without a status
+  // update) is closed as failed, so the Chats page does not show "Waiting for your OK" forever. A record that IS still pending is left alone.
+  _reconcileLeads() {
+    try {
+      for (const m of this.chats.messages) {
+        if (m.lead && m.dir === "out" && m.status === "needs-approval" && !this.pendingSends.some((p) => p.env && p.env.id === m.id)) this.chats.setStatus(m.id, "failed", "no-longer-pending");
+      }
+    } catch (e) { /* the chat page can be wrong, the transport must not */ }
+  }
+
+  // Once per message: say loudly that it waits for the agent's own session (audit + toast). Never typed into an Agent Desktop copy.
+  _notifyWaitingOwner(q) {
+    q.waitNotified = true;
+    this._audit({ event: "direct-waiting-owner", id: q.envId, peer: q.peerId, agent: q.agent, reason: "waiting for the agent's own session" });
+    try { if (typeof this.opts.notifyWaiting === "function") this.opts.notifyWaiting(this.peers[q.peerId] || { id: q.peerId, name: q.who || "" }, q); } catch (e) { /* cosmetic */ }
+  }
+
+  // Messages waiting for an agent's own outside session (shown by the Chats payload).
+  waitingForOwner() {
+    return this.state.directQueue.filter((q) => !q.done && !q.failedKeep && /^(waiting-owner|relay-pending)/.test(String(q.waitReason || "")))
+      .map((q) => ({ id: q.envId, peerId: q.peerId, agent: q.agent, reason: q.waitReason, since: q.waitSince || null, expires: q.expires }));
   }
 
   // The agent never got it. Kept (failedKeep) so Retry can hand it over again.
@@ -1021,6 +1072,7 @@ class IrisService {
       isSensitive: this.opts.isSensitive,
       isReplyToOurs: (e) => { const m = e.replyTo ? this.chats.get(e.replyTo) : null; return !!(m && m.peerId === peer.id && m.dir === "out" && m.thread === e.thread); },
       threadAgent: (pid, th) => { const r = has(this.state.threads, `${pid}:${th}`) ? this.state.threads[`${pid}:${th}`] : null; return r ? r.agent : null; },
+      threadRoutedFrom: (pid, th) => { const r = has(this.state.threads, `${pid}:${th}`) ? this.state.threads[`${pid}:${th}`] : null; return r ? r.routedFrom || null : null; },
       // a reply to something WE sent comes one hop further along our own chain, whatever hop the sender wrote (agent senders only:
       // a sender that labels itself the person restarts the chain, as on our own side; the caps bound that case)
       hopFloor: (e) => {

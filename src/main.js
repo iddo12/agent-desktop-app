@@ -6279,7 +6279,8 @@ function startIrisIfAllowed() {
     irisSvc = require("./iris/main-iris").init({
       ipcMain,
       // v1.192.0: IRIS never types into an Agent Desktop copy while a session outside Agent Desktop owns the agent (one-copy rule, foreignOwnerNow)
-      outsideOwners: (agentPath) => { const o = foreignOwnerNow(sessionCwdFor(agentPath)); return o ? [o] : []; },
+      // v1.192.1: reads the CURRENT agent list (foreignOwnerForCwd lists the live copies when the registry shows a candidate), not the cached one
+      outsideOwners: async (agentPath) => { const o = await foreignOwnerForCwd(sessionCwdFor(agentPath)); return o ? [o] : []; },
       adRunning: (agentPath) => { const s = ptySessions.get(agentPath); return !!(s && s.proc); },
       dialog,
       getLang: () => { try { const f = readUiFlags(); return f && f.setupLang ? f.setupLang : (/^he\b/i.test(app.getLocale() || "") ? "he" : "en"); } catch (e) { return "en"; } },

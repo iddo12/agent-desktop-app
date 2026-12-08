@@ -295,7 +295,7 @@ test("refusals: direct off on the receiving side, unknown agent, denied agent - 
   } finally { await stopAll(A, B); }
 });
 
-test("agent busy or not running: hand-over retried by time until expiry, then Not delivered + Retry; an unsure result gets only 3 tries (v1.192.0)", async () => {
+test("agent busy or not running: hand-over retried by time until expiry, then Not delivered + Retry; an unsure result is never retried (v1.192.1)", async () => {
   let mode = "asleep";
   let calls = 0;
   const { A, B, aPeer, bPeer } = await makePair(47841, 47842, { deliverDirect: async () => { calls++; return mode === "asleep" ? { ok: false, reason: "never-wake-agent-not-running (Finance)" } : mode === "unsure" ? { ok: false, reason: "timeout-state-unknown" } : { ok: true }; } });
@@ -312,14 +312,14 @@ test("agent busy or not running: hand-over retried by time until expiry, then No
     q.nextAt = 0; mode = "awake";
     await A._pumpDirect();
     assert.equal(A.chats.get(s.id).status, "with-agent");
-    // unsure (v1.192.0, deliberate change): retried with backoff, but at most 3 attempts in all (it may already have arrived), then Not delivered
+    // unsure (v1.192.1, deliberate change of 1.192.0's 3 tries): never retried by the service (it may already have arrived): Not delivered at once, manual Retry only
     mode = "unsure"; calls = 0;
     const s2 = B.sendDirect({ peerId: bPeer.id, toAgent: "Research", text: "second", byHuman: true });
     await B.flushOutbox();
     await until(() => calls >= 1);
     for (let i = 0; i < 4; i++) { await until(() => A.state.directQueue.find((x) => x.envId === s2.id)); const qq = A.state.directQueue.find((x) => x.envId === s2.id); qq.nextAt = 0; await A._pumpDirect(); }
     await until(() => A.chats.get(s2.id) && A.chats.get(s2.id).status === "not-delivered");
-    assert.equal(calls, 3);
+    assert.equal(calls, 1, "v1.192.1: a state-unknown result is never repeated by itself, whatever the pump does");
     mode = "awake";
     assert.equal(A.retryMessage(s2.id).ok, true);
     await until(() => A.chats.get(s2.id).status === "with-agent");

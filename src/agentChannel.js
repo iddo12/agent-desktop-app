@@ -233,6 +233,37 @@ function resolveAddressByPid(agentPath, pid, sessionsDir) {
   return null;
 }
 
+// v1.192.1: is this outside session's process still there (registry row inside the agent folder, pid alive, same process)? Used so a message that
+// waits for an outside owner keeps waiting while that session is merely idle (liveForeignOwners stops counting it after 30 minutes).
+function ownerSessionAlive(agentPath, pid, sessionsDir, startOf) {
+  const dir = sessionsDir || path.join(os.homedir(), ".claude", "sessions");
+  const want = norm(agentPath);
+  let names;
+  try { names = fs.readdirSync(dir); } catch (e) { return false; }
+  for (const f of names) {
+    if (!f.endsWith(".json")) continue;
+    let d;
+    try { d = readJsonFile(path.join(dir, f)); } catch (e) { continue; }
+    if (!d || !d.cwd || Number(d.pid) !== Number(pid) || !inFolder(d.cwd, want)) continue;
+    if (/^(bg|background|daemon)/i.test(String(d.kind || "")) || /^sdk/i.test(String(d.entrypoint || ""))) return false;
+    return pidAlive(d.pid) && sameProcess(d.pid, d.procStart, startOf || processStart);
+  }
+  return false;
+}
+
+// v1.192.1: what happened to a relay request we wrote? "done" / "failed" = the relay moved it to done\ or failed\ (siblings of requests\),
+// "queued" = still in requests\, "unknown" = in none of them (taken by the relay and not finished, or cleaned up). The file we wrote only
+// means "written"; only "done" means a relay session handed it over.
+function relayOutcome(id) {
+  if (!id || !/^[0-9A-Za-z-]+$/.test(String(id))) return "unknown";
+  const base = path.join(relayDir(), "..");
+  const has = (sub) => { try { return fs.existsSync(path.join(base, sub, id + ".json")); } catch (e) { return false; } };
+  if (has("done")) return "done";
+  if (has("failed")) return "failed";
+  try { if (fs.existsSync(path.join(relayDir(), id + ".json"))) return "queued"; } catch (e) { /* fall through */ }
+  return "unknown";
+}
+
 let seq = 0;
 function fileDropTransport(socketPath, text, meta) {
   // No fresh heartbeat = nobody is delivering these files: report unavailable so the caller types into the pty.
@@ -273,4 +304,4 @@ async function send(agentPath, text, sessionsDir, opts) {
   }
 }
 
-module.exports = { processStart, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, resolveAddressByPid, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
+module.exports = { processStart, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, resolveAddressByPid, ownerSessionAlive, relayOutcome, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
