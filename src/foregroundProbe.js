@@ -6,6 +6,19 @@
 "use strict";
 
 const { execFile } = require("child_process");
+const path = require("path");
+
+// 2026-12-07 (Defender Wacatac.B!ml false positives on Add-Type's random temp DLLs): the user32 type now comes from the precompiled, hash-pinned
+// Security\Tools\NativeHelper\SecNative.dll. The folder reaches PowerShell through the environment variable AD_SECNATIVE (never inside the script text);
+// if the DLL is missing or its SHA-256 differs from the constant below the old Add-Type line runs as the fallback. No Defender setting is touched.
+// Review 2026-12-07: the expected hash lives in THIS file (a writable sibling .sha256 would let anyone who can swap the DLL swap the hash too), and the
+// DLL is read once, hashed and loaded from those same bytes (no check-then-load gap). After rebuilding SecNative.dll, update this constant (Build-SecNative.ps1 prints it).
+const SECNATIVE_SHA256 = "E66C67E86641D6AAB3AD20C8EE79A7A8D4FA36D375FB336DCDA3A0A929550572";
+function secNativeDir() { return process.env.AD_SECNATIVE_DIR || path.join(__dirname, "..", "..", "Security", "Tools", "NativeHelper"); }
+function withNative(fallback) {
+  return "$ok=$false; try{ $d=$env:AD_SECNATIVE; if($d -and (Test-Path -LiteralPath \"$d\\SecNative.dll\")){ $b=[IO.File]::ReadAllBytes(\"$d\\SecNative.dll\"); $hh=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)).Replace('-',''); if($hh -eq '" + SECNATIVE_SHA256 + "'){ [void][Reflection.Assembly]::Load($b); $ok=$true } } }catch{}; if(-not $ok){ " + fallback + " }";
+}
+const ADD_FG = "Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class AdGovFg{[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);}'";
 
 function safeNames(list) {
   return (Array.isArray(list) ? list : []).map((x) => String(x || "").toLowerCase().replace(/\.exe$/, "").trim()).filter((x) => x && /^[a-z0-9 ._()+-]+$/.test(x)).slice(0, 30);
@@ -18,7 +31,7 @@ function buildScript() {
     "$names=@($env:AD_GOV_HEAVY -split ';' | Where-Object { $_ })",
     "$run=@(Get-Process | Where-Object { $n=$_.ProcessName.ToLower(); $hit=$false; foreach($h in $names){ if($n.Contains($h)){ $hit=$true } }; $hit })",
     "if($run.Count -eq 0){ 'none|0'; exit }",
-    "Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class AdGovFg{[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);}'",
+    withNative(ADD_FG),
     "$p=[uint32]0; [void][AdGovFg]::GetWindowThreadProcessId([AdGovFg]::GetForegroundWindow(),[ref]$p)",
     "$f=''; try{ $f=(Get-Process -Id $p).ProcessName }catch{}",
     "($f + '|1')",
@@ -41,7 +54,7 @@ function probe(heavyApps, opts) {
     if ((o.platform || process.platform) !== "win32" || !names.length) return resolve({ foreground: null, heavyRunning: false });
     const enc = Buffer.from(buildScript(), "utf16le").toString("base64");
     const run = o.execFile || execFile;
-    run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", enc], { windowsHide: true, timeout: 8000, env: Object.assign({}, process.env, { AD_GOV_HEAVY: names.join(";") }) }, (err, out) => {
+    run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", enc], { windowsHide: true, timeout: 8000, env: Object.assign({}, process.env, { AD_GOV_HEAVY: names.join(";"), AD_SECNATIVE: secNativeDir() }) }, (err, out) => {
       if (err) return reject(err);
       const r = parseOutput(out);
       if (!r) return reject(new Error("unreadable probe output"));
@@ -62,7 +75,7 @@ function buildLoopScript() {
     "  $names=@($line -split ';' | Where-Object { $_ })",
     "  $run=@(Get-Process | Where-Object { $n=$_.ProcessName.ToLower(); $hit=$false; foreach($h in $names){ if($n.Contains($h)){ $hit=$true } }; $hit })",
     "  if($run.Count -eq 0){ [Console]::Out.WriteLine('none|0'); [Console]::Out.Flush(); continue }",
-    "  if(-not $loaded){ Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class AdGovFg{[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);}'; $loaded=$true }",
+    "  if(-not $loaded){ " + withNative(ADD_FG) + "; $loaded=$true }",
     "  $p=[uint32]0; [void][AdGovFg]::GetWindowThreadProcessId([AdGovFg]::GetForegroundWindow(),[ref]$p)",
     "  $f=''; try{ $f=(Get-Process -Id $p).ProcessName }catch{}",
     "  [Console]::Out.WriteLine($f + '|1'); [Console]::Out.Flush()",
@@ -82,7 +95,7 @@ function createPersistentProbe(opts) {
   function ensure() {
     if (child) return child;
     const enc = Buffer.from(buildLoopScript(), "utf16le").toString("base64");
-    const c = spawnFn("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", enc], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    const c = spawnFn("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", enc], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"], env: Object.assign({}, process.env, { AD_SECNATIVE: secNativeDir() }) });
     child = c; buf = "";
     c.stdout.on("data", (d) => {
       buf += String(d);
@@ -115,4 +128,4 @@ function createPersistentProbe(opts) {
   return { probe, close: kill };
 }
 
-module.exports = { createPersistentProbe, buildLoopScript, probe, parseOutput, buildScript, safeNames };
+module.exports = { secNativeDir, withNative, createPersistentProbe, buildLoopScript, probe, parseOutput, buildScript, safeNames };
