@@ -1035,11 +1035,12 @@
     recs: { script: "recs.js", css: "styles-recs.css", view: () => window.recsView, opening: "Opening the recommendations...", failed: "The recommendations tab could not load. Switch tabs and back to try again." },
     improve: { script: "improve.js", css: "styles-improve.css", view: () => window.improveView, opening: "Opening How to improve...", failed: "The How to improve tab could not load. Switch tabs and back to try again." },
     skills: { script: "skills.js", css: "styles-skills.css", view: () => window.skillsView, opening: "Opening Skills & Plugins...", failed: "The Skills & Plugins tab could not load. Switch tabs and back to try again." },
+    pcaudit: { script: "pcaudit.js", css: "styles-pcaudit.css", view: () => window.pcauditView, opening: "Opening the monthly PC audit...", failed: "The Monthly PC audit tab could not load. Switch tabs and back to try again." },
   };
   function unmountSub(id) { const t = SUB_TABS[id], v = t && t.view(); if (v) v.unmount(); }
   function renderTabs() {
     const bar = el("div", "rc-tabs"); bar.setAttribute("role", "tablist");
-    [["findings", "Findings"], ["recs", "My Recommendations"], ["skills", "Skills & Plugins"], ["improve", "How to improve"]].forEach(([id, word]) => {
+    [["findings", "Findings"], ["recs", "My Recommendations"], ["skills", "Skills & Plugins"], ["improve", "How to improve"], ["pcaudit", "Monthly PC audit"]].forEach(([id, word]) => {
       const b = el("button", "", word); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", (S.tab || "findings") === id ? "true" : "false");
       if (id === "skills") b.title = "What the weekly Skills & Plugins watch will look at, and what it found.";
       b.addEventListener("click", () => { if ((S.tab || "findings") === id) return; unmountSub(S.tab); S.tab = id; render(); });
@@ -1070,6 +1071,7 @@
     if (S.tab === "recs") { mountRecs(); return; }
     if (S.tab === "skills") { mountSub("skills"); return; }
     if (S.tab === "improve") { mountSub("improve"); return; }
+    if (S.tab === "pcaudit") { mountSub("pcaudit"); return; }
     if (!S.snap) { bodyHost.appendChild(el("div", "rs-muted rs-pad", "Reading this week's digests...")); return; }
     const main = el("div", "rs-main");
     if (S.snap.needsSetup && window.NeedsSetup) { bodyHost.appendChild(main); main.appendChild(window.NeedsSetup.card("research")); return; } // v1.121.0: the calm card with a Set up button
@@ -1153,7 +1155,7 @@
     S.imgs = new Map(); S.threads = new Map(); S.magLimit = MAG_PAGE; moreHost = null;   // v1.91.0: no images or threads stay in the page
     if (pendingSeen.size) flushSeen(); if (dwellIO) { dwellIO.disconnect(); dwellIO = null; }
     S.snap = null; S.marked = new Set(); S.ideas = new Set(); S.openA = new Set(); S.openF = new Set(); S.f = noFilters();
-    if (window.recsView) window.recsView.unmount(); if (window.skillsView) window.skillsView.unmount(); S.tab = "findings";
+    if (window.recsView) window.recsView.unmount(); if (window.skillsView) window.skillsView.unmount(); if (window.pcauditView) window.pcauditView.unmount(); S.tab = "findings";
     headHost.textContent = ""; bodyHost.textContent = ""; toast.textContent = ""; toast.classList.add("hidden"); listHost = topHost = null;   // nothing from the digests stays in the page
   }
   window.researchView = { toggle(nav) { if (nav) navEl = nav; open ? close() : openView(); }, close };

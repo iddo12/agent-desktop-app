@@ -1,0 +1,31 @@
+/* Monthly PC audit tab in My Research. Tokens come from the My Research sheet (--rs-*); class prefix pa-. Loaded on first use. */
+.pa-root { padding: 14px 16px 40px; max-width: 980px; margin: 0 auto; color: var(--rs-text); font-size: 15px; }
+.pa-root h3, .pa-root p { margin: 0; }
+.pa-head { font-size: 16px; line-height: 1.5; max-width: 80ch; margin: 2px 0 8px !important; }
+.pa-muted { font-size: 14px; color: var(--rs-muted); margin: 4px 0 8px !important; }
+.pa-note { font-size: 14px; background: var(--rs-surface-2); border: 2px dashed var(--rs-line); border-radius: 8px; padding: 8px 10px; max-width: 90ch; margin: 8px 0 !important; }
+.pa-btn { font: inherit; font-size: 14px; font-weight: 500; padding: 6px 12px; min-height: 34px; border-radius: 10px; border: 1.5px solid var(--rs-line); background: var(--rs-surface); color: var(--rs-text); cursor: pointer; }
+.pa-btn:hover { border-color: var(--rs-accent); }
+.pa-main { border-color: var(--rs-accent); font-weight: 700; }
+.pa-month { margin-top: 14px; border: 1.5px solid var(--rs-line); border-radius: var(--rs-radius); background: var(--rs-surface); padding: 10px 14px; }
+.pa-month > summary { cursor: pointer; }
+.pa-title { font-size: 20px; font-weight: 700; margin-right: 12px; }
+.pa-nums { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 10px; }
+.pa-num { display: flex; flex-direction: column; min-width: 140px; padding: 8px 14px; border: 1.5px solid var(--rs-line); border-radius: var(--rs-radius); }
+.pa-num-n { font-size: 30px; font-weight: 800; line-height: 1.05; color: var(--rs-accent); }
+.pa-num-l { font-size: 14px; font-weight: 600; }
+.pa-num-s { font-size: 12px; color: var(--rs-muted); }
+.pa-list { margin-top: 12px; }
+.pa-list h3 { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+.pa-list ul { margin: 4px 0; padding-inline-start: 20px; line-height: 1.5; }
+.pa-list li { max-width: 85ch; margin-bottom: 4px; overflow-wrap: anywhere; }
+.pa-done { color: var(--rs-muted); }
+.pa-undo { display: block; font-size: 13px; color: var(--rs-muted); }
+
+.pa-ans { margin-top: 6px; }
+.pa-ans > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--rs-accent); }
+.pa-ta { display: block; width: 100%; max-width: 70ch; box-sizing: border-box; margin: 6px 0; font: inherit; font-size: 14px; padding: 8px; border: 1.5px solid var(--rs-line); border-radius: 8px; background: var(--rs-surface); color: var(--rs-text); }
+.pa-state { font-size: 14px; margin-top: 6px !important; }
+.pa-good { color: var(--rs-accent); }
+.pa-bad { color: #b3261e; font-weight: 600; }
+@media (max-width: 520px) { .pa-root { padding: 10px 8px 32px; } .pa-title { font-size: 18px; } .pa-num { min-width: 0; flex: 1 1 100px; } .pa-month { padding: 8px 10px; } }

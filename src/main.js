@@ -6508,6 +6508,7 @@ try {
     workspaceRoot: AGENTS_ROOT,
     userData: app.getPath("userData"),
     openExternal: (u) => require("electron").shell.openExternal(u),
+    openPath: (p) => (testMode.TEST_MODE ? Promise.resolve("") : require("electron").shell.openPath(p)),   // Monthly PC audit tab: open a report PDF
     testMode: testMode.TEST_MODE,
     log: (line) => logStuckWatchdog(line),   // codes only
     // v1.89.0 "Write to <agent>": the SAME verified delivery and classification as My Daily > Tasks "Write an answer"

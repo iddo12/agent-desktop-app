@@ -293,6 +293,9 @@ contextBridge.exposeInMainWorld("api", {
     improveWrite: (id, agent, text) => ipcRenderer.invoke("improve-write", { id, agent, text }),
     skillsLoad: (week) => ipcRenderer.invoke("skills-load", { week: week || "" }),   // v1.139.0 Skills & Plugins tab (read-only)
     skillsSetRotation: (agents, expected) => ipcRenderer.invoke("skills-rotation-set", { agents, expected }),   // v1.141.0 who looks this week
+    pcAuditLoad: () => ipcRenderer.invoke("pcaudit-load"),   // Monthly PC audit tab (read-only)
+    pcAuditOpen: (month) => ipcRenderer.invoke("pcaudit-open", { month }),
+    pcAuditWrite: (month, id, agent, text) => ipcRenderer.invoke("pcaudit-write", { month, id, agent, text }),   // answer one open item (shared My Research writer)
     // v1.91.0 magazine view: a finding's cached lead image (main fetches it once, safely; never a remote URL) and the owner's sent thread
     image: (week, agent, findingId) => ipcRenderer.invoke("research-image", { week, agent, findingId }),
     thread: (week, agent, findingId) => ipcRenderer.invoke("research-thread", { week, agent, findingId }),

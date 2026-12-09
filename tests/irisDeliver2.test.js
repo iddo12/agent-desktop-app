@@ -394,5 +394,5 @@ test("wiring in main.js: current agent list for outside owners, 60 s pump timer,
   assert.match(mi, /stickyOwnerPid: o && o\.stickyOwnerPid/); assert.match(mi, /relayStatus: agentChannel\.relayOutcome/); assert.match(mi, /relayCancel: agentChannel\.cancel/);
   assert.match(mi, /setInterval\(sweepOld, OLD_SWEEP_EVERY_MS\)/);
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
-  assert.equal(pkg.version, "1.192.1"); assert.match(pkg.scripts.test, /tests\/irisDeliver2\.test\.js/);
+  assert.ok(pkg.version.split(".").map(Number).reduce((a, n, i) => a + n * [1e6, 1e3, 1][i], 0) >= 1192001, "version is at least 1.192.1"); assert.match(pkg.scripts.test, /tests\/irisDeliver2\.test\.js/);
 });
