@@ -6,6 +6,7 @@
 "use strict";
 const fsp = require("fs").promises;
 const path = require("path");
+const { isSyncConflictCopy } = require("../syncConflict");
 
 const WEEK_RE = /^\d{4}-W\d{2}$/;
 const DEFAULT_WEEKS = 8, MAX_WEEKS = 26, MAX_FILES_PER_WEEK = 60, MAX_ITEMS = 60, MAX_FILE_BYTES = 256 * 1024;
@@ -48,7 +49,7 @@ function createService(o) {
   async function loadWeek(week) {
     const dir = path.join(recDir, week);
     let names = [];
-    try { names = (await fsp.readdir(dir)).filter((n) => /\.json$/i.test(n) && !/\.bak/i.test(n) && !BAD_NAME_RE.test(n)).sort(); } catch (e) { names = []; }
+    try { names = (await fsp.readdir(dir)).filter((n) => /\.json$/i.test(n) && !/\.bak/i.test(n) && !BAD_NAME_RE.test(n) && !isSyncConflictCopy(n)).sort(); } catch (e) { names = []; }
     let skipped = 0;
     const agents = [];
     for (const n of names.slice(0, MAX_FILES_PER_WEEK)) {

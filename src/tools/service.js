@@ -4,6 +4,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const { isSyncConflictCopy } = require("../syncConflict");
 const schema = require("./schema");
 const launcher = require("./launcher");
 const model = require("./model");
@@ -78,7 +79,7 @@ function createService(o) {
     let files = [];
     const regDir = getRegDir();
     if (!regDir) return [];
-    try { files = fs.readdirSync(regDir).filter((f) => f.endsWith(".json") && !f.startsWith(".")); } catch (e) { return []; }
+    try { files = fs.readdirSync(regDir).filter((f) => f.endsWith(".json") && !f.startsWith(".") && !isSyncConflictCopy(f)); } catch (e) { return []; }
     const out = [];
     for (const f of files) {
       const j = readJson(path.join(regDir, f));

@@ -17,6 +17,7 @@
 const fs = require("fs");
 const { readJsonFile } = require("./jsonfile");
 const path = require("path");
+const { isSyncConflictCopy } = require("./syncConflict");
 const crypto = require("crypto");
 const { shell, clipboard, nativeImage } = require("electron");
 
@@ -82,7 +83,7 @@ function loadEntries(workspaceRoot) {
   const dir = registryDir(workspaceRoot);
   let files;
   try {
-    files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsWith("."));
+    files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsWith(".") && !isSyncConflictCopy(f));
   } catch (e) {
     return [];
   }
@@ -214,7 +215,7 @@ function registrySignature(workspaceRoot) {
 function registrySignatureFresh(workspaceRoot) {
   const dir = registryDir(workspaceRoot);
   let files;
-  try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsWith(".")).sort(); } catch (e) { return "none"; }
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsWith(".") && !isSyncConflictCopy(f)).sort(); } catch (e) { return "none"; }
   const parts = [];
   for (const f of files) {
     try { const s = fs.statSync(path.join(dir, f)); parts.push(f + ":" + s.size + ":" + s.mtimeMs); } catch (e) { parts.push(f + ":-"); }
