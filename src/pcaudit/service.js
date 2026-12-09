@@ -42,13 +42,13 @@ function createService({ dir, legacy, now, log }) {
   async function isFile(f) { try { return (await fsp.lstat(f)).isFile(); } catch (e) { return false; } }
 
   // the folder of one month: pc_audit\<month>, else a legacy folder; null when neither is a real folder (a link or junction is not one)
-  async function monthDir(month) {
-    const cands = [dir ? path.join(dir, month) : null].concat(legacyDirs.filter((l) => l.month === month).map((l) => l.dir));
-    for (const c of cands) {
+  async function monthDirs(month) {
+    const out = [];
+    for (const c of [dir ? path.join(dir, month) : null].concat(legacyDirs.filter((l) => l.month === month).map((l) => l.dir))) {
       if (!c) continue;
-      try { if ((await fsp.lstat(c)).isDirectory()) return c; } catch (e) { /* try the next */ }
+      try { if ((await fsp.lstat(c)).isDirectory()) out.push(c); } catch (e) { /* not there */ }
     }
-    return null;
+    return out;
   }
   async function newestReportPdf(d) {
     try {
@@ -58,9 +58,12 @@ function createService({ dir, legacy, now, log }) {
     return "";
   }
 
+  // the first candidate folder that holds a readable report wins (an empty or broken pc_audit month falls back to the legacy folder)
   async function readMonth(month) {
-    const mdir = await monthDir(month);
-    if (!mdir) return null;
+    for (const mdir of await monthDirs(month)) { const r = await readIn(month, mdir); if (r) return r; }
+    return null;
+  }
+  async function readIn(month, mdir) {
     let j = null;
     try {
       const file = path.join(mdir, "summary.json");
@@ -75,7 +78,8 @@ function createService({ dir, legacy, now, log }) {
     if (!pdf || !(await isFile(path.join(mdir, pdf)))) pdf = (await newestReportPdf(mdir)) || pdf;
     if (!hasSummary && !pdf) return null;   // a folder with neither is not a report
     const c = j.counts && typeof j.counts === "object" ? j.counts : {};
-    return {
+    const seen = new Set();
+    const res = {
       month, date: clip(j.date, 10), headline: clip(j.headline, 600),
       pdf, hasPdf: !!pdf && (await isFile(path.join(mdir, pdf))), hasSummary,
       counts: { open: count(c.open), fixed: count(c.fixed), back: count(c.back) },
@@ -86,6 +90,10 @@ function createService({ dir, legacy, now, log }) {
       fixed: rows(j.fixed, (x) => ({ text: clip(x.text, 600), undo: clip(x.undo, 600) })),
       canStart: rows(j.canStart, (x) => ({ text: clip(x.text, 600) })),
     };
+    // ids are unique within a month: a repeated id gets a numbered suffix, so one id always means one item
+    res.needsOwner.forEach((x, i) => { let id = x.id, n = 2; while (seen.has(id)) id = x.id + "_" + n++; seen.add(id); x.id = id; });
+    Object.defineProperty(res, "mdir", { value: mdir, enumerable: false });   // internal: which folder it came from (never sent to the renderer)
+    return res;
   }
 
   async function load() {
@@ -103,8 +111,7 @@ function createService({ dir, legacy, now, log }) {
   async function pdfPath(month) {
     if (!dir || typeof month !== "string" || !MONTH_RE.test(month)) return null;
     const r = await readMonth(month);
-    const mdir = r && r.hasPdf ? await monthDir(month) : null;
-    return mdir ? path.join(mdir, r.pdf) : null;
+    return r && r.hasPdf ? path.join(r.mdir, r.pdf) : null;
   }
 
   // one "needs him" item by month + item id, for the shared reply writer (My Research "Write to <agent>"); null when it is not there

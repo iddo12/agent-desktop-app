@@ -56,6 +56,17 @@ t("a month folder with only PC_audit_*.pdf uses the newest; an empty folder is s
   assert.deepStrictEqual(r.months.map((m) => m.month), ["2027-04", "2027-02"]); assert.strictEqual(r.skipped, 1);
   assert.strictEqual(await s.pdfPath("2027-02"), path.join(dir2, "2027-02", "PC_audit_2027-02-05.pdf"));
 });
+t("an empty or broken pc_audit month falls back to the legacy folder; repeated ids get unique suffixes", async () => {
+  const d3 = path.join(tmp, "pc_audit3"); fs.mkdirSync(path.join(d3, "2026-12"), { recursive: true });   // created by the job, still empty
+  const s = S.createService({ dir: d3, legacy: [{ month: "2026-12", dir: legacyDir }] });
+  assert.strictEqual(await s.pdfPath("2026-12"), path.join(legacyDir, "PC_audit_2026-12-02.pdf"));
+  fs.mkdirSync(path.join(d3, "2027-06"), { recursive: true });
+  fs.writeFileSync(path.join(d3, "2027-06", "summary.json"), JSON.stringify({ needsOwner: [{ id: "a", text: "one", owner: "X" }, { id: "a", text: "two", owner: "X" }, { text: "three", owner: "X" }, { id: "n3", text: "four", owner: "X" }] }));
+  const ids = (await s.load()).months.find((m) => m.month === "2027-06").needsOwner.map((x) => x.id);
+  assert.strictEqual(new Set(ids).size, 4, ids.join());
+  assert.strictEqual((await s.findItem("2027-06", ids[1])).text, "two");
+  assert.ok(!("mdir" in JSON.parse(JSON.stringify((await s.load()).months[0]))));
+});
 t("findItem: ids cleaned, owner kept, unknown / bad input = null", async () => {
   const s = S.createService({ dir: dir2 });
   const a = await s.findItem("2027-04", "disk"); assert.strictEqual(a.owner, "System Optimization"); assert.strictEqual(a.askId, "20270405-1"); assert.strictEqual(a.done, false);
@@ -92,7 +103,7 @@ t("renderer and wiring guards", () => {
   const main = read("src/research/main-research.js");
   assert.ok(main.includes('handle("pcaudit-load"') && main.includes('handle("pcaudit-open"') && main.includes('handle("pcaudit-write"'));
   assert.ok(main.includes('startsWith("audit:") ? pcAuditRef(agent, fid)') && main.includes("it.owner.toLowerCase() !== agent.trim().toLowerCase()") && main.includes("use_the_week_2026-12-02"));
-  assert.ok(read("src/preload.js").includes('ipcRenderer.invoke("pcaudit-write"') && r.includes("api.pcAuditWrite("));
+  assert.ok(read("src/preload.js").includes('ipcRenderer.invoke("pcaudit-write"') && r.includes("api.pcAuditWrite(") && r.includes("ep !== epoch"));
   assert.ok(read("src/main.js").includes("openPath: (p) =>"));
 });
 

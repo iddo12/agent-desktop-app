@@ -15,7 +15,7 @@
 
   const MAX_TEXT = 4000;
   const S = { data: null, loading: false, msg: "", boxes: new Map(), sending: new Set(), state: new Map() };   // per-item answer drafts / progress / result (kept while the tab is open)
-  let bodyEl = null;
+  let bodyEl = null, epoch = 0, loadSeq = 0;   // epoch changes on unmount, loadSeq on every load: a late answer from an old tab or an older Refresh is ignored
 
   function num(n, label, prev) {
     const b = el("div", "pa-num");
@@ -51,13 +51,15 @@
   }
   function doSend(m, it, k, text) {
     if (!String(text || "").trim()) { S.state.set(k, { ok: false, text: "Write your answer first." }); render(); return; }
+    const ep = epoch;
     S.sending.add(k); S.state.delete(k); render();
     api.pcAuditWrite(m.month, it.id, it.owner, text).then((r) => {
+      if (ep !== epoch) return;
       S.sending.delete(k);
       if (r && r.ok) { S.state.set(k, { ok: true, text: r.hidden ? "Saved for " + it.owner + " (they read it in the Claude desktop app)." : r.delivery === "pending" ? "Saved for " + it.owner + " (not running: read at their next start)." : "Sent to " + it.owner + "." }); S.boxes.set(k, ""); }
       else S.state.set(k, { ok: false, text: (r && r.reason) || "Not sent." });
       render();
-    }).catch(() => { S.sending.delete(k); S.state.set(k, { ok: false, text: "Not sent." }); render(); });
+    }).catch(() => { if (ep !== epoch) return; S.sending.delete(k); S.state.set(k, { ok: false, text: "Not sent." }); render(); });
   }
   function card(m, prev, isNewest) {
     const d = el("details", "pa-month"); d.open = isNewest;
@@ -101,12 +103,13 @@
   }
   function load() {
     S.loading = true; S.msg = ""; if (S.data) render();
-    return api.pcAuditLoad().then((r) => { S.loading = false; S.data = r; render(); })
-      .catch(() => { S.loading = false; S.data = { ok: false, reason: "The audit reports could not be read." }; render(); });
+    const ep = epoch, seq = ++loadSeq;
+    return api.pcAuditLoad().then((r) => { if (ep !== epoch || seq !== loadSeq) return; S.loading = false; S.data = r; render(); })
+      .catch(() => { if (ep !== epoch || seq !== loadSeq) return; S.loading = false; S.data = { ok: false, reason: "The audit reports could not be read." }; render(); });
   }
 
   window.pcauditView = {
     mount(h) { bodyEl = el("div", "pa-root"); h.appendChild(bodyEl); render(); if (!S.data) load(); },
-    unmount() { if (bodyEl && bodyEl.parentNode) bodyEl.parentNode.removeChild(bodyEl); bodyEl = null; S.data = null; S.loading = false; S.msg = ""; S.boxes.clear(); S.sending.clear(); S.state.clear(); },
+    unmount() { if (bodyEl && bodyEl.parentNode) bodyEl.parentNode.removeChild(bodyEl); bodyEl = null; epoch++; S.data = null; S.loading = false; S.msg = ""; S.boxes.clear(); S.sending.clear(); S.state.clear(); },
   };
 })();
