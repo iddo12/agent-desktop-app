@@ -292,7 +292,7 @@ class IrisService {
     this._save();
     this._audit({ event: "direct-settings-changed", peer: peerId, by: widening || relabel ? "person-at-this-pc" : "narrowing", enabled: next.enabled, mode: next.mode, allow: next.allow, deny: next.deny, dailyCap: next.dailyCap });
     this._changed("status");
-    if (next.enabled) { p.directorySentAt = 0; this._sendDirectory(p).catch(() => {}); }
+    if (next.enabled) { p.directorySentAt = 0; delete p.directorySentNames; this._sendDirectory(p).catch(() => {}); }
     return { ok: true, direct: next };
   }
 
@@ -300,8 +300,13 @@ class IrisService {
   async _sendDirectory(p) {
     if (!p.direct || !p.direct.enabled || typeof this.opts.listAgents !== "function") return;
     const names = (this.opts.listAgents() || []).filter((n) => gw.directAllows(p.direct, n, this.opts.isSensitive)).slice(0, 300);
+    // v1.194.2: the same list again within DIRECTORY_EVERY_MS is not re-sent. Every "@directory" message counts against the
+    // peer's daily direct cap, so re-sending an unchanged list on each agent session start used up the cap (9 Dec: 111 in 24 h).
+    // A changed list, the 6-h refresh and a (re)enable (which clears directorySentNames) still go out.
+    if (Array.isArray(p.directorySentNames) && JSON.stringify(p.directorySentNames) === JSON.stringify(names)
+        && this.now() - (p.directorySentAt || 0) < DIRECTORY_EVERY_MS) return;
     const r = this.sendDirect({ peerId: p.id, toAgent: "@directory", text: JSON.stringify({ agents: names }), byHuman: true, lifetimeMs: 3600 * 1000, internal: true });
-    if (r.ok) { p.directorySentAt = this.now(); this._save(); }
+    if (r.ok) { p.directorySentAt = this.now(); p.directorySentNames = names; this._save(); }
   }
 
   // v1.192.0: an agent session opened (or any roster change): tell every direct-enabled peer the new list of agents they may message.

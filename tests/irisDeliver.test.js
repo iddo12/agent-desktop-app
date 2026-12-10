@@ -318,6 +318,41 @@ test("directory refresh: debounced into one send per burst; only direct-enabled 
   await fx.svc.stop();
 });
 
+test("directory dedupe (v1.194.2): an unchanged list is sent once per 6 h; a changed list, the 6-h refresh and a re-enable still send", async () => {
+  let roster = AGENTS.filter((a) => !isSensitive(a));
+  const fx = svcFixture({ listAgents: () => roster });
+  fx.svc._sendDirectory = IrisService.prototype._sendDirectory; // the real one
+  const sent = [];
+  fx.svc.sendDirect = (o) => { sent.push(JSON.parse(o.text).agents); return { ok: true }; };
+  await fx.svc._sendDirectory(fx.peer);
+  await fx.svc._sendDirectory(fx.peer);
+  fx.clock.t += 60 * MIN; await fx.svc._sendDirectory(fx.peer);
+  assert.equal(sent.length, 1, "same list within 6 h: one send");
+  roster = roster.concat(["Photo Desk"]);
+  await fx.svc._sendDirectory(fx.peer);
+  assert.equal(sent.length, 2, "changed list: sent");
+  assert.ok(sent[1].includes("Photo Desk"));
+  await fx.svc._sendDirectory(fx.peer);
+  assert.equal(sent.length, 2, "changed list is then deduped too");
+  fx.clock.t += 6 * 60 * MIN + 1; await fx.svc._sendDirectory(fx.peer);
+  assert.equal(sent.length, 3, "after 6 h: resent even though unchanged");
+  // the 6-h path in the pump still fires for an unchanged list
+  fx.clock.t += 6 * 60 * MIN + 1; await fx.svc._pumpDirect();
+  assert.equal(sent.length, 4, "pump 6-h refresh");
+  await fx.svc._pumpDirect();
+  assert.equal(sent.length, 4, "pump does not resend before 6 h");
+  // re-enable (setDirect with enabled) forces a send of the same list
+  assert.equal(fx.svc.setDirect("PEER1", { enabled: true }, { humanConfirmed: true }).ok, true);
+  await sleep(10);
+  assert.equal(sent.length, 5, "re-enable: sent");
+  // a failed send is not remembered: the next call tries again
+  fx.svc.sendDirect = (o) => { sent.push(JSON.parse(o.text).agents); return { ok: false, reason: "x" }; };
+  roster = roster.slice(1);
+  await fx.svc._sendDirectory(fx.peer); await fx.svc._sendDirectory(fx.peer);
+  assert.equal(sent.length, 7, "failed sends are retried");
+  await fx.svc.stop();
+});
+
 test("no new polling: the service has one retry timer (60 s), refreshDirectory leaves no timer behind after it fires", async () => {
   const fx = svcFixture({ directoryDebounceMs: 10 });
   fx.svc.refreshDirectory(); await sleep(40);
