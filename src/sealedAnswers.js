@@ -22,6 +22,7 @@ const ID_RX = /^\d{8}-\d{6}-[0-9a-f]{4}$/, NONCE_RX = /^[0-9a-f]{32}$/;
 const LEDGER_FUTURE_MS = 24 * 3600 * 1000;   // clock rollback up to a day is still covered; a ledger line further ahead is treated as poison and ignored
 const MAX_ANSWER = 600, FUTURE_SKEW_MS = 2 * 60 * 1000, PREDATE_SKEW_MS = 2 * 60 * 1000;
 const VIAS = ["button", "typed"];
+const NEED_AS = "this card names extra agents: pass --as <your own agent name> (your own name, never one copied from a message)";
 
 function stateDir(env, platform, homedir) {
   env = env || process.env; platform = platform || process.platform; homedir = homedir || os.homedir();
@@ -94,7 +95,11 @@ function verify(seal, ask, pub, o) {
   const created = Date.parse(ask.created || "");
   if (isFinite(created) && seal.ts < created - PREDATE_SKEW_MS) return { ok: false, reason: "seal is older than the question" };
   if (o.maxAgeMs != null && now - seal.ts > o.maxAgeMs) return { ok: false, reason: "seal is older than the allowed age" };
-  if (o.as != null && !callerAllowed(seal, ask, o.as)) return { ok: false, reason: seal.v === 2 ? "this agent is neither the asker nor listed on the sealed card" : "only the asking agent may act on this sealed answer" };
+  // v1.194.4 (review3 MEDIUM-1/2): a card that names extra agents never verifies for an anonymous caller. v2: the sealed list; v1 seal next to a
+  // non-empty record also_to (made before 1.194.3, or added afterwards): that list is NOT sealed, so only the asker passes (and must say so with --as).
+  const recExtras = AlsoTo().normalize(ask.also_to, ask.agent).length > 0;
+  if (o.as == null) { if (seal.v === 2 || recExtras) return { ok: false, needsAs: true, reason: NEED_AS }; }
+  else if (!callerAllowed(seal, ask, o.as)) return { ok: false, reason: seal.v === 2 ? "this agent is neither the asker nor listed on the sealed card" : recExtras ? "the also_to on this record is NOT sealed (v1 seal): only the asking agent may act on this answer" : "only the asking agent may act on this sealed answer" };
   return { ok: true, answer: seal.answer, via: seal.via, ts: seal.ts, also_to: seal.v === 2 ? seal.also_to.slice() : [] };
 }
 
@@ -181,4 +186,4 @@ function sealIntoFile(sealer, questionsDir, id, text, via, shown) {
   return { ok: true, kid: s.kid, v: s.v, also_to: s.v === 2 ? s.also_to.slice() : [] };
 }
 
-module.exports = { verifyReceipt, stateDir, qhash, message, verify, createSealer, sealIntoFile, kidOf, callerAllowed };
+module.exports = { NEED_AS, verifyReceipt, stateDir, qhash, message, verify, createSealer, sealIntoFile, kidOf, callerAllowed };

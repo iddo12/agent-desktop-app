@@ -16,7 +16,9 @@
   // SPACE: controls, line/paragraph separators and bidi embeddings become a space. GONE: invisible characters are removed outright ("S<soft hyphen>EO" = "SEO").
   var SPACE = new RegExp(cls([[0x0, 0x1f], [0x7f, 0x9f], [0x2028, 0x202e]]) + "+", "g");
   var GONE = new RegExp("(?:" + cls([[0xad, 0xad], [0x61c, 0x61c], [0x115f, 0x1160], [0x180e, 0x180e], [0x200b, 0x200f], [0x2060, 0x2069], [0x3164, 0x3164], [0xfe00, 0xfe0f], [0xfeff, 0xfeff]]) + "|" + hx(0xdb40) + "[" + hx(0xdc00) + "-" + hx(0xdc7f) + "])+", "g");
-  function strip(s) { return s.replace(SPACE, " ").replace(GONE, ""); }
+  // v1.194.4 (review3 LOW-2): unpaired surrogates are removed FIRST (before anything else can bring two halves together); Python _ALSO_LONE is the same.
+  var LONE = new RegExp("[" + hx(0xd800) + "-" + hx(0xdbff) + "](?![" + hx(0xdc00) + "-" + hx(0xdfff) + "])|(?<![" + hx(0xd800) + "-" + hx(0xdbff) + "])[" + hx(0xdc00) + "-" + hx(0xdfff) + "]", "g");
+  function strip(s) { return s.replace(LONE, "").replace(SPACE, " ").replace(GONE, ""); }
   function clean(s) {
     s = strip(String(s));
     if (typeof s.normalize === "function") s = strip(s.normalize("NFKC"));   // NFKC can turn U+3164 into U+1160, a space-like letter into a space: strip again

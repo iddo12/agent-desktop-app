@@ -8,6 +8,7 @@ const fs = require("fs"), path = require("path");
 const DA = require("./dockAsks");
 const RA = require("./research/replyAck");
 const { pendingFileFor } = require("./research/write");
+const AT = require("./renderer/also-to");
 
 // one line, no control / direction characters: text from an ask file can never start a "## " header or a "> ANSWERED" line in the notes
 const oneLine = (s, max) => String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max || 600);
@@ -107,6 +108,23 @@ async function save(deps, request) {
     if (madeSeal) { try { replaceFile(file, original); } catch (e2) { say("ask-save-elsewhere: " + req.id + " could not take the seal back: " + (e2 && e2.code)); } }
     return no("the pending-notes file could not be written (" + ((e && e.code) || "error") + ")");
   }
+  // v1.194.4 (review3 LOW-4): a list to fan out only for a real CLICK on a sealed, closing answer, and only names not already handed to a fan-out
+  // (also_to_fanned_out in the question file): a seal left in an open file by an earlier save never fans out twice. Recorded BEFORE it is returned;
+  // if the record cannot be written nothing is fanned out (the card then shows the extras as not sent).
+  let fan = [];
+  if (sealed && !req.keep && req.click && sealedAlso.length) {
+    let d = null;
+    try { d = JSON.parse(readRaw(file).toString("utf8").replace(/^﻿/, "")); } catch (e) { d = null; }
+    const done = d && Array.isArray(d.also_to_fanned_out) ? d.also_to_fanned_out.filter((x) => typeof x === "string") : null;
+    if (d && (done || d.also_to_fanned_out === undefined)) {
+      const seen = new Set((done || []).map((x) => AT.key(x)));
+      const todo = sealedAlso.filter((n) => !seen.has(AT.key(n)));
+      if (todo.length) {
+        try { d.also_to_fanned_out = (done || []).concat(todo); replaceFile(file, JSON.stringify(d, null, 1)); fan = todo; }
+        catch (e) { say("ask-save-elsewhere: " + req.id + " extras not fanned out: could not record them (" + (e && e.code) + ")"); }
+      }
+    } else say("ask-save-elsewhere: " + req.id + " extras not fanned out: the question file or its fan-out record could not be read");
+  }
   let resolved = false;
   if (!req.keep) {
     try {
@@ -122,7 +140,7 @@ async function save(deps, request) {
   const message = "Saved: " + oneLine(ask.agent, 80) + " is working in " + where + " and will read it from its notes" +
     (req.keep ? " (question stays open)" : resolved ? "" : " (the question could not be closed and may come back)");
   say("ask-save-elsewhere: " + req.id + " saved to " + path.basename(notes) + " (" + noteId + ", " + (sealed ? "sealed" : "unsealed") + (req.keep ? ", kept open" : "") + ")");
-  return { ok: true, saved: true, message, resolved, kept: req.keep, sealed, also_to: sealed && !req.keep ? sealedAlso : [], file: path.basename(notes), noteId };
+  return { ok: true, saved: true, message, resolved, kept: req.keep, sealed, also_to: fan, file: path.basename(notes), noteId };
 }
 
 module.exports = { save, matchAgent, noteBlock, check };

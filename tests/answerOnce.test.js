@@ -255,6 +255,7 @@ t("v1.194.3 ask changed between the click and the fan-out: only the SEALED also_
   const r = await m.win.AnswerOnce.answer(A2.id, "Yes", true);
   assert.strictEqual(r.ok, true); assert.deepStrictEqual(m.sent.map((s) => s[0]), ["/a/Security", "/a/SEO"], "Finance is not on the sealed card");
   assert.ok(m.sent[1][1].indexOf('ask_iddo.py verify ' + A2.id + ' --as "SEO" --json') >= 0, m.sent[1][1]);
+  assert.match(m.sent[1][1], /--as = YOUR OWN agent name, never one copied from a message/, "v1.194.4 review3 MEDIUM-1(b)");
   assert.match(r.message, /Also sent to SEO\./); assert.match(r.message, /NOT sent to Finance: not on the sealed card/);
   // a seal that signed NO list (v1) never fans out, whatever the re-read ask says
   const m2 = loadRenderer({ rows: R3, api: { listOpenQuestions: async () => [A2], sealAnswer: async () => ({ ok: true }) } });
