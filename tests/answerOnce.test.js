@@ -118,7 +118,7 @@ t("wiring: main, preload, index.html, renderer hook", () => {
 function loadRenderer(over) {
   const sent = [], resolved = [], sealed = [], listeners = {};
   const rowsEl = (over && over.rows) || [{ folder: "Security", name: "Security & Infrastructure Agent", path: "/a/Security" }];
-  const win = { api: Object.assign({ listOpenQuestions: async () => [ASK], resolveOpenQuestion: async (id) => { resolved.push(id); return true; }, sealAnswer: async (id, text, via, shown) => { sealed.push([id, text, via, shown]); return { ok: true }; }, onAnswerOnceDeliver: (cb) => { win._deliver = cb; }, answerOnceResult: async () => true }, over && over.api),
+  const win = { api: Object.assign({ listOpenQuestions: async () => [ASK], resolveOpenQuestion: async (id) => { resolved.push(id); return true; }, sealAnswer: async (id, text, via, shown) => { sealed.push([id, text, via, shown]); const f = ((await win.api.listOpenQuestions()) || []).filter((q) => q && q.id === id)[0]; return { ok: true, also_to: require("../src/renderer/also-to").normalize(f && f.also_to, f && f.agent) }; }, onAnswerOnceDeliver: (cb) => { win._deliver = cb; }, answerOnceResult: async () => true }, over && over.api),
     queueSendToAgent: async (p, text) => { sent.push([p, text]); return (over && over.sendResult) || { ok: true }; }, addEventListener() {}, dispatchEvent: (e) => { (listeners[e.type] = listeners[e.type] || []).push(e.detail); } };
   const doc = { querySelectorAll: (sel) => (sel === "#agent-list .agent-item" ? rowsEl.map((r) => ({ dataset: { folderName: r.folder, agentPath: r.path }, querySelector: () => ({ textContent: r.name }) })) : []), querySelector: () => null };
   const ctx = { window: win, document: doc, CustomEvent: function (type, o) { this.type = type; this.detail = o.detail; }, setInterval() {}, Promise, console };
@@ -227,7 +227,7 @@ t("v1.194.2 the asker listed in also_to (same name or an alias of its chat) is s
 });
 t("v1.194.2 asker live in another chat: the answer is saved to its notes AND the also_to agents still get it (sealed only)", async () => {
   const A2 = Object.assign({}, ASK, { also_to: ["SEO"] }); let saved = [];
-  const mk = (sealedFlag) => { const m = loadRenderer({ rows: R3, api: { listOpenQuestions: async () => [A2], saveAnswerElsewhere: async (q) => { saved.push(q); return { ok: true, saved: true, sealed: sealedFlag, message: "Saved to Security's notes." }; } } });
+  const mk = (sealedFlag) => { const m = loadRenderer({ rows: R3, api: { listOpenQuestions: async () => [A2], saveAnswerElsewhere: async (q) => { saved.push(q); return { ok: true, saved: true, sealed: sealedFlag, also_to: sealedFlag ? ["SEO"] : [], message: "Saved to Security's notes." }; } } });
     const orig = m.win.queueSendToAgent; m.win.queueSendToAgent = async (p, text) => (p === "/a/Security" ? { ok: false, retry: true, elsewhere: true, error: "live elsewhere" } : orig(p, text)); return m; };
   let m = mk(true); let r = await m.win.AnswerOnce.answer(A2.id, "Yes", true);
   assert.strictEqual(r.ok, true); assert.strictEqual(saved[0].click, true); assert.deepStrictEqual(m.sent.map((s) => s[0]), ["/a/SEO"]);
@@ -247,6 +247,31 @@ t("v1.194.2 an unsealed click (confirm window) or a refused seal never fans out"
   m = loadRenderer({ rows: R3, api: { listOpenQuestions: async () => [A2] } }); let got = null; m.win.api.answerOnceResult = async (x) => { got = x; };
   m.win._deliver({ reqId: "r9", id: A2.id, answer: "Yes" }); await new Promise((res) => setTimeout(res, 20));
   assert.deepStrictEqual(m.sent.map((s) => s[0]), ["/a/Security"]); assert.strictEqual(got.ok, true);
+});
+// ---- v1.194.3 v2 seal: fan-out only from the list the seal signed ----
+t("v1.194.3 ask changed between the click and the fan-out: only the SEALED also_to list gets it, each told to verify with --as", async () => {
+  const A2 = Object.assign({}, ASK, { also_to: ["SEO", "Finance"] });   // what the re-read shows (an agent added Finance after the seal)
+  const m = loadRenderer({ rows: R3, api: { listOpenQuestions: async () => [A2], sealAnswer: async () => ({ ok: true, also_to: ["SEO"] }) } });
+  const r = await m.win.AnswerOnce.answer(A2.id, "Yes", true);
+  assert.strictEqual(r.ok, true); assert.deepStrictEqual(m.sent.map((s) => s[0]), ["/a/Security", "/a/SEO"], "Finance is not on the sealed card");
+  assert.ok(m.sent[1][1].indexOf('ask_iddo.py verify ' + A2.id + ' --as "SEO" --json') >= 0, m.sent[1][1]);
+  assert.match(r.message, /Also sent to SEO\./); assert.match(r.message, /NOT sent to Finance: not on the sealed card/);
+  // a seal that signed NO list (v1) never fans out, whatever the re-read ask says
+  const m2 = loadRenderer({ rows: R3, api: { listOpenQuestions: async () => [A2], sealAnswer: async () => ({ ok: true }) } });
+  await m2.win.AnswerOnce.answer(A2.id, "Yes", true); assert.deepStrictEqual(m2.sent.map((s) => s[0]), ["/a/Security"]);
+  // the elsewhere path: the list main's save returned, not the re-read ask
+  const m3 = loadRenderer({ rows: R3, api: { listOpenQuestions: async () => [A2], saveAnswerElsewhere: async () => ({ ok: true, saved: true, sealed: true, also_to: ["Finance"], message: "Saved." }) } });
+  const o3 = m3.win.queueSendToAgent; m3.win.queueSendToAgent = async (p, text) => (p === "/a/Security" ? { ok: false, elsewhere: true, error: "live elsewhere" } : o3(p, text));
+  await m3.win.AnswerOnce.answer(A2.id, "Yes", true); assert.deepStrictEqual(m3.sent.map((s) => s[0]), ["/a/Finance"]);
+});
+t("v1.194.3 matchAgent: an exact name wins over an earlier prefix match; normaliser strips invisible characters and NFKC-folds", () => {
+  const { win } = loadRenderer(); const P = win.AnswerOncePure;
+  const rows = [{ folder: "SEO Tools", display: "SEO Tools", path: "p1" }, { folder: "SEO", display: "SEO", path: "p2" }];
+  assert.strictEqual(P.matchAgent("SEO", rows).path, "p2"); assert.strictEqual(P.matchAgent("seo", rows.slice(0, 1)).path, "p1");
+  assert.strictEqual(require("../src/askElsewhere").matchAgent("SEO", [{ folderName: "SEO Tools", displayName: "x" }, { folderName: "SEO", displayName: "y" }]).folderName, "SEO");
+  const cp = (...a) => String.fromCodePoint(...a);
+  assert.deepStrictEqual(AT.normalize([cp(0x53, 0xad, 0x45, 0x4f), cp(0x46, 0xe0041, 0x69, 0xfe0f), cp(0xff33, 0xff25, 0xff2f), cp(0x41, 0x3164, 0x42), cp(0x61c, 0x180e, 0x115f, 0x1160)], "x"), ["SEO", "Fi", "AB"], "SEO and its full-width twin dedupe; an all-invisible name is dropped");
+  assert.strictEqual(AT.normalize(["a".repeat(59) + cp(0x1f600)], "x")[0], "a".repeat(59), "never half a surrogate pair");
 });
 t("v1.194.2 wiring: index.html loads also-to.js before answer-once.js; dockAsks and the seal gate use the same module", () => {
   const rd = (f) => fs.readFileSync(path.join(__dirname, "..", "src", f), "utf8"), html = rd("renderer/index.html");

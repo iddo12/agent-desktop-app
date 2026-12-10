@@ -18,7 +18,7 @@ const mk = (o) => { const dir = tmp(), q = tmp(); return Object.assign({ dir, q,
 const ASK = { id: "20261101-101500-ab12", agent: "Software Engineering", question: "May I write to the production DB?", quick: ["Yes", "No"], created: new Date(NOW - 60000).toISOString() };
 const writeAsk = (q, a) => fs.writeFileSync(path.join(q, a.id + ".json"), JSON.stringify(a));
 // what the card displayed: by default the file as it is (tests edit it to prove the binding)
-const SI = (sl, q, id, text, via, shown) => { let a = null; try { a = JSON.parse(fs.readFileSync(path.join(q, id + ".json"), "utf8")); } catch (e) { /* not open */ } return S.sealIntoFile(sl, q, id, text, via, shown === undefined ? (a && { question: a.question, agent: a.agent, quick: a.quick, context: a.context, merav: a.merav, created: a.created }) : shown); };
+const SI = (sl, q, id, text, via, shown) => { let a = null; try { a = JSON.parse(fs.readFileSync(path.join(q, id + ".json"), "utf8")); } catch (e) { /* not open */ } return S.sealIntoFile(sl, q, id, text, via, shown === undefined ? (a && { question: a.question, agent: a.agent, quick: a.quick, context: a.context, merav: a.merav, created: a.created, also_to: a.also_to }) : shown); };
 const pubOf = (sealer) => sealer.publicInfo();
 const PY = process.env.PYTHON || "python", TOOL = path.join(process.env.SHARED_TOOLS_DIR || path.resolve(__dirname, "..", "..", "shared_tools"), "ask_iddo.py");
 const py = (args, env) => cp.spawnSync(PY, [TOOL].concat(args, env && env.PUBDIR && args[0] !== "resolve" ? ["--pub-dir", env.PUBDIR] : []), { encoding: "utf8", env: Object.assign({}, process.env, { ASK_IDDO_TEST: "1" }, env) });
@@ -104,6 +104,42 @@ t("poisoned ledger (year 2099) cannot push seals into the future", () => {
   const s = m.sealer.seal(ASK, "Yes", "button"); assert.ok(s.ts < NOW + 200000);
 });
 
+// ---- v1.194.3 v2 seal: a multi-agent card's also_to list is signed ----
+const AT = require("../src/renderer/also-to");
+const MULTI = Object.assign({}, ASK, { id: "20261210-101500-a2a2", also_to: ["SEO", "Finance", "software engineering"] });   // the asker's own name is dropped
+t("v1 unchanged: no also_to / empty / only the asker -> v1 seal, same fields, same signed bytes as before 1.194.3", () => {
+  const m = mk(), p = pubOf(m.sealer);
+  for (const a of [ASK, Object.assign({}, ASK, { also_to: [] }), Object.assign({}, ASK, { also_to: ["Software Engineering", " software  engineering "] })]) {
+    const s = m.sealer.seal(a, "Yes", "button");
+    assert.deepStrictEqual(Object.keys(s), ["v", "id", "answer", "qhash", "via", "ts", "nonce", "kid", "sig"]); assert.strictEqual(s.v, 1);
+    assert.ok(S.message(s).equals(Buffer.from(["sealed-answer-v1", s.id, s.answer, s.qhash, s.via, String(s.ts), s.nonce, s.kid].join("\x1f"), "utf8")), "v1 bytes");
+    const v = S.verify(s, a, p, { now: NOW + 1000 }); assert.strictEqual(v.ok, true); assert.deepStrictEqual(v.also_to, []);
+  }
+  writeAsk(m.q, ASK); const r = SI(m.sealer, m.q, ASK.id, "Yes", "button"); assert.deepStrictEqual([r.ok, r.v, r.also_to], [true, 1, []]);
+});
+t("v2: sealIntoFile signs and RETURNS the also_to list; tampering with the record's or the seal's list fails", () => {
+  const m = mk(), p = pubOf(m.sealer); writeAsk(m.q, MULTI);
+  const r = SI(m.sealer, m.q, MULTI.id, "Yes", "button"); assert.deepStrictEqual([r.ok, r.v, r.also_to], [true, 2, ["SEO", "Finance"]]);
+  const rec = JSON.parse(fs.readFileSync(path.join(m.q, MULTI.id + ".json"), "utf8"));
+  assert.strictEqual(rec.seal.v, 2); assert.deepStrictEqual(rec.seal.also_to, ["SEO", "Finance"]);
+  assert.ok(S.message(rec.seal).toString("utf8").startsWith("sealed-answer-v2\x1f") && S.message(rec.seal).toString("utf8").endsWith('\x1f["SEO","Finance"]'));
+  assert.strictEqual(S.verify(rec.seal, rec, p, { now: NOW + 1000 }).ok, true);
+  assert.strictEqual(S.verify(rec.seal, Object.assign({}, rec, { also_to: ["SEO ", " Finance", "seo", "Software Engineering"] }), p, { now: NOW + 1000 }).ok, true, "same list after normalising");
+  for (const bad of [["SEO", "Finance", "Security"], ["SEO"], ["Finance", "SEO"], undefined]) assert.match(S.verify(rec.seal, Object.assign({}, rec, { also_to: bad }), p, { now: NOW + 1000 }).reason, /also_to\) changed/, JSON.stringify(bad));
+  const forged = Object.assign({}, rec.seal, { also_to: ["SEO", "Finance", "Security"] });
+  assert.match(S.verify(forged, Object.assign({}, rec, { also_to: forged.also_to }), p, { now: NOW + 1000 }).reason, /signature/, "list edited in BOTH places: the signature fails");
+  assert.match(S.verify(Object.assign({}, rec.seal, { v: 1 }), rec, p, { now: NOW + 1000 }).reason, /v1 seal|signature/, "downgrade to v1 fails");
+  const noList = Object.assign({}, rec.seal); delete noList.also_to; assert.match(S.verify(noList, rec, p, { now: NOW + 1000 }).reason, /bad also_to/);
+});
+t("v2 caller (--as): asker and listed agents pass (any case), others fail; v1: only the asker", () => {
+  const m = mk(), p = pubOf(m.sealer); writeAsk(m.q, MULTI); SI(m.sealer, m.q, MULTI.id, "Yes", "button");
+  const rec = JSON.parse(fs.readFileSync(path.join(m.q, MULTI.id + ".json"), "utf8")), o = (as) => ({ now: NOW + 1000, as });
+  for (const ok of ["SEO", "seo", "Finance", "Software Engineering", " finance "]) assert.strictEqual(S.verify(rec.seal, rec, p, o(ok)).ok, true, ok);
+  for (const no of ["Security", "SEO Tools", "", "Fin"]) assert.match(S.verify(rec.seal, rec, p, o(no)).reason, /neither the asker nor listed/, no);
+  const s1 = m.sealer.seal(ASK, "Yes", "button");
+  assert.strictEqual(S.verify(s1, ASK, p, o("software engineering")).ok, true); assert.match(S.verify(s1, ASK, p, o("SEO")).reason, /only the asking agent/);
+});
+
 // ---- Python verifier (ask_iddo.py verify / show / list --answered), end to end on temp folders ----
 const pyCase = (name, fn) => t("py: " + name, () => {
   if (!fs.existsSync(TOOL)) { console.log("     (skipped: " + TOOL + " not found; set SHARED_TOOLS_DIR)"); return; }
@@ -186,7 +222,35 @@ pyCase("JS/Python hash parity on unicode, control chars, quotes", (m, env) => {
   const a = Object.assign({}, ASK, { question: "שלום é \u{1F600} \"q\" \\ tab\t" + String.fromCharCode(31) + "x", context: "ctx   end", quick: ["כן", "No \"x\""], merav: true });
   sealAndClose(m, a, "כן"); const r = py(["verify", a.id], env); assert.strictEqual(r.stdout.trim(), "כן", r.stderr);
 });
-pyCase("unknown / malformed id", (m, env) => { assert.strictEqual(py(["verify", "20261101-000000-0000"], env).status, 2); assert.strictEqual(py(["verify", "../../x"], env).status, 2); });
+pyCase("v2 seal: verifies; --as listed/asker pass, others fail; --json carries also_to", (m, env) => {
+  sealAndClose(m, MULTI);
+  let r = py(["verify", MULTI.id], env); assert.strictEqual(r.status, 0, r.stderr); assert.strictEqual(r.stdout.trim(), "Yes");
+  for (const ok of ["SEO", "seo", "FINANCE", "Software Engineering"]) { r = py(["verify", MULTI.id, "--as", ok], env); assert.strictEqual(r.status, 0, ok + ": " + r.stderr); }
+  for (const no of ["Security", "SEO Tools"]) { r = py(["verify", MULTI.id, "--as", no], env); assert.strictEqual(r.status, 1, no); assert.match(r.stderr, /neither the asker nor listed/); assert.strictEqual(r.stdout.trim(), ""); }
+  assert.deepStrictEqual(JSON.parse(py(["verify", MULTI.id, "--as", "SEO", "--json"], env).stdout).also_to, ["SEO", "Finance"]);
+});
+pyCase("v2 seal: also_to edited in the record after the seal fails; edited in seal AND record fails the signature", (m, env) => {
+  sealAndClose(m, MULTI); const p = answeredPath(m, MULTI.id), rec = JSON.parse(fs.readFileSync(p, "utf8"));
+  fs.writeFileSync(p, JSON.stringify(Object.assign({}, rec, { also_to: ["SEO", "Finance", "Security"] })));
+  let r = py(["verify", MULTI.id, "--as", "Security"], env); assert.strictEqual(r.status, 1); assert.match(r.stderr, /also_to\) changed/);
+  fs.writeFileSync(p, JSON.stringify(Object.assign({}, rec, { also_to: ["SEO", "Finance", "Security"], seal: Object.assign({}, rec.seal, { also_to: ["SEO", "Finance", "Security"] }) })));
+  r = py(["verify", MULTI.id, "--as", "Security"], env); assert.strictEqual(r.status, 1); assert.match(r.stderr, /signature/);
+  fs.writeFileSync(p, JSON.stringify(Object.assign({}, rec, { seal: Object.assign({}, rec.seal, { v: 1 }) }))); assert.strictEqual(py(["verify", MULTI.id], env).status, 1, "downgrade to v1");
+});
+pyCase("v1 seal with --as: only the asker; without --as unchanged", (m, env) => {
+  sealAndClose(m, ASK);
+  assert.strictEqual(py(["verify", ASK.id], env).status, 0); assert.strictEqual(py(["verify", ASK.id, "--as", "software engineering"], env).status, 0);
+  const r = py(["verify", ASK.id, "--as", "SEO"], env); assert.strictEqual(r.status, 1); assert.match(r.stderr, /only the asking agent/);
+});
+pyCase("JS/Python also_to normaliser parity (soft hyphen, tag chars, variation selectors, Hangul fillers, NFKC full-width, emoji at the 60 cut)", (m, env) => {
+  const cp = (...a) => String.fromCodePoint(...a);
+  const a = Object.assign({}, ASK, { id: "20261210-101501-b3b3", also_to: [cp(0x53, 0xad, 0x45, 0x4f), cp(0xff33, 0xff25, 0xff2f), cp(0x46, 0xe0041, 0x69, 0xfe0f, 0x6e), "b".repeat(59) + cp(0x1f600) + "z", cp(0x41, 0x3164, 0x115f, 0x42, 0x2003, 0x43), "Ｆｕｌｌ　Ｗｉｄｔｈ ﬁ"] });
+  sealAndClose(m, a); const rec = JSON.parse(fs.readFileSync(answeredPath(m, a.id), "utf8"));
+  assert.deepStrictEqual(rec.seal.also_to, AT.normalize(a.also_to, a.agent)); assert.strictEqual(rec.seal.also_to.length, 5);
+  const r = py(["verify", a.id, "--as", rec.seal.also_to[3], "--json"], env); assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout).also_to, rec.seal.also_to);
+});
+pyCase("unknown / malformed id",(m, env) => { assert.strictEqual(py(["verify", "20261101-000000-0000"], env).status, 2); assert.strictEqual(py(["verify", "../../x"], env).status, 2); });
 
 (async () => {
   for (const [name, fn] of queue) { try { await fn(); console.log("ok   - " + name); } catch (e) { fails++; console.log("FAIL - " + name + "\n" + (e && e.stack || e)); } }

@@ -14,9 +14,11 @@ const oneLine = (s, max) => String(s == null ? "" : s).replace(/[\u0000-\u001f\u
 const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 // the same matching as renderer/answer-once.js: folder or display name equal, or one starts with the ask's agent plus a space
+// v1.194.3: an exact name wins over a prefix match anywhere in the list (a prefix could otherwise pick a longer-named agent first)
 function matchAgent(askAgent, agents) {
-  const a = norm(askAgent); if (!a) return null;
-  return (agents || []).find((x) => { const f = norm(x.folderName), d = norm(x.displayName); return a === f || a === d || f.indexOf(a + " ") === 0 || d.indexOf(a + " ") === 0; }) || null;
+  const a = norm(askAgent); if (!a) return null; const list = agents || [];
+  return list.find((x) => a === norm(x.folderName) || a === norm(x.displayName))
+    || list.find((x) => { const f = norm(x.folderName), d = norm(x.displayName); return f.indexOf(a + " ") === 0 || d.indexOf(a + " ") === 0; }) || null;
 }
 
 // read through a descriptor: src/syncGuard.js may serve readFileSync(path) from a cache (see dockAsks.readOne)
@@ -79,11 +81,18 @@ async function save(deps, request) {
   const ask = c.ask, answer = c.answer, folder = path.basename(hit.path), file = path.join(deps.questionsDir, req.id + ".json");
   let original;
   try { original = readRaw(file); } catch (e) { return no("could not read the question file"); }
-  let sealed = !!ask.seal, madeSeal = false, why = "answered from the confirm window.";
-  if (!req.keep && !sealed && req.click) {
+  // v1.194.3: "sealed" is only ever the result of a real seal check: a seal made here, or a seal already in the file that VERIFIES (deps.checkSeal);
+  // a planted seal object no longer counts. sealedAlso = the also_to list that seal signed (the renderer fans out only from it).
+  let sealed = false, sealedAlso = [], madeSeal = false, why = "answered from the confirm window.";
+  if (ask.seal) {
+    let v; try { v = deps.checkSeal ? deps.checkSeal(ask) : { ok: false, error: "no seal check available" }; } catch (e) { v = { ok: false, error: e && e.message }; }
+    sealed = !!(v && v.ok); if (sealed) sealedAlso = Array.isArray(v.also_to) ? v.also_to.slice() : [];
+    else why = "the seal already in the question file does not verify (" + oneLine(v && (v.error || v.reason), 200) + ").";
+  } else if (!req.keep && req.click) {
     let s; try { s = deps.seal(req.id, answer, req.free ? "typed" : "button", req.shown); } catch (e) { s = { ok: false, error: e && e.message }; }
     sealed = madeSeal = !!(s && s.ok);
-    if (!sealed) why = "sealing his click failed (" + oneLine(s && s.error, 200) + ").";
+    if (sealed) sealedAlso = Array.isArray(s.also_to) ? s.also_to.slice() : [];
+    else why = "sealing his click failed (" + oneLine(s && s.error, 200) + ").";
   }
   const t = deps.now ? deps.now() : Date.now();
   const owner = oneLine(deps.owner && deps.owner(), 60) || "the user";
@@ -113,7 +122,7 @@ async function save(deps, request) {
   const message = "Saved: " + oneLine(ask.agent, 80) + " is working in " + where + " and will read it from its notes" +
     (req.keep ? " (question stays open)" : resolved ? "" : " (the question could not be closed and may come back)");
   say("ask-save-elsewhere: " + req.id + " saved to " + path.basename(notes) + " (" + noteId + ", " + (sealed ? "sealed" : "unsealed") + (req.keep ? ", kept open" : "") + ")");
-  return { ok: true, saved: true, message, resolved, kept: req.keep, sealed, file: path.basename(notes), noteId };
+  return { ok: true, saved: true, message, resolved, kept: req.keep, sealed, also_to: sealed && !req.keep ? sealedAlso : [], file: path.basename(notes), noteId };
 }
 
 module.exports = { save, matchAgent, noteBlock, check };

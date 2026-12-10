@@ -23,7 +23,7 @@ function world(over, ask) {
   const logs = [];
   const deps = Object.assign({ questionsDir: dir, root, agents: () => [{ folderName: "Security", displayName: "Security & Infrastructure Agent", path: path.join(root, "Security") }],
     foreignOwner: async () => ({ entrypoint: "claude-desktop", name: "x", why: "busy" }),
-    seal: (id, text, via, shown) => SA.sealIntoFile(sealer, dir, id, text, via, shown), owner: () => "Iddo", log: (l) => logs.push(l) }, over);
+    seal: (id, text, via, shown) => SA.sealIntoFile(sealer, dir, id, text, via, shown), checkSeal: (x) => SA.verify(x.seal, x, sealer.publicInfo()), owner: () => "Iddo", log: (l) => logs.push(l) }, over);
   const open = path.join(dir, a.id + ".json"), done = path.join(dir, "answered", a.id + ".json"), notes = path.join(root, "security_pending_notes.md");
   const json = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
   return { root, dir, a, deps, sealer, logs, open, done, notes, json, text: () => fs.readFileSync(notes, "utf8"), shown: DA.shownOf(a) };
@@ -83,6 +83,9 @@ const click = (w, over) => Object.assign({ id: w.a.id, label: "3", free: false, 
   r = await AE.save(w.deps, click(w, { label: "1" })); ok(!r.ok && /different sealed answer/.test(r.error));
   r = await AE.save(w.deps, click(w, { free: true, keep: true, label: "3" })); ok(!r.ok);
   r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed && r.resolved);
+  // v1.194.3 a PLANTED seal object (not made by AD's key) no longer counts as sealed: saved, but unsealed, and no also_to to fan out
+  w = world(); { const pl = w.json(w.open); pl.seal = { v: 2, id: ID, answer: "3", via: "button", ts: Date.now(), nonce: "a".repeat(32), kid: "x", sig: "AAAA", also_to: ["SEO"] }; fs.writeFileSync(w.open, JSON.stringify(pl)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed === false && Array.isArray(r.also_to) && r.also_to.length === 0 && w.text().includes("UNSEALED: the seal already in the question file does not verify"), JSON.stringify(r));
 
   // ---- refusals: nothing written, nothing changed ----
   const refuse = async (over, req, rx, ask) => { const x = world(over, ask); const b = fs.readFileSync(x.open, "utf8"); const y = await AE.save(x.deps, click(x, req)); ok(!y.ok && rx.test(y.error), JSON.stringify(y)); ok(!fs.existsSync(x.notes) && !fs.existsSync(x.done)); eq(fs.readFileSync(x.open, "utf8"), b); };

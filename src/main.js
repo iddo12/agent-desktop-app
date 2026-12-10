@@ -5603,6 +5603,8 @@ ipcMain.handle("ask-save-elsewhere", async (event, req) => {
     agents: () => listAgents({ noAvatar: true }),
     foreignOwner: (agentPath) => foreignOwnerForCwd(sessionCwdFor(agentPath)),
     seal: sealAskAnswer,
+    // v1.194.3 a seal already in the open file counts only if it verifies against AD's own public key
+    checkSeal: (ask) => { try { return require("./sealedAnswers").verify(ask.seal, ask, getSealer().publicInfo()); } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; } },
     owner: () => require("./appConfig").get("ownerName"),
     log: (line) => logStuckWatchdog(line),   // ids and file names only, never the answer
   }, req);
