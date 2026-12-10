@@ -93,6 +93,7 @@ const click = (w, over) => Object.assign({ id: w.a.id, label: "3", free: false, 
   ok(r.ok && r.sealed && r.resolved, JSON.stringify(r)); eq(r.also_to, ["SEO", "Finance"]); eq(r.fan_skipped, []);
   rec = w.json(w.done); eq(rec.also_to_fanned_out, { nonce: rec.seal.nonce, names: ["SEO", "Finance"] }, "review4 LOW-1: the record is tied to the seal nonce");
   ok(w.text().includes('verify ' + ID + ' --as "'), "review4 MED-1: the note tells the asker to verify WITH --as"); ok(SA.verify(rec.seal, rec, w.sealer.publicInfo(), { as: "SEO" }).ok, "the fan-out marker does not break the seal");
+  ok(w.text().includes('verify ' + ID + ' --as "' + rec.agent + '"'), "review4 LOW-6: the note's verify line carries the asker's exact name, not just the id");
   // a verified seal left in an open file after an earlier fan-out to SEO: the next click fans out to Finance only
   w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
   { const x = w.json(w.open); x.also_to_fanned_out = { nonce: x.seal.nonce, names: ["seo"] }; fs.writeFileSync(w.open, JSON.stringify(x)); }

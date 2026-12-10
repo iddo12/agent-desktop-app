@@ -42,7 +42,7 @@ function stamp(ms) { const d = new Date(ms), p = (x) => String(x).padStart(2, "0
 function noteBlock(o) {
   const who = o.owner, id = o.ask.id;
   const seal = o.keep ? "Not sealed: " + who + " chose to keep the question open. It is still open; resolve it when settled (python shared_tools\\ask_iddo.py resolve " + id + ")."
-    : o.sealed ? "Sealed. Check it before acting: python shared_tools\\ask_iddo.py verify " + id + " --as \"" + o.ask.agent + "\" (--as = your own agent name; required when the card names extra agents)"
+    : o.sealed ? "Sealed. Check it before acting: python shared_tools\\ask_iddo.py verify " + id + " --as \"" + oneLine(o.ask.agent, 60).replace(/["\\`$%#>]/g, "") + "\" (--as = your own agent name; required when the card names extra agents)"
     : "UNSEALED: " + o.why + " ask_iddo.py verify will not confirm it.";
   return "\n## " + stamp(o.t) + " - from " + who + " via THYRA (ask " + id + ")\n" +
     "Saved here because " + o.folder + " is working in " + o.where + ": nothing was typed or started. Read it at your next step and answer " + who + ".\n" +
