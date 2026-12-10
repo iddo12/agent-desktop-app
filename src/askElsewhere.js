@@ -42,7 +42,7 @@ function stamp(ms) { const d = new Date(ms), p = (x) => String(x).padStart(2, "0
 function noteBlock(o) {
   const who = o.owner, id = o.ask.id;
   const seal = o.keep ? "Not sealed: " + who + " chose to keep the question open. It is still open; resolve it when settled (python shared_tools\\ask_iddo.py resolve " + id + ")."
-    : o.sealed ? "Sealed. Check it before acting: python shared_tools\\ask_iddo.py verify " + id
+    : o.sealed ? "Sealed. Check it before acting: python shared_tools\\ask_iddo.py verify " + id + " --as \"" + o.ask.agent + "\" (--as = your own agent name; required when the card names extra agents)"
     : "UNSEALED: " + o.why + " ask_iddo.py verify will not confirm it.";
   return "\n## " + stamp(o.t) + " - from " + who + " via THYRA (ask " + id + ")\n" +
     "Saved here because " + o.folder + " is working in " + o.where + ": nothing was typed or started. Read it at your next step and answer " + who + ".\n" +
@@ -110,20 +110,28 @@ async function save(deps, request) {
   }
   // v1.194.4 (review3 LOW-4): a list to fan out only for a real CLICK on a sealed, closing answer, and only names not already handed to a fan-out
   // (also_to_fanned_out in the question file): a seal left in an open file by an earlier save never fans out twice. Recorded BEFORE it is returned;
-  // if the record cannot be written nothing is fanned out (the card then shows the extras as not sent).
+  // if the record cannot be written nothing is fanned out. v1.194.4 (review4 LOW-1): the record is {nonce, names} and counts only when its nonce is
+  // the nonce of the seal that already verified here (never for a seal made in this save), so a marker planted before his click cannot suppress
+  // the fan-out. (review4 LOW-2) every sealed name not fanned out is returned in fan_skipped with the real reason, for the card to show.
   let fan = [];
+  const fanSkipped = [];
+  const skip = (names, why) => names.forEach((name) => fanSkipped.push({ name, why }));
   if (sealed && !req.keep && req.click && sealedAlso.length) {
     let d = null;
-    try { d = JSON.parse(readRaw(file).toString("utf8").replace(/^﻿/, "")); } catch (e) { d = null; }
-    const done = d && Array.isArray(d.also_to_fanned_out) ? d.also_to_fanned_out.filter((x) => typeof x === "string") : null;
-    if (d && (done || d.also_to_fanned_out === undefined)) {
-      const seen = new Set((done || []).map((x) => AT.key(x)));
+    try { d = JSON.parse(readRaw(file).toString("utf8").replace(/^\ufeff/, "")); } catch (e) { d = null; }
+    const nonce = d && d.seal && typeof d.seal.nonce === "string" ? d.seal.nonce : "";
+    const prior = !madeSeal && ask.seal && typeof ask.seal.nonce === "string" ? ask.seal.nonce : null;
+    const m = d && d.also_to_fanned_out;
+    const done = prior && m && typeof m === "object" && m.nonce === prior && Array.isArray(m.names) ? m.names.filter((x) => typeof x === "string") : [];
+    if (d && nonce) {
+      const seen = new Set(done.map((x) => AT.key(x)));
       const todo = sealedAlso.filter((n) => !seen.has(AT.key(n)));
+      skip(sealedAlso.filter((n) => seen.has(AT.key(n))), "already sent when this answer was first saved");
       if (todo.length) {
-        try { d.also_to_fanned_out = (done || []).concat(todo); replaceFile(file, JSON.stringify(d, null, 1)); fan = todo; }
-        catch (e) { say("ask-save-elsewhere: " + req.id + " extras not fanned out: could not record them (" + (e && e.code) + ")"); }
+        try { d.also_to_fanned_out = { nonce, names: done.concat(todo) }; replaceFile(file, JSON.stringify(d, null, 1)); fan = todo; }
+        catch (e) { skip(todo, "the fan-out record could not be written"); say("ask-save-elsewhere: " + req.id + " extras not fanned out: could not record them (" + (e && e.code) + ")"); }
       }
-    } else say("ask-save-elsewhere: " + req.id + " extras not fanned out: the question file or its fan-out record could not be read");
+    } else { skip(sealedAlso, "the question file could not be read back"); say("ask-save-elsewhere: " + req.id + " extras not fanned out: the question file or its seal could not be read"); }
   }
   let resolved = false;
   if (!req.keep) {
@@ -140,7 +148,7 @@ async function save(deps, request) {
   const message = "Saved: " + oneLine(ask.agent, 80) + " is working in " + where + " and will read it from its notes" +
     (req.keep ? " (question stays open)" : resolved ? "" : " (the question could not be closed and may come back)");
   say("ask-save-elsewhere: " + req.id + " saved to " + path.basename(notes) + " (" + noteId + ", " + (sealed ? "sealed" : "unsealed") + (req.keep ? ", kept open" : "") + ")");
-  return { ok: true, saved: true, message, resolved, kept: req.keep, sealed, also_to: fan, file: path.basename(notes), noteId };
+  return { ok: true, saved: true, message, resolved, kept: req.keep, sealed, also_to: fan, fan_skipped: fanSkipped, file: path.basename(notes), noteId };
 }
 
 module.exports = { save, matchAgent, noteBlock, check };

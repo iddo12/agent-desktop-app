@@ -90,24 +90,34 @@ const click = (w, over) => Object.assign({ id: w.a.id, label: "3", free: false, 
   // ---- v1.194.4 review3 LOW-4: a list to fan out only for a real click, and never twice to the same extra ----
   const MA = () => mk({ also_to: ["SEO", "Finance"] });
   w = world(null, MA()); r = await AE.save(w.deps, click(w));
-  ok(r.ok && r.sealed && r.resolved, JSON.stringify(r)); eq(r.also_to, ["SEO", "Finance"]); eq(w.json(w.done).also_to_fanned_out, ["SEO", "Finance"]);
-  rec = w.json(w.done); ok(SA.verify(rec.seal, rec, w.sealer.publicInfo(), { as: "SEO" }).ok, "the fan-out marker does not break the seal");
+  ok(r.ok && r.sealed && r.resolved, JSON.stringify(r)); eq(r.also_to, ["SEO", "Finance"]); eq(r.fan_skipped, []);
+  rec = w.json(w.done); eq(rec.also_to_fanned_out, { nonce: rec.seal.nonce, names: ["SEO", "Finance"] }, "review4 LOW-1: the record is tied to the seal nonce");
+  ok(w.text().includes('verify ' + ID + ' --as "'), "review4 MED-1: the note tells the asker to verify WITH --as"); ok(SA.verify(rec.seal, rec, w.sealer.publicInfo(), { as: "SEO" }).ok, "the fan-out marker does not break the seal");
   // a verified seal left in an open file after an earlier fan-out to SEO: the next click fans out to Finance only
   w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
-  { const x = w.json(w.open); x.also_to_fanned_out = ["seo"]; fs.writeFileSync(w.open, JSON.stringify(x)); }
-  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, ["Finance"]); eq(w.json(w.done).also_to_fanned_out, ["seo", "Finance"]);
+  { const x = w.json(w.open); x.also_to_fanned_out = { nonce: x.seal.nonce, names: ["seo"] }; fs.writeFileSync(w.open, JSON.stringify(x)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, ["Finance"]);
+  rec = w.json(w.done); eq(rec.also_to_fanned_out, { nonce: rec.seal.nonce, names: ["seo", "Finance"] });
+  eq(r.fan_skipped, [{ name: "SEO", why: "already sent when this answer was first saved" }], "review4 LOW-2: the real reason, not 'not on the sealed card'");
   // everything already fanned out: nothing again
   w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
-  { const x = w.json(w.open); x.also_to_fanned_out = ["SEO", "Finance"]; fs.writeFileSync(w.open, JSON.stringify(x)); }
-  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, []);
+  { const x = w.json(w.open); x.also_to_fanned_out = { nonce: x.seal.nonce, names: ["SEO", "Finance"] }; fs.writeFileSync(w.open, JSON.stringify(x)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, []); eq(r.fan_skipped.map((s) => s.name), ["SEO", "Finance"]);
+  // review4 LOW-1: a record with ANOTHER seal's nonce (or the old bare-list form) does not count: everyone on the sealed list still gets it
+  w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
+  { const x = w.json(w.open); x.also_to_fanned_out = { nonce: "b".repeat(32), names: ["SEO", "Finance"] }; fs.writeFileSync(w.open, JSON.stringify(x)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, ["SEO", "Finance"]);
+  // review4 LOW-1: a record planted BEFORE his click (no seal yet) cannot suppress the fan-out of the seal made by that click
+  w = world(null, MA()); { const x = w.json(w.open); x.also_to_fanned_out = ["SEO", "Finance"]; fs.writeFileSync(w.open, JSON.stringify(x)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed && r.resolved, JSON.stringify(r)); eq(r.also_to, ["SEO", "Finance"]);
   // an existing seal and a request that is NOT a click (confirm window): saved as sealed, but no list to fan out
   w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
   r = await AE.save(w.deps, click(w, { click: false })); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, []);
   ok(!("also_to_fanned_out" in w.json(fs.existsSync(w.done) ? w.done : w.open)), "nothing recorded as fanned out");
-  // a malformed fan-out record: nothing is fanned out (fail closed), the answer is still saved
+  // a malformed fan-out record is ignored (review4 LOW-1: a marker must never suppress the fan-out): the sealed list is fanned out, answer saved
   w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
   { const x = w.json(w.open); x.also_to_fanned_out = "SEO"; fs.writeFileSync(w.open, JSON.stringify(x)); }
-  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, []);
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, ["SEO", "Finance"]);
 
   // ---- refusals: nothing written, nothing changed ----
   const refuse = async (over, req, rx, ask) => { const x = world(over, ask); const b = fs.readFileSync(x.open, "utf8"); const y = await AE.save(x.deps, click(x, req)); ok(!y.ok && rx.test(y.error), JSON.stringify(y)); ok(!fs.existsSync(x.notes) && !fs.existsSync(x.done)); eq(fs.readFileSync(x.open, "utf8"), b); };
