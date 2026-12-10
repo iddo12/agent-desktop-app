@@ -149,6 +149,9 @@ function sealIntoFile(sealer, questionsDir, id, text, via, shown) {
   // the card was drawn (or before the click) makes them differ and nothing is sealed.
   if (!shown || typeof shown !== "object" || !shown.question) return { ok: false, error: "no displayed question to bind the seal to" };
   if (qhash(shown) !== qhash(ask)) return { ok: false, error: "the question changed since it was shown" };
+  // v1.194.2 multi-agent cards: the also_to list he saw must be the file's (shared rule, renderer/also-to.js). Checked here at the seal gate, not in qhash,
+  // so shared_tools\sealed_verify.py keeps verifying every seal unchanged.
+  if (!require("./renderer/also-to").same(shown.also_to, String(shown.agent == null ? "" : shown.agent), ask.also_to, String(ask.agent == null ? "" : ask.agent))) return { ok: false, error: "the agents that get the answer changed since it was shown" };
   text = String(text == null ? "" : text).trim();
   if (via === "button" && !(Array.isArray(ask.quick) && ask.quick.indexOf(text) >= 0)) return { ok: false, error: "not one of the question's quick answers" };
   let s;

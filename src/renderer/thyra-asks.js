@@ -18,6 +18,7 @@
   function shownOfRow(row) {
     var o = { question: row.question, agent: row.agent, quick: row.quick || [], context: row.context || "", merav: !!row.merav, created: row.created || "" };
     if (Array.isArray(row.attachments) && row.attachments.length) o.attachments = row.attachments;
+    if (Array.isArray(row.alsoTo) && row.alsoTo.length) o.also_to = row.alsoTo;   // v1.194.2 the "goes to" list he saw is checked and sealed too
     return o;
   }
 
