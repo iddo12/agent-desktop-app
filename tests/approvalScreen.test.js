@@ -265,3 +265,20 @@ console.log("approvalScreen: v1.194.8 whitespace and case cases ok");
   assert.strictEqual(A.openPromptFor(L, "approve Bash: " + cmd.replace("-s -m 1", "-s -m1")), false, "a space inside a row still counts");
 }
 console.log("approvalScreen: v1.194.10 row-break (LOW-3) cases ok");
+// QA re-check of 1.194.10 (CLI 2.1.341, real 80-col captures by QA Verifier): a first word of 75/76 chars puts the break space at the
+// START of row 2 (" │  http://..."). The card without that space must be refused; the real command still passes.
+{
+  const fs = require("fs"), path = require("path");
+  const strip = (s) => s.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").replace(/\x1b\[[0-9;?<>]*[a-zA-Z]/g, "");
+  for (const n of [75, 76]) {
+    const raw = strip(fs.readFileSync(path.join(__dirname, "fixtures", "bash_wrap80_lead" + n + "_raw.txt"), "utf8"));
+    const cmd = fs.readFileSync(path.join(__dirname, "fixtures", "bash_wrap80_lead" + n + "_cmd.txt"), "utf8").trim();
+    const L = A.appendLong("", raw.slice(raw.lastIndexOf("Bash command")));
+    assert.strictEqual(A.openPromptFor(L, "approve Bash: " + cmd), true, n + ": real command answers its dialog");
+    const k = cmd.indexOf(" http://127.0.0.1:9/yy_");
+    assert.ok(k > 0);
+    const glued = cmd.slice(0, k) + cmd.slice(k + 1);
+    assert.strictEqual(A.openPromptFor(L, "approve Bash: " + glued), false, n + ": space drawn at the start of row 2, card without it refused");
+  }
+}
+console.log("approvalScreen: v1.194.10 leading break-space (CLI 2.1.341) cases ok");
