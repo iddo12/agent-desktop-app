@@ -39,6 +39,7 @@ const THUMB_MAX_DIM = 480;
 // v1.93.0: created once per process (it was a recursive mkdirSync per image entry on every list rebuild: 200 calls
 // per rebuild on the 300-entry test set). A failed thumbnail write forgets it, so a deleted folder is re-created.
 const thumbDirsMade = new Set();
+const thumbsKnown = new Set(); // cached thumbnail files seen or written in this run
 function thumbCacheDir(workspaceRoot) {
   const dir = path.join(registryDir(workspaceRoot), ".thumb-cache");
   if (thumbDirsMade.has(dir)) return dir;
@@ -61,7 +62,7 @@ function cachedThumbnail(workspaceRoot, sourcePath, knownStat) {
     // shrinks past a couple hundred KB even at 480px. JPEG at this size is
     // visually indistinguishable for a card preview and typically 5-10x smaller.
     const outPath = path.join(thumbCacheDir(workspaceRoot), `${key}.jpg`);
-    if (fs.existsSync(outPath)) return outPath;
+    if (thumbsKnown.has(outPath) || fs.existsSync(outPath)) { thumbsKnown.add(outPath); return outPath; } // v1.194.12: seen once = no re-check
     const img = nativeImage.createFromPath(sourcePath);
     if (img.isEmpty()) return sourcePath; // unreadable/corrupt - show the original rather than nothing
     const { width, height } = img.getSize();
@@ -73,13 +74,14 @@ function cachedThumbnail(workspaceRoot, sourcePath, knownStat) {
       thumbDirsMade.delete(path.dirname(outPath));
       throw e;
     }
+    thumbsKnown.add(outPath);
     return outPath;
   } catch (e) {
     return sourcePath; // a thumbnail failure must never break the whole Library list
   }
 }
 
-function loadEntries(workspaceRoot) {
+function loadEntries(workspaceRoot, trustSig = false) {
   const dir = registryDir(workspaceRoot);
   let files;
   try {
@@ -88,16 +90,30 @@ function loadEntries(workspaceRoot) {
     return [];
   }
   const out = [];
+  const seen = new Set();
   for (const f of files) {
+    const p = path.join(dir, f);
+    seen.add(p);
     try {
-      const e = readJsonFile(path.join(dir, f));
+      // v1.194.12: an entry file whose size and mtime are unchanged is not parsed again (2,235 entries = ~340 ms of
+      // JSON parsing on every rebuild, stall watch 11 Dec). Callers only read entries, never change them.
+      // the signature stat-ed every entry file moments ago: a list build (trustSig) reuses that (2 s); other callers stat
+      const ss = sigStats.get(p);
+      const st = trustSig && ss && Date.now() - ss.at < 2000 ? ss : fs.statSync(p);
+      const hit = entryParseCache.get(p);
+      let e;
+      if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) e = hit.e;
+      else { e = readJsonFile(p); entryParseCache.set(p, { size: st.size, mtimeMs: st.mtimeMs, e }); }
       if (e && e.id && e.type) out.push(e);
     } catch (err) {
       /* mid-write (registry.py writes via a temp file, but be safe) */
     }
   }
+  for (const p of entryParseCache.keys()) if (path.dirname(p) === dir && !seen.has(p)) entryParseCache.delete(p);
   return out;
 }
+const entryParseCache = new Map(); // entry file path -> { size, mtimeMs, e }
+const sigStats = new Map(); // entry file path -> { at, size, mtimeMs } from the last registrySignatureFresh()
 
 function isUrl(link) {
   return /^https?:\/\//i.test(String(link || ""));
@@ -108,17 +124,32 @@ function isUrl(link) {
 const { isPlainLocalPath } = require("./localPath");
 const localFile = (p) => !!p && !isUrl(p) && isPlainLocalPath(p);
 
-function viewablePath(e) {
+// statOf(p) -> { size, mtimeMs } or null. Default: a sync stat. v1.194.12: the background refresh passes a lookup into
+// stats it already took asynchronously, so a refresh of an unchanged registry makes no sync fs call per entry.
+function syncStatOf(p) { try { return fs.statSync(p); } catch (e) { return null; } }
+
+function viewablePath(e, statOf = syncStatOf) {
   const candidates = [e.pdf, e.link].filter((p) => localFile(p));
   for (const p of candidates) {
-    if (/\.(pdf|png|jpe?g|gif|webp|html?)$/i.test(p) && fs.existsSync(p)) return p;
+    if (/\.(pdf|png|jpe?g|gif|webp|html?)$/i.test(p) && statOf(p)) return p;
   }
   return null;
 }
 
-function listRegistryRaw(workspaceRoot) {
+// Every local path a list build will look at (link, pdf, thumbnail, older versions).
+function pathsToStat(entries) {
+  const out = new Set();
+  for (const e of entries) {
+    const thumbRaw = e.thumbnail || (e.type === "image" ? e.link : null);
+    for (const p of [e.link, e.pdf, thumbRaw]) if (localFile(p)) out.add(p);
+    for (const v of Array.isArray(e.olderVersions) ? e.olderVersions : []) if (v && localFile(v.link)) out.add(v.link);
+  }
+  return [...out];
+}
+
+function listRegistryRaw(workspaceRoot, statOf = syncStatOf, trustSig = false) {
   const now = Date.now();
-  return loadEntries(workspaceRoot)
+  return loadEntries(workspaceRoot, trustSig)
     .map((e) => {
       const local = localFile(e.link);
       const confirmed = Date.parse(e.confirmedAt || e.updatedAt || e.createdAt || "");
@@ -128,12 +159,12 @@ function listRegistryRaw(workspaceRoot) {
       // thumbnail reuses the link's stat when it is the same file (most images). Same values as before. Only plain local
       // paths (localFile, v1.92.0) ever reach fs.
       let linkStat = null;
-      if (local) { try { linkStat = fs.statSync(e.link); } catch (err) { linkStat = null; } }
-      const viewable = viewablePath(e);
+      if (local) linkStat = statOf(e.link);
+      const viewable = viewablePath(e, statOf);
       let thumbStat = null;
       if (thumb) {
         if (thumb === e.link) thumbStat = linkStat;
-        else { try { thumbStat = fs.statSync(thumb); } catch (err) { thumbStat = null; } }
+        else thumbStat = statOf(thumb);
       }
       return {
         id: e.id,
@@ -168,7 +199,7 @@ function listRegistryRaw(workspaceRoot) {
         // Previous versions of this document (registry.py --update --link keeps them).
         // Only the display bits go to the renderer; opening is by index through main.
         olderVersions: (Array.isArray(e.olderVersions) ? e.olderVersions : []).map((v) => ({
-          name: path.basename(String(v.link || "")), date: v.replacedAt || null, exists: !!(v.link && (isUrl(v.link) || (localFile(v.link) && fs.existsSync(v.link)))),
+          name: path.basename(String(v.link || "")), date: v.replacedAt || null, exists: !!(v.link && (isUrl(v.link) || (localFile(v.link) && statOf(v.link)))),
         })),
         _pdf: e.pdf || null,
       };
@@ -218,7 +249,8 @@ function registrySignatureFresh(workspaceRoot) {
   try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsWith(".") && !isSyncConflictCopy(f)).sort(); } catch (e) { return "none"; }
   const parts = [];
   for (const f of files) {
-    try { const s = fs.statSync(path.join(dir, f)); parts.push(f + ":" + s.size + ":" + s.mtimeMs); } catch (e) { parts.push(f + ":-"); }
+    const p = path.join(dir, f);
+    try { const s = fs.statSync(p); parts.push(f + ":" + s.size + ":" + s.mtimeMs); sigStats.set(p, { at: Date.now(), size: s.size, mtimeMs: s.mtimeMs }); } catch (e) { parts.push(f + ":-"); sigStats.delete(p); }
   }
   return parts.join("|");
 }
@@ -227,9 +259,31 @@ function listRegistry(workspaceRoot) {
   const sig = registrySignature(workspaceRoot);
   const hit = listCache.get(workspaceRoot);
   if (hit && hit.sig === sig && now - hit.at < EXISTS_MEMO_MS) return hit.value;
-  const value = mergeWebCopies(listRegistryRaw(workspaceRoot));
+  if (hit && hit.sig === sig) {
+    // v1.194.12: only the existence answers are old (the registry itself is unchanged): serve the list we have and
+    // re-check the linked files in the background with async stats. This rebuild used to block the main thread
+    // 0.5-1.2 s every minute (2,235 entries, ~11k sync fs calls; stall watch 11 Dec: 16 registry-list stalls).
+    refreshInBackground(workspaceRoot, sig);
+    return hit.value;
+  }
+  const value = mergeWebCopies(listRegistryRaw(workspaceRoot, syncStatOf, true));
   listCache.set(workspaceRoot, { sig, at: now, value });
   return value;
+}
+const refreshing = new Map(); // workspaceRoot -> promise of the running background refresh
+function refreshInBackground(workspaceRoot, sig) {
+  if (refreshing.has(workspaceRoot)) return refreshing.get(workspaceRoot);
+  const run = (async () => {
+    const entries = loadEntries(workspaceRoot, true);
+    const stats = new Map();
+    await Promise.all(pathsToStat(entries).map((p) => fs.promises.stat(p).then((s) => stats.set(p, s), () => stats.set(p, null))));
+    const statOf = (p) => (stats.has(p) ? stats.get(p) : syncStatOf(p));
+    const value = mergeWebCopies(listRegistryRaw(workspaceRoot, statOf, true));
+    const cur = listCache.get(workspaceRoot);
+    if (cur && cur.sig === sig) listCache.set(workspaceRoot, { sig, at: Date.now(), value }); // a newer sync build wins
+  })().catch(() => {}).finally(() => refreshing.delete(workspaceRoot));
+  refreshing.set(workspaceRoot, run);
+  return run;
 }
 function invalidateListCache() { listCache.clear(); sigMemo.clear(); }
 
@@ -292,4 +346,4 @@ async function registryAction(workspaceRoot, id, action) {
   return err ? { ok: false, error: err } : { ok: true };
 }
 
-module.exports = { listRegistry, registryAction, loadEntries, invalidateListCache, registrySignature, listRegistryRaw, mergeWebCopies };
+module.exports = { listRegistry, registryAction, loadEntries, invalidateListCache, registrySignature, listRegistryRaw, mergeWebCopies, refreshInBackground, EXISTS_MEMO_MS };
