@@ -157,7 +157,7 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   // ---- wiring ----
   const rd = (f) => fs.readFileSync(path.join(__dirname, "..", "src", f), "utf8");
   ok(/dock-asks-list/.test(rd("main.js")) && /dock-ask-answer/.test(rd("main.js")) && /dock-ask-deliver/.test(rd("main.js")), "main has the narrow IPC");
-  ok(/isApprovalsSender\(event\)\) return \{ ok: false, error: "not from the main window" \};\s*\r?\n\s*const r = await dockAsks/.test(rd("main.js")), "the answer IPC refuses other senders");
+  ok(/isApprovalsSender\(event\)\) return \{ ok: false, error: "not from the main window" \};\s*\r?\n\s*(?:const held = irisHeldGate[^\n]*\r?\n\s*)?const r = await dockAsks/.test(rd("main.js")), "the answer IPC refuses other senders");
   ok(/dockAsksList/.test(rd("approvals-window-preload.js")) && /dockAskAnswer/.test(rd("approvals-window-preload.js")) && !/queueSend|listOpenQuestions|resolveOpenQuestion|sealAnswer/.test(rd("approvals-window-preload.js")), "dock preload: only the narrow calls");
   ok(/onDockAskDeliver/.test(rd("preload.js")) && /dockAskAnswer/.test(rd("preload.js")));
   ok(/thyra-asks\.js[\s\S]*approvals-popup\.js/.test(rd("renderer/approvals-window.html")) && /thyra-asks\.js[\s\S]*approvals-popup\.js/.test(rd("renderer/index.html")), "both pages load thyra-asks.js before the popup script");
@@ -208,7 +208,7 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   ok(/\.ap-head \{[^}]*flex: 0 0 auto/.test(css) && /\.ap-head \{[^}]*flex-wrap: wrap/.test(css), "header buttons wrap and stay above the list");
   // main: narrow IPC for dismiss, top level that holds
   ok(/dock-ask-dismiss/.test(rd("main.js")) && /dockAskDismiss/.test(rd("approvals-window-preload.js")) && /dockAskDismiss/.test(rd("preload.js")));
-  ok(/isApprovalsSender\(event\)\) return \{ ok: false, error: "not from the main window" \};\s*const r = dockAsks\.dismissFromDock/.test(rd("main.js").replace(/\r/g, "")), "dismiss IPC refuses other senders");
+  ok(/isApprovalsSender\(event\)\) return \{ ok: false, error: "not from the main window" \};\s*(?:const held = irisHeldGate[^\n]*\s*)?const r = dockAsks\.dismissFromDock/.test(rd("main.js").replace(/\r/g, "")), "dismiss IPC refuses other senders");
   ok(!/getSealer|sealAnswer|sealIntoFile|seal-answer/.test(rd("main.js").split('ipcMain.handle("dock-ask-dismiss"')[1].split("v1.152.0 ANSWER ONCE")[0]), "dismiss path never touches the sealer");
   const mj = rd("main.js");
   ok(/setAlwaysOnTop\(true, "screen-saver"\)/.test(mj) && /moveTop\(\)/.test(mj) && /setInterval\(\(\) => \{ if \(w\.isDestroyed\(\)\) clearInterval\(topTimer\); else reassert\(\); \}, 1000\)/.test(mj) && /w\.on\("blur"/.test(mj), "always-on-top re-asserted on blur and every 1 s");

@@ -5646,19 +5646,23 @@ ipcMain.handle("dock-asks-list", (event) => {
   if (!isApprovalsSender(event)) return { ok: false, rows: [] };
   return { ok: true, rows: dockAskRows(), cleared: dockAsks.listCleared(openQuestionsDir(), Date.now()) };
 });
+// v1.196.0 an IRIS held-reply card (ask file with iris_held) is answered by IRIS itself: approve / discard / raise the cap (src/iris/heldCards.js), never typed into an
+// agent chat; dismiss and free-text reply are refused for it (the reply would stay held, and the card must not be cleared without a decision). null = not such a card.
+function irisHeldGate(req, kind) {
+  try {
+    const cur = req && typeof req.id === "string" ? dockAsks.readOne(openQuestionsDir(), req.id) : null;
+    if (!cur || !cur.iris_held) return null;
+    if (kind !== "answer") return { ok: false, error: "Choose Approve or Discard: this held reply is also in the IRIS Links tab" };
+    if (!irisSvc || !irisSvc.answerHeldCard) return { ok: false, error: "IRIS is not running" };
+    const rr = irisSvc.answerHeldCard({ check: dockAsks.checkAnswer }, { id: req.id, label: req.label, shown: req.shown });
+    if (rr.ok) { try { notifyApprovalsChanged(true); } catch (e) { /* list refreshes by itself */ } try { irisSvc.syncHeldCards(); } catch (e) { /* next sync */ } }
+    return rr;
+  } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
+}
 let dockAskSeq = 0;
 ipcMain.handle("dock-ask-answer", async (event, req) => {
   if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
-  // v1.196.0 an IRIS held-reply card is answered by IRIS itself (approve / discard / raise the cap), never typed into an agent chat (src/iris/heldCards.js)
-  try {
-    const cur = req && typeof req.id === "string" ? dockAsks.readOne(openQuestionsDir(), req.id) : null;
-    if (cur && cur.iris_held) {
-      if (!irisSvc || !irisSvc.answerHeldCard) return { ok: false, error: "IRIS is not running" };
-      const rr = irisSvc.answerHeldCard({ check: dockAsks.checkAnswer }, { id: req.id, label: req.label, shown: req.shown });
-      if (rr.ok) { try { notifyApprovalsChanged(true); } catch (e) { /* list refreshes by itself */ } try { irisSvc.syncHeldCards(); } catch (e) { /* next sync */ } }
-      return rr;
-    }
-  } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
+  const held = irisHeldGate(req, "answer"); if (held) return held;
   const r = await dockAsks.answerFromDock({
     readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
     deliver: (d) => new Promise((resolve) => {
@@ -5673,8 +5677,8 @@ ipcMain.handle("dock-ask-answer", async (event, req) => {
   return r;
 });
 ipcMain.handle("dock-ask-reply", async (event, req) => {   // v1.155.0 free-text reply typed in the dock: delivered like an answer, the ask closes unless keep
-  try { const c0 = req && typeof req.id === "string" ? dockAsks.readOne(openQuestionsDir(), req.id) : null; if (c0 && c0.iris_held) return { ok: false, error: "IRIS is not an agent you can type to: choose Approve or Discard" }; } catch (e) { /* normal path */ }
   if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
+  const held = irisHeldGate(req, "reply"); if (held) return held;
   const r = await dockAsks.replyFromDock({
     readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
     deliver: (d) => new Promise((resolve) => {
@@ -5706,7 +5710,7 @@ ipcMain.handle("owner-activity", (event, agentPath) => {   // v1.155.0 the owner
 });
 ipcMain.handle("dock-ask-dismiss", (event, req) => {
   if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
-  try { const c0 = req && typeof req.id === "string" ? dockAsks.readOne(openQuestionsDir(), req.id) : null; if (c0 && c0.iris_held) return { ok: false, error: "Choose Approve or Discard: this held reply is also in the IRIS Links tab" }; } catch (e) { /* normal path */ }
+  const held = irisHeldGate(req, "dismiss"); if (held) return held;
   const r = dockAsks.dismissFromDock({
     readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
     resolve: (id) => { const dir = openQuestionsDir(); fs.mkdirSync(path.join(dir, "answered"), { recursive: true }); fs.renameSync(path.join(dir, id + ".json"), path.join(dir, "answered", id + ".json")); return true; },   // no seal, nothing typed
