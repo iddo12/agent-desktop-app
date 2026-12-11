@@ -7,6 +7,18 @@
 // Pure functions on a longer rolling text (dialogLongTails, 8000 chars). Nothing here sends keys or reads prompt text out.
 "use strict";
 const squash = (s) => String(s || "").replace(/\s+/g, "");
+// v1.194.1 (Security, 2026-12-09, rc-6b037a17): the Claude Code permission dialog draws the command inside a frame and starts EVERY
+// wrapped row with a "│ " gutter (real capture, tests/fixtures/bash_long_dialog_raw.txt). The daemon's "needs" text has no gutter, so any
+// command longer than one screen row (about 108 characters) never matched its own dialog unless an un-framed copy (the tool echo, the typed
+// message) happened to sit in the rolling text: "the prompt on the agent's screen is not the one shown here". Fix at the root: compare with
+// frame glyphs (box drawing U+2500-257F, block U+2580-259F, the tool-result elbow U+23BF) removed from BOTH sides. ASCII "|" is kept: it can
+// be part of a command. Only used to find the command; the dialog markers and everything after them are still read exactly as before.
+// Review (2026-12-09): remove the glyphs ONLY as a row-leading or row-trailing gutter of the SCREEN text, never inside a row and never from
+// the card's text, so a command that itself contains such a glyph cannot be confused with one that does not.
+const GUT = "[\\u2500-\\u259f\\u23bf]";
+const GUT_LEAD = new RegExp("(^|[\\r\\n])[ \\t]*" + GUT + "+", "g"), GUT_TRAIL = new RegExp(GUT + "+[ \\t]*(?=[\\r\\n]|$)", "g");
+const screenNorm = (s) => squash(String(s || "").replace(GUT_LEAD, "$1").replace(GUT_TRAIL, ""));
+const norm = squash;   // the card's text (needs): whitespace only
 const DLG = ["esctocancel", "doyouwanttoproceed", "entertoconfirm"];
 const LONG_KEEP = 8000;
 
@@ -34,8 +46,8 @@ function wantedText(needs) {
 
 // the start of the pending command (first 30 non-space chars, as approval-answer already compares) is anywhere in the long text
 function commandOnScreen(longText, needs) {
-  const want = squash(wantedText(needs)).slice(0, 30);
-  return want.length >= 3 && squash(longText).includes(want);
+  const want = norm(wantedText(needs)).slice(0, 30);
+  return want.length >= 3 && screenNorm(longText).includes(want);
 }
 
 // channel names and booleans only, never prompt text
@@ -48,9 +60,9 @@ function diagnose(o) {
 // (a second prompt with the same start, drawn later, fails because its own text is the last occurrence and the old one is before
 // a working marker; two dialogs after the command mean we cannot tell which one the click would answer).
 function openPromptFor(longText, needs) {
-  const want = squash(wantedText(needs)).slice(0, 120);
+  const want = norm(wantedText(needs)).slice(0, 120);
   if (want.length < 3) return false;
-  const s = squash(longText), l = s.toLowerCase();
+  const s = screenNorm(longText), l = s.toLowerCase();
   const i = l.lastIndexOf(want.toLowerCase());
   if (i < 0 || i <= l.lastIndexOf("esctointerrupt")) return false;
   const seg = l.slice(i + want.length);
@@ -82,7 +94,7 @@ function likelyOpen(o) {
 
 // v1.191.9: structure only (numbers, never prompt text) so the next refusal says WHICH rule failed
 function shape(longText, needs) {
-  const want = squash(wantedText(needs)).slice(0, 120).toLowerCase(), l = squash(longText).toLowerCase();
+  const want = norm(wantedText(needs)).slice(0, 120).toLowerCase(), l = screenNorm(longText).toLowerCase();
   const i = want.length >= 3 ? l.lastIndexOf(want) : -1, w = l.lastIndexOf("esctointerrupt");
   const seg = i < 0 ? "" : l.slice(i + want.length), c = (m) => seg.split(m).length - 1;
   return "nameAt=" + i + " lastInterruptAt=" + w + " nameAfterInterrupt=" + (i > w) + " footersAfterName=" + c("esctocancel") + " dialogsAfterName=" + (c("doyouwanttoproceed") + c("entertoconfirm")) + " onlyRepaints=" + (i >= 0 && onlyRepaints(seg));

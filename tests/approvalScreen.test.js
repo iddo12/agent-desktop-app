@@ -91,3 +91,48 @@ console.log("approvalScreen: v1.191.9 repaint cases ok");
   assert.strictEqual(A.openPromptFor(A.appendLong("", twoBodies), nd), false, "two dialog bodies before the first footer refused");
 }
 console.log("approvalScreen: review-round cases ok");
+
+// v1.194.1 (Security, 2026-12-09, rc-6b037a17): a long Bash command wrapped over several rows, every row starting with the dialog's "│ " gutter.
+// Real CLI 2.1.323 capture (haiku, 120 columns); the daemon's "needs" text has no gutter. Before the fix: "not the one shown here" (nameAt=-1).
+{
+  const fs = require("fs"), path = require("path");
+  const strip = (s) => s.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "");
+  const raw = strip(fs.readFileSync(path.join(__dirname, "fixtures", "bash_long_dialog_raw.txt"), "utf8"));
+  const cmd = fs.readFileSync(path.join(__dirname, "fixtures", "bash_long_dialog_cmd.txt"), "utf8");
+  const dialogOnly = raw.slice(raw.lastIndexOf("Bash command"));       // no un-framed echo of the command anywhere in the text
+  assert.ok(/\n │ Agent\/concepts/.test(dialogOnly), "fixture really has the gutter on wrapped rows");
+  const Ld = A.appendLong("", dialogOnly), Lall = A.appendLong("", raw);
+  for (const n of [40, 100, 119, 120, 284]) {
+    const needs = "approve Bash: " + cmd.slice(0, n);
+    assert.strictEqual(A.openPromptFor(Ld, needs), true, "gutter dialog, needs of " + n + " chars");
+    assert.strictEqual(A.openPromptFor(Lall, needs), true, "whole capture, needs of " + n + " chars");
+  }
+  // the daemon clips at 600 and may fold newlines: whitespace of any kind is irrelevant
+  assert.strictEqual(A.openPromptFor(Ld, "approve Bash: " + cmd.replace(/; /g, ";\n")), true);
+  // still never a guess: a different command (differs inside the first 120 chars) is refused, with or without gutters
+  const other = cmd.slice(0, 90) + "X" + cmd.slice(91);
+  assert.strictEqual(A.openPromptFor(Ld, "approve Bash: " + other), false, "different command refused");
+  assert.strictEqual(A.openPromptFor(Ld, "approve Bash: rm -rf /"), false);
+  // answered (working marker after it) or two different dialogs: refused as before
+  assert.strictEqual(A.openPromptFor(A.appendLong(Ld, "\n* Working (esc to interrupt)\n"), "approve Bash: " + cmd), false);
+  // synthetic: other widths, Hebrew, and an extra description / tip line; every wrapped row framed
+  const frame = (t, n) => t.match(new RegExp(".{1," + n + "}", "gs")).map((r) => " │ " + r).join("\r\n");
+  const heb = 'echo "שלום עולם, זו פקודה ארוכה מאוד שנכתבה בעברית כדי לבדוק גלישת שורות" > "E:/Claude work/x/out.txt"; ls -la "E:/Claude work/x"; cat "E:/Claude work/x/out.txt"';
+  for (const [c, wd] of [[cmd, 50], [cmd, 70], [heb, 45], [heb, 100]]) {
+    const scr = "\r\n Bash command\r\n Tip: something\r\n Describe the thing\r\n╌╌╌╌╌╌╌╌╌╌\r\n" + frame(c, wd) + "\r\n╌╌╌╌╌╌╌╌╌╌\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel · Tab to amend\r\n";
+    assert.strictEqual(A.openPromptFor(A.appendLong("", scr), "approve Bash: " + c), true, "synthetic width " + wd);
+    assert.strictEqual(A.openPromptFor(A.appendLong("", scr), "approve Bash: " + c.slice(0, 20) + "ZZZ" + c.slice(23)), false, "synthetic different command refused");
+  }
+  // commandOnScreen / shape use the same comparison
+  assert.strictEqual(A.commandOnScreen(Ld, "approve Bash: " + cmd), true);
+  assert.ok(/nameAt=\d+/.test(A.shape(Ld, "approve Bash: " + cmd)) && !/nameAt=-1/.test(A.shape(Ld, "approve Bash: " + cmd)));
+}
+console.log("approvalScreen: v1.194.1 framed long-command cases ok");
+// review hardening: a glyph INSIDE a command is content, not gutter: card "cat ─a/b/c/dddd" must not match a screen showing "cat a/b/c/dddd"
+{
+  const foot = "\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend\n";
+  const scr = "\n Bash command\n │ cat a/b/c/dddd" + foot;
+  assert.strictEqual(A.openPromptFor(A.appendLong("", scr), "approve Bash: cat a/b/c/dddd"), true);
+  assert.strictEqual(A.openPromptFor(A.appendLong("", scr), "approve Bash: cat ─a/b/c/dddd"), false, "glyph inside the card's command is not stripped");
+}
+console.log("approvalScreen: v1.194.1 review hardening ok");
