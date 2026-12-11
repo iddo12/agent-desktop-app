@@ -74,7 +74,7 @@ function openPromptFor(longText, needs) {
   const s = screenNorm(longText), l = s.toLowerCase();
   const i = l.lastIndexOf(want.toLowerCase());
   if (i < 0 || i <= l.lastIndexOf("esctointerrupt")) return false;
-  if (!exactFit(l, i, needs)) return false;
+  if (!exactFit(l, i, needs, longText)) return false;
   const seg = l.slice(i + want.length);
   const count = (m) => seg.split(m).length - 1;
   if (!longPromptOpen(longText) || count("esctocancel") < 1) return false;
@@ -110,7 +110,32 @@ function frameAround(l, i) {
   // to the prefix rule: "echo hi; rm -rf / # esc to cancel" must not pass for an "echo hi" card
   return DLG.some((m) => block.includes(m)) || block.includes("esctointerrupt") ? "\u0000" : block;
 }
-function exactFit(l, i, needs) {
+// v1.194.8 (Security, 2026-12-11, QA PRE-EXISTING): the squashed, lower-cased compare let a card "rm -rf ./build" answer a screen showing
+// "rm -rf . /build" (a space that changes the command) and "echo A" answer "echo a". Inside a dashed frame the framed rows are now compared
+// with their spaces and letter case kept: runs of spaces collapse to one on both sides, each row is trimmed (indent, padding, right border),
+// and only a ROW BREAK may stand for one space or none (the CLI hard-wraps mid-word, so a break cannot tell). Locating the command still uses
+// the loose compare; this only adds a stricter yes/no once a frame is found.
+const ws1 = (t) => String(t || "").replace(/\s+/g, " ").trim();
+function frameRows(longText, l, i) {
+  const a = l.lastIndexOf(RULE, i - 1);
+  const k = l.slice(0, a).split(RULE).length;           // the frame is the k-th RULE-separated segment
+  const u = String(longText || "").replace(/\u0001/g, "").replace(RULE_ROW, "$1" + RULE).replace(SOLID_ROW, "$1").replace(GUT_LEAD, "$1").replace(GUT_TRAIL, "");
+  const seg = u.split(RULE)[k];
+  if (seg === undefined) return null;
+  return seg.split(/\r?\n|\r/).map(ws1).filter((r) => r !== "");
+}
+function rowsFit(rows, card, prefix) {
+  let p = 0;
+  for (let r = 0; r < rows.length; r++) {
+    if (r > 0 && card[p] === " ") p++;                   // a row break may stand for the one space the card has there
+    if (prefix && p >= card.length) return true;
+    const row = rows[r];
+    if (card.startsWith(row, p)) { p += row.length; continue; }
+    return prefix && row.startsWith(card.slice(p));      // a cut card may end inside a row
+  }
+  return p === card.length;
+}
+function exactFit(l, i, needs, longText) {
   // only "approve Tool: argument" cards carry the whole argument; a name-only card ("approve Agent", "approve Entering worktree") is a prefix by design
   if (!/^approve\s+\w+\s*:/i.test(String(needs || "").trim())) return true;
   const block = frameAround(l, i);
@@ -118,7 +143,10 @@ function exactFit(l, i, needs) {
   const card = norm(wantedText(needs)).toLowerCase();
   // security review 2026-12-11: a card the daemon may have cut (raw >= CLIP) must still be the framed command's start IN FULL, not only
   // its first 120 characters; a whole card must equal the frame.
-  return String(needs || "").length >= CLIP ? block.startsWith(card) : block === card;
+  const cut = String(needs || "").length >= CLIP;
+  if (!(cut ? block.startsWith(card) : block === card)) return false;
+  const rows = frameRows(longText, l, i);
+  return rows !== null && rowsFit(rows, ws1(wantedText(needs)), cut);
 }
 // the whole promptLikelyOpen decision, pure so it is testable: o = { dialogOpen, shortWaiting, pending, long }
 function likelyOpen(o) {
@@ -131,7 +159,7 @@ function shape(longText, needs) {
   const want = norm(wantedText(needs)).slice(0, 120).toLowerCase(), l = screenNorm(longText).toLowerCase();
   const i = want.length >= 3 ? l.lastIndexOf(want) : -1, w = l.lastIndexOf("esctointerrupt");
   const seg = i < 0 ? "" : l.slice(i + want.length), c = (m) => seg.split(m).length - 1;
-  return "nameAt=" + i + " lastInterruptAt=" + w + " nameAfterInterrupt=" + (i > w) + " footersAfterName=" + c("esctocancel") + " dialogsAfterName=" + (c("doyouwanttoproceed") + c("entertoconfirm")) + " onlyRepaints=" + (i >= 0 && onlyRepaints(seg)) + " framed=" + (i >= 0 && frameAround(l, i) !== null) + " exactFit=" + (i >= 0 && exactFit(l, i, needs));
+  return "nameAt=" + i + " lastInterruptAt=" + w + " nameAfterInterrupt=" + (i > w) + " footersAfterName=" + c("esctocancel") + " dialogsAfterName=" + (c("doyouwanttoproceed") + c("entertoconfirm")) + " onlyRepaints=" + (i >= 0 && onlyRepaints(seg)) + " framed=" + (i >= 0 && frameAround(l, i) !== null) + " exactFit=" + (i >= 0 && exactFit(l, i, needs, longText));
 }
 
 module.exports = { shape, wantedText, appendLong, longPromptOpen, commandOnScreen, openPromptFor, likelyOpen, diagnose, LONG_KEEP, squash };

@@ -192,3 +192,32 @@ console.log("approvalScreen: v1.194.1 review hardening ok");
   assert.strictEqual(A.openPromptFor(A.appendLong("", T2), "approve Bash: echo hi; rm -rf /"), true);
 }
 console.log("approvalScreen: v1.194.7 exact-fit cases ok");
+// v1.194.8 (Security, 2026-12-11, QA PRE-EXISTING): inside a dashed frame, spaces and letter case count; only a row break may stand for a space
+{
+  const R = "╌".repeat(40);
+  const box = (rows) => A.appendLong("", "\r\n Bash command\r\n Say hi\r\n" + R + "\r\n" + rows.map((r) => " │ " + r).join("\r\n") + "\r\n" + R + "\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel · Tab to amend\r\n");
+  assert.strictEqual(A.openPromptFor(box(["rm -rf . /build"]), "approve Bash: rm -rf ./build"), false, "space added on screen refused");
+  assert.strictEqual(A.openPromptFor(box(["rm -rf ./build"]), "approve Bash: rm -rf . /build"), false, "space missing on screen refused");
+  assert.strictEqual(A.openPromptFor(box(["rm -rf ./build"]), "approve Bash: rm -rf ./build"), true);
+  assert.strictEqual(A.openPromptFor(box(["echo a"]), "approve Bash: echo A"), false, "case differs: refused");
+  assert.strictEqual(A.openPromptFor(box(["Echo A"]), "approve Bash: Echo A"), true);
+  assert.strictEqual(A.openPromptFor(box(["git push origin Main"]), "approve Bash: git push origin main"), false);
+  // a hard wrap mid-word and a wrap at a space both still pass; indent, padding and a right border are ignored
+  assert.strictEqual(A.openPromptFor(box(["rm -rf ./bu", "ild"]), "approve Bash: rm -rf ./build"), true, "mid-word wrap");
+  assert.strictEqual(A.openPromptFor(box(["rm -rf", "./build"]), "approve Bash: rm -rf ./build"), true, "wrap at the space");
+  assert.strictEqual(A.openPromptFor(box(["  rm -rf ./build     │"]), "approve Bash: rm -rf ./build"), true, "indent + right border");
+  // the daemon folds newlines and runs of spaces: one space either side is the same
+  assert.strictEqual(A.openPromptFor(box(["cd x", "ls"]), "approve Bash: cd x\nls"), true, "multi-line command");
+  assert.strictEqual(A.openPromptFor(box(["echo  a"]), "approve Bash: echo a"), true, "space runs collapse on both sides");
+  // a space inside a ROW is never ignored, even next to a wrap
+  assert.strictEqual(A.openPromptFor(box(["rm -rf . /bu", "ild"]), "approve Bash: rm -rf ./build"), false);
+  // a cut card (>= 300 chars) keeps case and spaces too
+  const long = "echo " + "abcdefghij".repeat(40);
+  const rows = long.match(/.{1,90}/g);
+  const cut = ("approve Bash: " + long).slice(0, 300);
+  assert.strictEqual(A.openPromptFor(box(rows), cut), true, "cut card, same text");
+  assert.strictEqual(A.openPromptFor(box(rows), cut.toUpperCase().replace("APPROVE BASH:", "approve Bash:")), false, "cut card, other case");
+  const sp = rows.slice(); sp[1] = sp[1].slice(0, 10) + " " + sp[1].slice(10);
+  assert.strictEqual(A.openPromptFor(box(sp), cut), false, "cut card, screen has an extra space");
+}
+console.log("approvalScreen: v1.194.8 whitespace and case cases ok");
