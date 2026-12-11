@@ -110,9 +110,13 @@ function frameAround(l, i) {
 }
 function exactFit(l, i, needs) {
   // only "approve Tool: argument" cards carry the whole argument; a name-only card ("approve Agent", "approve Entering worktree") is a prefix by design
-  if (String(needs || "").length >= CLIP || !/^approve\s+\w+\s*:/i.test(String(needs || "").trim())) return true;
+  if (!/^approve\s+\w+\s*:/i.test(String(needs || "").trim())) return true;
   const block = frameAround(l, i);
-  return block === null || block === norm(wantedText(needs)).toLowerCase();
+  if (block === null) return true;
+  const card = norm(wantedText(needs)).toLowerCase();
+  // security review 2026-12-11: a card the daemon may have cut (raw >= CLIP) must still be the framed command's start IN FULL, not only
+  // its first 120 characters; a whole card must equal the frame.
+  return String(needs || "").length >= CLIP ? block.startsWith(card) : block === card;
 }
 // the whole promptLikelyOpen decision, pure so it is testable: o = { dialogOpen, shortWaiting, pending, long }
 function likelyOpen(o) {

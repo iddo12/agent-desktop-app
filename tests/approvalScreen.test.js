@@ -122,6 +122,9 @@ console.log("approvalScreen: review-round cases ok");
     const cut = ("approve Bash: " + longCmd).slice(0, 300);
     assert.strictEqual(A.openPromptFor(A.appendLong("", scrL), cut), true, "300-char cut card still answers its long command");
     assert.strictEqual(A.openPromptFor(A.appendLong("", scrL), cut.slice(0, 299)), false, "299 chars is not a daemon cut: exact rule");
+    // security review: a cut card differing AFTER char 120 is refused (its whole text must start the frame)
+    const bad = cut.slice(0, 200) + "Q" + cut.slice(201);
+    assert.strictEqual(A.openPromptFor(A.appendLong("", scrL), bad), false, "cut card wrong after 120 chars refused");
   }
   // the daemon clips at 600 and may fold newlines: whitespace of any kind is irrelevant
   assert.strictEqual(A.openPromptFor(Ld, "approve Bash: " + cmd.replace(/; /g, ";\n")), true);
