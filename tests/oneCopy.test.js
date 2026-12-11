@@ -193,6 +193,36 @@ t("a failed process start probe is cached for 60 s and still means unknown", () 
     at += 2000; ch.processStart(4242421); assert.strictEqual(calls, 2);
   } finally { cp.execFileSync = real; Date.now = realNow; }
 });
+t("the default process start probe never blocks: unknown first, the real value once the background probe lands (2026-12-11)", () => {
+  if (process.platform !== "win32") return;
+  const cp = require("child_process"), realSync = cp.execFileSync, realAsync = cp.execFile, realNow = Date.now;
+  let syncCalls = 0, at = realNow() + 3600 * 1000; const pending = [];
+  cp.execFileSync = () => { syncCalls++; throw new Error("must not be called"); };
+  cp.execFile = (file, args, o, cb) => { assert.strictEqual(file, "powershell.exe"); pending.push(cb); return { unref() {} }; };
+  Date.now = () => at;
+  try {
+    const PID = 4242777;
+    assert.strictEqual(ch.processStartSoft(PID), null, "nothing known yet = unknown");
+    assert.strictEqual(ch.processStartSoft(PID), null);
+    assert.strictEqual(pending.length, 1, "one background probe per pid at a time");
+    reset([{ pid: PID, status: "busy", statusUpdatedAt: at, procStart: "134000000000000000" }]);
+    assert.ok(find({ now: at, startOf: undefined }), "unknown = same process, the outside copy still counts");
+    pending.shift()(null, "134000000900000000\r\n");
+    assert.strictEqual(ch.processStartSoft(PID), "134000000900000000");
+    assert.strictEqual(find({ now: at, startOf: undefined }), null, "a reused pid is told apart once the answer is in");
+    at += 61 * 1000;
+    assert.strictEqual(ch.processStartSoft(PID), "134000000900000000", "a known start time is served while its refresh runs");
+    assert.strictEqual(pending.length, 1);
+    pending.shift()(null, "0");
+    assert.strictEqual(ch.processStartSoft(PID), "0", "fresh 'not running'");
+    at += 61 * 1000;
+    assert.strictEqual(ch.processStartSoft(PID), null, "a stale 'not running' is unknown until re-checked");
+    pending.shift()(new Error("timeout"));
+    assert.strictEqual(ch.processStartSoft(PID), null, "a failed probe = unknown, cached");
+    assert.strictEqual(pending.length, 0);
+    assert.strictEqual(syncCalls, 0, "the blocking PowerShell call is never used on this path");
+  } finally { cp.execFileSync = realSync; cp.execFile = realAsync; Date.now = realNow; }
+});
 
 const mainSrc = () => fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf-8").replace(/\r\n/g, "\n");
 function cutMain(from, to) {

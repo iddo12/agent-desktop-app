@@ -53,12 +53,41 @@ function processStart(pid) {
   if (hit && Date.now() - hit.at < 60 * 1000) return hit.v;
   let v = null;
   try {
-    const cmd = `$p = Get-Process -Id ${n} -ErrorAction SilentlyContinue; if (-not $p) { '0' } else { try { [string]$p.StartTime.ToFileTimeUtc() } catch { '?' } }`;
-    const out = String(require("child_process").execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd], { windowsHide: true, timeout: 5000 })).trim();
+    const out = String(require("child_process").execFileSync("powershell.exe", startProbeArgs(n), { windowsHide: true, timeout: 5000 })).trim();
     if (/^\d+$/.test(out)) v = out;
   } catch (e) { /* unknown */ }
   startCache.set(n, { v, at: Date.now() }); // unknown (null) too: a failing probe blocks the main thread for up to 5 s
   return v;
+}
+function startProbeArgs(n) {
+  const cmd = `$p = Get-Process -Id ${n} -ErrorAction SilentlyContinue; if (-not $p) { '0' } else { try { [string]$p.StartTime.ToFileTimeUtc() } catch { '?' } }`;
+  return ["-NoProfile", "-NonInteractive", "-Command", cmd];
+}
+// 2026-12-11: the same answer WITHOUT blocking. processStart() starts PowerShell synchronously on the caller's thread; in Agent
+// Desktop that is the main thread, and sync-stalls.log shows it frozen 5.3-6.2 s per probe (10 times in 13 minutes on 10 Dec), each
+// one a "(Not Responding)" window. This one answers from the cache and refreshes it in the background. While nothing is known yet,
+// or the old answer was "not running", it says null = unknown, which every caller already treats as "same process" (the cautious
+// side: the outside copy keeps counting as live until the real answer arrives, a few seconds later). A known start time is
+// returned while its refresh runs: a live pid's start time never changes.
+const startProbing = new Set();
+function processStartSoft(pid) {
+  const n = Math.floor(Number(pid));
+  if (process.platform !== "win32" || !(n > 0)) return null;
+  const hit = startCache.get(n);
+  if (hit && Date.now() - hit.at < 60 * 1000) return hit.v;
+  if (!startProbing.has(n)) {
+    startProbing.add(n);
+    if (startCache.size > 500) startCache.clear();
+    try {
+      const child = require("child_process").execFile("powershell.exe", startProbeArgs(n), { windowsHide: true, timeout: 15000 }, (err, stdout) => {
+        startProbing.delete(n);
+        const out = err ? "" : String(stdout).trim();
+        startCache.set(n, { v: /^\d+$/.test(out) ? out : null, at: Date.now() });
+      });
+      if (child && typeof child.unref === "function") child.unref();
+    } catch (e) { startProbing.delete(n); }
+  }
+  return hit && hit.v && hit.v !== "0" ? hit.v : null;
 }
 // same test as the guard: unknown = same process; a reused pid starts much later than 2 s
 function sameProcess(pid, procStart, startOf) {
@@ -130,7 +159,7 @@ function liveForeignOwners(agentPath, opts = {}) {
   const projects = opts.projectsDir || path.join(os.homedir(), ".claude", "projects");
   const now = opts.now || Date.now();
   const alive = opts.alive || pidAlive;
-  const startOf = opts.startOf || processStart;
+  const startOf = opts.startOf || processStartSoft;
   const running = (pid, procStart) => alive(pid) && sameProcess(pid, procStart, startOf);
   const want = norm(agentPath);
   // only background copies of this folder are Agent Desktop's: an unfiltered listing also holds the outside chats themselves
@@ -246,7 +275,7 @@ function ownerSessionAlive(agentPath, pid, sessionsDir, startOf) {
     try { d = readJsonFile(path.join(dir, f)); } catch (e) { continue; }
     if (!d || !d.cwd || Number(d.pid) !== Number(pid) || !inFolder(d.cwd, want)) continue;
     if (/^(bg|background|daemon)/i.test(String(d.kind || "")) || /^sdk/i.test(String(d.entrypoint || ""))) return false;
-    return pidAlive(d.pid) && sameProcess(d.pid, d.procStart, startOf || processStart);
+    return pidAlive(d.pid) && sameProcess(d.pid, d.procStart, startOf || processStartSoft);
   }
   return false;
 }
@@ -304,4 +333,4 @@ async function send(agentPath, text, sessionsDir, opts) {
   }
 }
 
-module.exports = { processStart, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, resolveAddressByPid, ownerSessionAlive, relayOutcome, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
+module.exports = { processStart, processStartSoft, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, resolveAddressByPid, ownerSessionAlive, relayOutcome, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
