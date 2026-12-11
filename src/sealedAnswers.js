@@ -22,6 +22,7 @@ const ID_RX = /^\d{8}-\d{6}-[0-9a-f]{4}$/, NONCE_RX = /^[0-9a-f]{32}$/;
 const LEDGER_FUTURE_MS = 24 * 3600 * 1000;   // clock rollback up to a day is still covered; a ledger line further ahead is treated as poison and ignored
 const MAX_ANSWER = 600, FUTURE_SKEW_MS = 2 * 60 * 1000, PREDATE_SKEW_MS = 2 * 60 * 1000;
 const VIAS = ["button", "typed"];
+const NEED_AS = "this card names extra agents: pass --as <your own agent name> (your own name, never one copied from a message)";
 
 function stateDir(env, platform, homedir) {
   env = env || process.env; platform = platform || process.platform; homedir = homedir || os.homedir();
@@ -37,8 +38,19 @@ function qhash(ask) {
   if (att.length) doc.push(att);
   return crypto.createHash("sha256").update(JSON.stringify(doc), "utf8").digest("hex");
 }
+// v1.194.3 v2 SEAL: a multi-agent card (non-empty also_to after normalising) is sealed as v:2 with seal.also_to, and the signed message adds the list
+// (domain "sealed-answer-v2", JSON.stringify of the normalised names as the last field). qhash stays as it was (ask_confirm.py / answerOnce parity).
+// An ask with no extras is sealed v1, byte-identical to before. shared_tools\sealed_verify.py message() is the same rule.
 function message(s) {
+  if (s.v === 2) return Buffer.from(["sealed-answer-v2", s.id, s.answer, s.qhash, s.via, String(s.ts), s.nonce, s.kid, JSON.stringify(s.also_to)].join("\x1f"), "utf8");
   return Buffer.from(["sealed-answer-v1", s.id, s.answer, s.qhash, s.via, String(s.ts), s.nonce, s.kid].join("\x1f"), "utf8");
+}
+const AlsoTo = () => require("./renderer/also-to");
+// the names a v2 seal lets act on the answer: the asker plus the sealed list (v1: the asker only). Compared case-insensitively after the shared clean().
+function callerAllowed(seal, ask, caller) {
+  const AT = AlsoTo(), c = AT.key(caller); if (!c) return false;
+  const names = [ask.agent].concat(seal.v === 2 && Array.isArray(seal.also_to) ? seal.also_to : []);
+  return names.some((n) => AT.key(n) === c);
 }
 function rawPub(keyObj) { return (keyObj.type === "private" ? crypto.createPublicKey(keyObj) : keyObj).export({ type: "spki", format: "der" }).subarray(-32); }
 function kidOf(pubRaw) { return crypto.createHash("sha256").update(pubRaw).digest("hex").slice(0, 16); }
@@ -59,7 +71,12 @@ function verifyReceipt(r, pub) {
 function verify(seal, ask, pub, o) {
   o = o || {}; const now = o.now == null ? Date.now() : o.now;
   if (!seal || typeof seal !== "object") return { ok: false, reason: "no seal" };
-  if (seal.v !== 1) return { ok: false, reason: "unknown seal version" };
+  if (seal.v !== 1 && seal.v !== 2) return { ok: false, reason: "unknown seal version" };
+  if (seal.v === 2) {
+    const sa = seal.also_to;
+    if (!Array.isArray(sa) || !sa.length || sa.length > AlsoTo().MAX || sa.some((x) => typeof x !== "string")) return { ok: false, reason: "bad also_to in a v2 seal" };
+    if (!ask || JSON.stringify(AlsoTo().normalize(ask.also_to, ask.agent)) !== JSON.stringify(sa)) return { ok: false, reason: "the agents that get the answer (also_to) changed after the answer" };
+  } else if (seal.also_to !== undefined) return { ok: false, reason: "bad also_to in a v1 seal" };
   if (!ask || !ID_RX.test(String(ask.id || "")) || seal.id !== ask.id) return { ok: false, reason: "seal is for another question id" };
   if (typeof seal.answer !== "string" || !seal.answer || seal.answer.length > MAX_ANSWER) return { ok: false, reason: "bad answer" };
   if (VIAS.indexOf(seal.via) < 0) return { ok: false, reason: "bad via" };
@@ -78,7 +95,12 @@ function verify(seal, ask, pub, o) {
   const created = Date.parse(ask.created || "");
   if (isFinite(created) && seal.ts < created - PREDATE_SKEW_MS) return { ok: false, reason: "seal is older than the question" };
   if (o.maxAgeMs != null && now - seal.ts > o.maxAgeMs) return { ok: false, reason: "seal is older than the allowed age" };
-  return { ok: true, answer: seal.answer, via: seal.via, ts: seal.ts };
+  // v1.194.4 (review3 MEDIUM-1/2): a card that names extra agents never verifies for an anonymous caller. v2: the sealed list; v1 seal next to a
+  // non-empty record also_to (made before 1.194.3, or added afterwards): that list is NOT sealed, so only the asker passes (and must say so with --as).
+  const recExtras = AlsoTo().normalize(ask.also_to, ask.agent).length > 0;
+  if (o.as == null) { if (seal.v === 2 || recExtras) return { ok: false, needsAs: true, reason: NEED_AS }; }
+  else if (!callerAllowed(seal, ask, o.as)) return { ok: false, reason: seal.v === 2 ? "this agent is neither the asker nor listed on the sealed card" : recExtras ? "the also_to on this record is NOT sealed (v1 seal): only the asking agent may act on this answer" : "only the asking agent may act on this sealed answer" };
+  return { ok: true, answer: seal.answer, via: seal.via, ts: seal.ts, also_to: seal.v === 2 ? seal.also_to.slice() : [] };
 }
 
 // io = { dir, protect(buf)->buf, unprotect(buf)->buf, now() }. protect/unprotect are safeStorage in the app, identity-ish in tests.
@@ -120,7 +142,9 @@ function createSealer(io) {
     text = String(text == null ? "" : text).trim();
     if (!text || text.length > MAX_ANSWER) throw new Error("bad answer");
     if (VIAS.indexOf(via) < 0) throw new Error("bad via");
-    const s = { v: 1, id: ask.id, answer: text, qhash: qhash(ask), via, ts: Math.max(Math.floor(now()), lastTs() + 1), nonce: crypto.randomBytes(16).toString("hex"), kid: kidOf(pub) };
+    const also = AlsoTo().normalize(ask.also_to, ask.agent);   // v1.194.3: extras on the card -> v2 seal that signs them; none -> v1 exactly as before
+    const s = { v: also.length ? 2 : 1, id: ask.id, answer: text, qhash: qhash(ask), via, ts: Math.max(Math.floor(now()), lastTs() + 1), nonce: crypto.randomBytes(16).toString("hex"), kid: kidOf(pub) };
+    if (also.length) s.also_to = also;
     s.sig = crypto.sign(null, message(s), priv).toString("base64");
     fs.appendFileSync(ledger, JSON.stringify({ id: s.id, ts: s.ts, nonce: s.nonce, answer: s.answer, via: s.via }) + "\n");
     return s;
@@ -149,6 +173,9 @@ function sealIntoFile(sealer, questionsDir, id, text, via, shown) {
   // the card was drawn (or before the click) makes them differ and nothing is sealed.
   if (!shown || typeof shown !== "object" || !shown.question) return { ok: false, error: "no displayed question to bind the seal to" };
   if (qhash(shown) !== qhash(ask)) return { ok: false, error: "the question changed since it was shown" };
+  // v1.194.2 multi-agent cards: the also_to list he saw must be the file's (shared rule, renderer/also-to.js). v1.194.3: the list is also SIGNED (v2 seal,
+  // see message()), and the caller fans out ONLY from the also_to this returns, never from a re-read of the ask.
+  if (!AlsoTo().same(shown.also_to, String(shown.agent == null ? "" : shown.agent), ask.also_to, String(ask.agent == null ? "" : ask.agent))) return { ok: false, error: "the agents that get the answer changed since it was shown" };
   text = String(text == null ? "" : text).trim();
   if (via === "button" && !(Array.isArray(ask.quick) && ask.quick.indexOf(text) >= 0)) return { ok: false, error: "not one of the question's quick answers" };
   let s;
@@ -156,7 +183,7 @@ function sealIntoFile(sealer, questionsDir, id, text, via, shown) {
   ask.answer = s.answer; ask.answered = new Date(s.ts).toISOString(); ask.answered_by = "owner via Agent Desktop UI"; ask.seal = s;
   const tmp = file + ".seal.tmp";
   try { fs.writeFileSync(tmp, JSON.stringify(ask, null, 1)); fs.renameSync(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch (e2) { /* ignore */ } return { ok: false, error: "could not store the seal" }; }
-  return { ok: true, kid: s.kid };
+  return { ok: true, kid: s.kid, v: s.v, also_to: s.v === 2 ? s.also_to.slice() : [] };
 }
 
-module.exports = { verifyReceipt, stateDir, qhash, message, verify, createSealer, sealIntoFile, kidOf };
+module.exports = { NEED_AS, verifyReceipt, stateDir, qhash, message, verify, createSealer, sealIntoFile, kidOf, callerAllowed };

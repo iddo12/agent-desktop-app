@@ -18,6 +18,7 @@
   function shownOfRow(row) {
     var o = { question: row.question, agent: row.agent, quick: row.quick || [], context: row.context || "", merav: !!row.merav, created: row.created || "" };
     if (Array.isArray(row.attachments) && row.attachments.length) o.attachments = row.attachments;
+    if (Array.isArray(row.alsoTo) && row.alsoTo.length) o.also_to = row.alsoTo;   // v1.194.2 the "goes to" list he saw is checked and sealed too
     return o;
   }
 
@@ -134,6 +135,7 @@
         q.title = r.question + (r.context ? "\n\n" + r.context : ""); q.dir = "auto";
         q.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { if (String(window.getSelection()).length) return; } catch (e) { }   /* v1.162.1: selecting text to copy it must not toggle/redraw */ if (expanded[r.id]) delete expanded[r.id]; else expanded[r.id] = true; onChange(); });   // full text on click; hover shows it too
         item.append(top, q);
+        if (r.alsoTo && r.alsoTo.length) item.append(el("div", "ap-wait", "Your answer goes to " + [r.agent].concat(r.alsoTo).join(", ") + "."));   // v1.193.0 multi-agent card
         if (root.AskAttach && r.attachments && r.attachments.length) item.append(root.AskAttach.render({ api: api, askId: r.id, attachments: r.attachments, el: el }));   // v1.156.0 links / thumbnails
         var btns = el("div", "ap-btns"), quick = r.quick || [], noChat = !isNote(r) && r.chat === false;   // v1.191.10: no chat agent = a click would go nowhere
         if (noChat) quick = [];

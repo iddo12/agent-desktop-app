@@ -5594,7 +5594,11 @@ function sealAskAnswer(id, text, via, shown) {
     return r;
   } catch (e) { console.error("[agent-desktop] seal-answer failed: " + (e && e.message)); return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
 }
-ipcMain.handle("seal-answer", (event, id, text, via, shown) => sealAskAnswer(id, text, via, shown));
+// v1.194.4 (review3 LOW-6): its also_to return drives the fan-out, so only the main window may seal (same check as ask-save-elsewhere)
+ipcMain.handle("seal-answer", (event, id, text, via, shown) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return { ok: false, error: "not from the main window" };
+  return sealAskAnswer(id, text, via, shown);
+});
 // v1.190.2 the asking agent is live in another chat (one copy per agent): the owner's answer is saved to its pending notes (src/askElsewhere.js
 // has the rules). Main window only; the note is built from the ask file, nothing is started or typed.
 ipcMain.handle("ask-save-elsewhere", async (event, req) => {
@@ -5605,6 +5609,9 @@ ipcMain.handle("ask-save-elsewhere", async (event, req) => {
     agents: () => listAgents({ noAvatar: true }),
     foreignOwner: (agentPath) => foreignOwnerForCwd(sessionCwdFor(agentPath)),
     seal: sealAskAnswer,
+    // v1.194.3 a seal already in the open file counts only if it verifies against AD's own public key. v1.194.4: checked AS the asker (this saves the
+    // asker's note; a multi-agent card no longer verifies for an anonymous caller); the v2 seal still returns its signed also_to, a v1 seal returns none.
+    checkSeal: (ask) => { try { return require("./sealedAnswers").verify(ask.seal, ask, getSealer().publicInfo(), { as: String(ask.agent == null ? "" : ask.agent) }); } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; } },
     owner: () => require("./appConfig").get("ownerName"),
     log: (line) => logStuckWatchdog(line),   // ids and file names only, never the answer
   }, req);

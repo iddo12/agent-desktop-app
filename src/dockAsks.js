@@ -11,6 +11,7 @@
 "use strict";
 const fs = require("fs"), path = require("path");
 const AA = require("./askAttachments");   // v1.156.0 clickable links / image thumbnails on an ask
+const AT = require("./renderer/also-to");    // v1.194.2 the ONE also_to rule (shared with answer-once.js and the seal gate)
 
 const RECENT_MS = 3 * 24 * 3600 * 1000, MAX_ROWS = 1000, ID_RX = /^[\w-]+$/;
 
@@ -27,6 +28,7 @@ function quickOf(ask) { return Array.isArray(ask && ask.quick) ? ask.quick : [];
 function shownOf(ask) {
   const o = { question: String(ask.question), agent: String(ask.agent), quick: quickOf(ask), context: String(ask.context || ""), merav: !!ask.merav, created: String(ask.created || "") };
   const att = AA.normalize(ask.attachments); if (att.length) o.attachments = att;   // only when present: an ask without attachments is shown/sealed exactly as before
+  const al = AT.normalize(ask.also_to, o.agent); if (al.length) o.also_to = al;    // v1.194.2 the agents that also get the answer: shown, checked and sealed like the question
   return o;
 }
 
@@ -64,7 +66,7 @@ function buildRows(asks, now, opts) {
     const t = createdMs(a), s = shownOf(a);
     const act = typeof o.activityMs === "function" ? (o.activityMs(s.agent) || 0) : 0, sw = Date.parse(String(a.still_waiting || "")) || 0;
     return { id: String(a.id), agent: s.agent, question: s.question, context: s.context, quick: s.quick, merav: s.merav, created: s.created, attachments: s.attachments || [], ageMs: t ? Math.max(0, now - t) : 0, older: !t || now - t > RECENT_MS, _t: t,
-      kind: a.kind === "note" ? "note" : "ask", maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
+      kind: a.kind === "note" ? "note" : "ask", alsoTo: s.also_to || [], maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
   });
   rows.sort((a, b) => b._t - a._t || (a.id < b.id ? 1 : -1));
   return rows.map((r) => { delete r._t; return r; });
@@ -82,7 +84,8 @@ function checkAnswer(request, current) {
   if (!r.shown || typeof r.shown !== "object") return { ok: false, error: "no displayed question to check against" };
   const now = shownOf(current), sh = r.shown;
   const same = String(sh.question) === now.question && String(sh.agent) === now.agent && JSON.stringify(Array.isArray(sh.quick) ? sh.quick : null) === JSON.stringify(now.quick) &&
-    String(sh.context || "") === now.context && !!sh.merav === now.merav && String(sh.created || "") === now.created && AA.sameList(sh.attachments, now.attachments);
+    String(sh.context || "") === now.context && !!sh.merav === now.merav && String(sh.created || "") === now.created && AA.sameList(sh.attachments, now.attachments) &&
+    AT.same(sh.also_to, String(sh.agent), now.also_to, now.agent);
   if (!same) return { ok: false, error: "the question changed since it was shown" };
   if (now.quick.indexOf(r.label) < 0) return { ok: false, error: "not one of the question's quick answers" };
   return { ok: true, shown: now };

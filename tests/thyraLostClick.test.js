@@ -23,7 +23,7 @@ function world(over, ask) {
   const logs = [];
   const deps = Object.assign({ questionsDir: dir, root, agents: () => [{ folderName: "Security", displayName: "Security & Infrastructure Agent", path: path.join(root, "Security") }],
     foreignOwner: async () => ({ entrypoint: "claude-desktop", name: "x", why: "busy" }),
-    seal: (id, text, via, shown) => SA.sealIntoFile(sealer, dir, id, text, via, shown), owner: () => "Iddo", log: (l) => logs.push(l) }, over);
+    seal: (id, text, via, shown) => SA.sealIntoFile(sealer, dir, id, text, via, shown), checkSeal: (x) => SA.verify(x.seal, x, sealer.publicInfo(), { as: String(x.agent == null ? "" : x.agent) }), owner: () => "Iddo", log: (l) => logs.push(l) }, over);
   const open = path.join(dir, a.id + ".json"), done = path.join(dir, "answered", a.id + ".json"), notes = path.join(root, "security_pending_notes.md");
   const json = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
   return { root, dir, a, deps, sealer, logs, open, done, notes, json, text: () => fs.readFileSync(notes, "utf8"), shown: DA.shownOf(a) };
@@ -83,6 +83,42 @@ const click = (w, over) => Object.assign({ id: w.a.id, label: "3", free: false, 
   r = await AE.save(w.deps, click(w, { label: "1" })); ok(!r.ok && /different sealed answer/.test(r.error));
   r = await AE.save(w.deps, click(w, { free: true, keep: true, label: "3" })); ok(!r.ok);
   r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed && r.resolved);
+  // v1.194.3 a PLANTED seal object (not made by AD's key) no longer counts as sealed: saved, but unsealed, and no also_to to fan out
+  w = world(); { const pl = w.json(w.open); pl.seal = { v: 2, id: ID, answer: "3", via: "button", ts: Date.now(), nonce: "a".repeat(32), kid: "x", sig: "AAAA", also_to: ["SEO"] }; fs.writeFileSync(w.open, JSON.stringify(pl)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed === false && Array.isArray(r.also_to) && r.also_to.length === 0 && w.text().includes("UNSEALED: the seal already in the question file does not verify"), JSON.stringify(r));
+
+  // ---- v1.194.4 review3 LOW-4: a list to fan out only for a real click, and never twice to the same extra ----
+  const MA = () => mk({ also_to: ["SEO", "Finance"] });
+  w = world(null, MA()); r = await AE.save(w.deps, click(w));
+  ok(r.ok && r.sealed && r.resolved, JSON.stringify(r)); eq(r.also_to, ["SEO", "Finance"]); eq(r.fan_skipped, []);
+  rec = w.json(w.done); eq(rec.also_to_fanned_out, { nonce: rec.seal.nonce, names: ["SEO", "Finance"] }, "review4 LOW-1: the record is tied to the seal nonce");
+  ok(w.text().includes('verify ' + ID + ' --as "'), "review4 MED-1: the note tells the asker to verify WITH --as"); ok(SA.verify(rec.seal, rec, w.sealer.publicInfo(), { as: "SEO" }).ok, "the fan-out marker does not break the seal");
+  ok(w.text().includes('verify ' + ID + ' --as "' + rec.agent + '"'), "review4 LOW-6: the note's verify line carries the asker's exact name, not just the id");
+  // a verified seal left in an open file after an earlier fan-out to SEO: the next click fans out to Finance only
+  w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
+  { const x = w.json(w.open); x.also_to_fanned_out = { nonce: x.seal.nonce, names: ["seo"] }; fs.writeFileSync(w.open, JSON.stringify(x)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, ["Finance"]);
+  rec = w.json(w.done); eq(rec.also_to_fanned_out, { nonce: rec.seal.nonce, names: ["seo", "Finance"] });
+  eq(r.fan_skipped, [{ name: "SEO", why: "already sent when this answer was first saved" }], "review4 LOW-2: the real reason, not 'not on the sealed card'");
+  // everything already fanned out: nothing again
+  w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
+  { const x = w.json(w.open); x.also_to_fanned_out = { nonce: x.seal.nonce, names: ["SEO", "Finance"] }; fs.writeFileSync(w.open, JSON.stringify(x)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, []); eq(r.fan_skipped.map((s) => s.name), ["SEO", "Finance"]);
+  // review4 LOW-1: a record with ANOTHER seal's nonce (or the old bare-list form) does not count: everyone on the sealed list still gets it
+  w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
+  { const x = w.json(w.open); x.also_to_fanned_out = { nonce: "b".repeat(32), names: ["SEO", "Finance"] }; fs.writeFileSync(w.open, JSON.stringify(x)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, ["SEO", "Finance"]);
+  // review4 LOW-1: a record planted BEFORE his click (no seal yet) cannot suppress the fan-out of the seal made by that click
+  w = world(null, MA()); { const x = w.json(w.open); x.also_to_fanned_out = ["SEO", "Finance"]; fs.writeFileSync(w.open, JSON.stringify(x)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed && r.resolved, JSON.stringify(r)); eq(r.also_to, ["SEO", "Finance"]);
+  // an existing seal and a request that is NOT a click (confirm window): saved as sealed, but no list to fan out
+  w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
+  r = await AE.save(w.deps, click(w, { click: false })); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, []);
+  ok(!("also_to_fanned_out" in w.json(fs.existsSync(w.done) ? w.done : w.open)), "nothing recorded as fanned out");
+  // a malformed fan-out record is ignored (review4 LOW-1: a marker must never suppress the fan-out): the sealed list is fanned out, answer saved
+  w = world(null, MA()); ok(w.deps.seal(ID, "3", "button", w.shown).ok);
+  { const x = w.json(w.open); x.also_to_fanned_out = "SEO"; fs.writeFileSync(w.open, JSON.stringify(x)); }
+  r = await AE.save(w.deps, click(w)); ok(r.ok && r.sealed, JSON.stringify(r)); eq(r.also_to, ["SEO", "Finance"]);
 
   // ---- refusals: nothing written, nothing changed ----
   const refuse = async (over, req, rx, ask) => { const x = world(over, ask); const b = fs.readFileSync(x.open, "utf8"); const y = await AE.save(x.deps, click(x, req)); ok(!y.ok && rx.test(y.error), JSON.stringify(y)); ok(!fs.existsSync(x.notes) && !fs.existsSync(x.done)); eq(fs.readFileSync(x.open, "utf8"), b); };
@@ -139,6 +175,9 @@ const click = (w, over) => Object.assign({ id: w.a.id, label: "3", free: false, 
   const main = src("main.js"), h0 = main.indexOf("ipcMain.handle(\"ask-save-elsewhere\""); ok(h0 > 0);
   ok(/event\.sender !== mainWindow\.webContents\) return/.test(main.slice(h0, h0 + 400)), "main window only");
   ok(!/isApprovalsSender/.test(main.slice(h0, h0 + 400)));
+  const h1 = main.indexOf("ipcMain.handle(\"seal-answer\""); ok(h1 > 0);
+  ok(/event\.sender !== mainWindow\.webContents\) return \{ ok: false/.test(main.slice(h1, h1 + 300)), "v1.194.4 LOW-6: seal-answer is main window only");
+  ok(/checkSeal: \(ask\) => \{ try \{ return require\("\.\/sealedAnswers"\)\.verify\(ask\.seal, ask, getSealer\(\)\.publicInfo\(\), \{ as: String\(ask\.agent/.test(main), "v1.194.4: AD checks an existing seal as the asker");
   ok(/saved: true, message: String\(r\.message/.test(main), "answer-once-result passes saved through");
   ok(src("preload.js").includes("ipcRenderer.invoke(\"ask-save-elsewhere\"") && !/ask-save-elsewhere/.test(src("approvals-window-preload.js")), "the dock window cannot call it");
   ok(/elsewhere\) return \{ ok: false, retry: true, elsewhere: true/.test(src(path.join("renderer", "renderer.js"))));
