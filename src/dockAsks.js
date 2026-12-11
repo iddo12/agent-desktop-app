@@ -159,20 +159,39 @@ function keepWaiting(dir, id, now) {
   try { const tmp = file + ".sw.tmp"; fs.writeFileSync(tmp, JSON.stringify(d, null, 1)); fs.renameSync(tmp, file); } catch (e) { return { ok: false, error: "could not save" }; }
   return { ok: true };
 }
-function listCleared(dir, now) {
-  const base = path.join(dir, "answered"), out = []; let names = [];
-  try { names = fs.readdirSync(base); } catch (e) { return out; }
+// v1.194.9 (stall-watch 11 Dec: dock-asks-list was 18 of 33 main-thread stalls, up to 4.3 s): answered\ holds 2,000+ files and every dock refresh
+// stat-ed all of them. The scan is now kept while the folder's own mtime is unchanged (a file added, removed or renamed there changes it) and
+// redone at least every CLEARED_RESCAN_MS (an in-place edit does not touch the folder). The 7-day window is applied on every call.
+const CLEARED_RESCAN_MS = 5 * 60 * 1000;
+let clearedCache = null;   // { base, dirM, at, items: [{..., _m}] }
+function scanCleared(base, now) {
+  const items = []; let names = [];
+  try { names = fs.readdirSync(base); } catch (e) { return null; }
   for (const f of names) {
     if (!/^[\w.-]+\.json$/.test(f)) continue;
     try {
       const p = path.join(base, f), st = fs.statSync(p); if (now - st.mtimeMs > CLEARED_MS) continue;
       const d = readJsonFd(p);
-      if (d && d.id && ID_RX.test(String(d.id)) && d.resolved_by === "auto-sweep" && !d.seal) out.push({ id: String(d.id), agent: String(d.agent || ""), question: String(d.question || ""), reason: String(d.auto_reason || ""), at: String(d.auto_at || ""), _m: st.mtimeMs });
+      if (d && d.id && ID_RX.test(String(d.id)) && d.resolved_by === "auto-sweep" && !d.seal) items.push({ id: String(d.id), agent: String(d.agent || ""), question: String(d.question || ""), reason: String(d.auto_reason || ""), at: String(d.auto_at || ""), _m: st.mtimeMs });
     } catch (e) { /* skip */ }
   }
-  out.sort((a, b) => b._m - a._m); return out.slice(0, MAX_CLEARED).map((r) => { delete r._m; return r; });
+  return items;
 }
+function listCleared(dir, now) {
+  const base = path.join(dir, "answered");
+  let dirM; try { dirM = fs.statSync(base).mtimeMs; } catch (e) { clearedCache = null; return []; }
+  const c = clearedCache; let items;
+  if (c && c.base === base && c.dirM === dirM && now >= c.at && now - c.at < CLEARED_RESCAN_MS) items = c.items;
+  else { items = scanCleared(base, now); if (!items) { clearedCache = null; return []; } clearedCache = { base, dirM, at: now, items }; }
+  return items.filter((r) => now - r._m <= CLEARED_MS).sort((a, b) => b._m - a._m).slice(0, MAX_CLEARED)
+    .map((r) => ({ id: r.id, agent: r.agent, question: r.question, reason: r.reason, at: r.at }));
+}
+function resetClearedCache() { clearedCache = null; }
+// QA LOW-1 (1.194.9): EVERY undo outcome drops the cached cleared list, so a refused row (sealed/answered/missing since the scan) leaves the list at once.
 function undoCleared(dir, id, now) {
+  try { return undoClearedOnce(dir, id, now); } finally { resetClearedCache(); }
+}
+function undoClearedOnce(dir, id, now) {
   if (!ID_RX.test(String(id || ""))) return { ok: false, error: "bad question id" };
   const src = path.join(dir, "answered", id + ".json"), dst = path.join(dir, id + ".json"); let d;
   try { d = readJsonFd(src); } catch (e) { return { ok: false, error: "not in the cleared list" }; }
@@ -184,4 +203,4 @@ function undoCleared(dir, id, now) {
   return { ok: true };
 }
 
-module.exports = { keepWaiting, listCleared, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };
+module.exports = { keepWaiting, listCleared, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };
