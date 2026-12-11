@@ -1346,11 +1346,29 @@ function syncArchive(agentPath, sessionCwd) {
         newestDay = fs.statSync(path.join(agentPath, "sessions", y, m, `${d}.md`)).mtimeMs;
       }
     } catch (e) {}
+    const stored = newestDay ? loadStoredOffsets(agentPath) : null;
+    if (stored) {
+      // v1.194.13 (QA LOW-1 on 1.194.11): resume from the exact byte offsets saved after the last append. A transcript
+      // not in the file was created after that save: all of it is new. Nothing is lost or repeated at the boundary.
+      const added = [];
+      for (const [f, size] of sizes) {
+        const b = path.basename(f);
+        const from = stored.has(b) ? Math.min(stored.get(b), size) : 0;
+        if (from >= size) { offsets.set(f, size); continue; }
+        const { entries, newOffset } = readEntriesFrom(f, from, size);
+        for (const e of entries) added.push(e);
+        offsets.set(f, newOffset);
+      }
+      const r = appendArchiveEntries(agentPath, added);
+      saveOffsets(agentPath, offsets);
+      return r;
+    }
     if (newestDay && newestDay >= newestTranscript) {
       for (const [f, size] of sizes) offsets.set(f, size); // archive already current: no parsing
+      saveOffsets(agentPath, offsets);
       return { daysWritten: 0 };
     }
-    if (!newestDay) return fullSyncArchive(agentPath, jsonlFiles, offsets); // no archive yet: build it once
+    if (!newestDay) { const r = fullSyncArchive(agentPath, jsonlFiles, offsets); saveOffsets(agentPath, offsets); return r; } // no archive yet: build it once
     // v1.194.11: the archive exists but is behind (the agent kept running while the app was closed).
     // A full rebuild re-read EVERY transcript on the main thread (Security: 317 files, 624 MB, 3.6 s;
     // stall-watch 11 Dec: archiveSync stalls up to 7.2 s). Only transcripts written after the newest
@@ -1362,7 +1380,9 @@ function syncArchive(agentPath, sessionCwd) {
       for (const e of entries) if (Date.parse(e.timestamp) > newestDay) added.push(e);
       offsets.set(f, newOffset);
     }
-    return appendArchiveEntries(agentPath, added);
+    const r = appendArchiveEntries(agentPath, added);
+    saveOffsets(agentPath, offsets);
+    return r;
   }
 
   // Later calls: only the appended bytes.
@@ -1383,7 +1403,38 @@ function syncArchive(agentPath, sessionCwd) {
     for (const e of entries) added.push(e);
     offsets.set(f, newOffset);
   }
-  return appendArchiveEntries(agentPath, added);
+  const r = appendArchiveEntries(agentPath, added);
+  saveOffsets(agentPath, offsets);
+  return r;
+}
+
+// v1.194.13: each agent's consumed byte offsets, saved after every change (sessions\.offsets.json, keyed by transcript
+// file name), so the first pass after a restart resumes exactly. Missing or unreadable file = the mtime rule above.
+const savedOffsetsSig = new Map(); // agentPath -> JSON last written
+function offsetsFilePath(agentPath) { return path.join(agentPath, "sessions", ".offsets.json"); }
+function loadStoredOffsets(agentPath) {
+  try {
+    const j = readJsonFile(offsetsFilePath(agentPath));
+    if (!j || j.version !== 1 || !j.files || typeof j.files !== "object") return null;
+    const m = new Map();
+    for (const [k, v] of Object.entries(j.files)) if (Number.isFinite(v) && v >= 0) m.set(k, v);
+    return m;
+  } catch (e) {
+    return null;
+  }
+}
+function saveOffsets(agentPath, offsets) {
+  const files = {};
+  for (const [f, off] of offsets) files[path.basename(f)] = off;
+  const text = JSON.stringify({ version: 1, files });
+  if (savedOffsetsSig.get(agentPath) === text) return; // unchanged: no write
+  const file = offsetsFilePath(agentPath);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = file + ".tmp";
+    withFsRetry(() => { fs.writeFileSync(tmp, text, "utf-8"); fs.renameSync(tmp, file); });
+    savedOffsetsSig.set(agentPath, text);
+  } catch (e) { /* best effort: without it the next start falls back to the mtime rule */ }
 }
 
 // Append entries to their day files (creating a day file that does not exist yet).
