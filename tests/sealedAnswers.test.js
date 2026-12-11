@@ -3,7 +3,7 @@
 "use strict";
 const fs = require("fs"), path = require("path"), os = require("os"), assert = require("assert"), cp = require("child_process");
 const S = require("../src/sealedAnswers");
-let fails = 0; const queue = [];
+let fails = 0, skipped = 0; const queue = [];
 const t = (name, fn) => queue.push([name, fn]);
 // every temp folder is removed when the process ends: they hold seal.key.enc, a name the NAS ransomware monitor
 // flags if TEMP points into a folder that is mirrored to the NAS (5 Dec 2026: 12 false "ransomware" files)
@@ -142,8 +142,7 @@ t("v2 caller (--as): asker and listed agents pass (any case), others fail; v1: o
 
 // ---- Python verifier (ask_iddo.py verify / show / list --answered), end to end on temp folders ----
 const pyCase = (name, fn) => t("py: " + name, () => {
-  if (!fs.existsSync(TOOL)) { console.log("     (skipped: " + TOOL + " not found; set SHARED_TOOLS_DIR)"); return; }
-  if (!fs.existsSync(TOOL)) { console.log("     (skipped: " + TOOL + " not found; set SHARED_TOOLS_DIR)"); return; }
+  if (!fs.existsSync(TOOL)) throw Object.assign(new Error(TOOL + " not found; set SHARED_TOOLS_DIR"), { skip: true });
   const m = mk(); fs.mkdirSync(path.join(m.q, "answered"), { recursive: true });
   const env = { OPEN_QUESTIONS_DIR: m.q, AGENT_DESKTOP_SEALED_DIR: "/nonexistent-attacker-dir", PUBDIR: m.dir }; m.sealer.publicInfo();
   fn(m, env);
@@ -291,13 +290,17 @@ pyCase("1.194.4 LOW-2/3: Python normaliser drops unpaired surrogates like JS; --
   assert.strictEqual(S.verify(rec.seal, rec, pubOf(m.sealer), { now: NOW + 1000, as: "straße" }).ok, true);
 });
 pyCase("1.194.4 LOW-5: add --also-to uses the shared normaliser (clean + dedupe, THEN cap at 5)", (m, env) => {
-  const r = py(["add", "--agent", "Software Engineering", "--question", "low5 check", "--also-to", "SEO,S­EO,A,B,C,D,software engineering"], Object.assign({}, env, { PUBDIR: "" }));
+  // ask_iddo.py add only accepts --also-to names that match ONE agent folder (CLAUDE.md + .claude-session),
+  // so the add runs against a temp workspace (WS_WORKSPACE_ROOT) that holds exactly these agent folders.
+  const ws = path.join(m.dir, "ws");
+  for (const n of ["SEO", "A", "B", "C", "D", "Software Engineering"]) { fs.mkdirSync(path.join(ws, n, ".claude-session"), { recursive: true }); fs.writeFileSync(path.join(ws, n, "CLAUDE.md"), "test"); }
+  const r = py(["add", "--agent", "Software Engineering", "--question", "low5 check", "--also-to", "SEO,S­EO,A,B,C,D,software engineering"], Object.assign({}, env, { PUBDIR: "", WS_WORKSPACE_ROOT: ws }));
   assert.strictEqual(r.status, 0, r.stderr); const id = r.stdout.trim().split(/\s+/).pop();
   const d = JSON.parse(fs.readFileSync(path.join(m.q, id + ".json"), "utf8")); assert.deepStrictEqual(d.also_to, ["SEO", "A", "B", "C", "D"]);
 });
 pyCase("unknown / malformed id",(m, env) => { assert.strictEqual(py(["verify", "20261101-000000-0000"], env).status, 2); assert.strictEqual(py(["verify", "../../x"], env).status, 2); });
 
 (async () => {
-  for (const [name, fn] of queue) { try { await fn(); console.log("ok   - " + name); } catch (e) { fails++; console.log("FAIL - " + name + "\n" + (e && e.stack || e)); } }
-  console.log(fails ? fails + " FAILED" : "all " + queue.length + " passed"); process.exit(fails ? 1 : 0);
+  for (const [name, fn] of queue) { try { await fn(); console.log("ok   - " + name); } catch (e) { if (e && e.skip) { skipped++; console.log("SKIP - " + name + " (" + e.message + ")"); continue; } fails++; console.log("FAIL - " + name + "\n" + (e && e.stack || e)); } }
+  console.log(fails ? fails + " FAILED" : skipped ? (queue.length - skipped) + " passed, " + skipped + " SKIPPED (Python cases need SHARED_TOOLS_DIR)" : "all " + queue.length + " passed"); process.exit(fails ? 1 : 0);
 })();

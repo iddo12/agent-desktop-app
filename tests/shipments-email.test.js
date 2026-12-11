@@ -27,7 +27,9 @@ t("numeric dates read as day/month unless the first part exceeds 12", () => {
   assert.strictEqual(E.parseDateText("08/10/2026").slice(0, 10), "2026-10-08");
   assert.strictEqual(E.parseDateText("10/25/2026").slice(0, 10), "2026-10-25");
   assert.strictEqual(E.parseDateText("2026-10-12").slice(0, 10), "2026-10-12");
-  assert.strictEqual(E.parseDateText("Monday, October 12").slice(0, 10), "2026-10-12");
+  // a year-less date takes its year from `ref`; pinned so the test does not roll to 2027 once 12 Oct is > 60 days ago (failed from 11 Dec 2026)
+  assert.strictEqual(E.parseDateText("Monday, October 12", Date.UTC(2026, 9, 5)).slice(0, 10), "2026-10-12");
+  assert.strictEqual(E.parseDateText("Monday, October 12", Date.UTC(2026, 11, 11, 13)).slice(0, 10), "2027-10-12", "more than 60 days past: next year");
   assert.strictEqual(E.parseDateText("12 Oct 2026").slice(0, 10), "2026-10-12");
   assert.strictEqual(E.parseDateText("Oct 12, 2026").slice(0, 10), "2026-10-12");
   assert.strictEqual(E.parseDateText("no date here"), null);
