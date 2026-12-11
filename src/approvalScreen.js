@@ -122,12 +122,36 @@ function frameRows(longText, l, i) {
   const u = String(longText || "").replace(/\u0001/g, "").replace(RULE_ROW, "$1" + RULE).replace(SOLID_ROW, "$1").replace(GUT_LEAD, "$1").replace(GUT_TRAIL, "");
   const seg = u.split(RULE)[k];
   if (seg === undefined) return null;
-  return seg.split(/\r?\n|\r/).map(ws1).filter((r) => r !== "");
+  // QA 1.194.10 re-check (CLI 2.1.341, real 80-col captures): the CLI may draw the break space at the START of the next row (" │  http..."),
+  // and trimming hid it. Remember which rows are indented more than the frame's usual gutter space: at such a break the card must have a space.
+  const raw = seg.split(/\r?\n|\r/).filter((r) => ws1(r) !== "");
+  const lead = raw.map((r) => /^[ \t]*/.exec(r)[0].length);
+  const base = Math.min(...lead);
+  const rows = raw.map(ws1);
+  rows.extra = lead.map((n) => n > base);
+  return rows;
+}
+// v1.194.10 (Security, 2026-12-11, QA LOW-3): a row break with NO space in the card was accepted anywhere, so a card "rm -rf ./build" answered
+// a screen "rm -rf ." / "/build" (a real space drawn at the break). Real CLI captures (80 columns, 2.1.323): the dialog WORD-wraps; it breaks
+// inside a word only when that word is longer than a whole row (a hard break), and a space at the break is not drawn distinguishably from
+// padding. So a break with no space is accepted only when the card's word around it is longer than the widest framed row (or runs to the
+// end of a cut card, whose last word may be clipped) AND the row before the break is (nearly) full: a hard break fills its row (the real
+// capture shows 75 and 76 of 76 columns, so 2 columns of slack). A short word split by a break means the screen had a space there.
+function breakInWord(card, p, maxRow, prefix, prevLen) {
+  if (prevLen < maxRow - 2) return false;
+  const s = card.lastIndexOf(" ", p - 1) + 1;
+  let e = card.indexOf(" ", p);
+  if (e < 0) e = card.length;
+  if (prefix && e === card.length) return true;
+  return e - s > maxRow;
 }
 function rowsFit(rows, card, prefix) {
   let p = 0;
+  const maxRow = Math.max(0, ...rows.map((x) => x.length));
   for (let r = 0; r < rows.length; r++) {
     if (r > 0 && card[p] === " ") p++;                   // a row break may stand for the one space the card has there
+    else if (r > 0 && rows.extra && rows.extra[r] && !(prefix && p >= card.length)) return false;   // the screen drew a space at the start of this row; the card has none (a cut card that ended at the break has nothing left to check: QA LOW-4)
+    else if (r > 0 && p > 0 && p < card.length && !breakInWord(card, p, maxRow, prefix, rows[r - 1].length)) return false;
     if (prefix && p >= card.length) return true;
     const row = rows[r];
     if (card.startsWith(row, p)) { p += row.length; continue; }

@@ -3609,18 +3609,18 @@ const approvalPending = new Map();      // agentPath -> { needs, since }
 // v1.153.0 APPROVALS POP-UP: shown after 2 s of waiting (the 90 s rule below now only governs the Haiku auto-restart and the log line)
 const APPROVAL_SHOW_MS = 2 * 1000;
 let approvalsLastKey = "";
+const approvalAccept = approvalScan.makeAgentAccept((p) => fs.existsSync(p), (p) => sessionCwdPath(p)); // v1.194.15
 async function checkApprovalBlocked() {
   const now = Date.now();
   // Scans the daemon's job files, NOT ptySessions: an agent whose tab was never opened has no attach client, and the
   // first version (ptySessions only) never saw the two hung agents after an app restart.
   const jobsDir = path.join(require("os").homedir(), ".claude", "jobs");
-  const states = approvalScan.collectAgentJobStates(jobsDir, now, approvalScanCache, (st) => {
-    if (!st.cwd || !/\.claude-session$/i.test(st.cwd)) return null; // only the fleet's agent sessions
-    const ap = path.dirname(st.cwd);
-    if (!fs.existsSync(ap) || sessionCwdPath(ap) !== st.cwd) return null;
-    return ap;
-  });
+  stallWatch.mark("approvalScan jobs");
+  // v1.194.15: one existsSync per agent folder per minute, not one per job file every 3 s (~190 sync checks on
+  // Dropbox paths per tick; stall watch 11 Dec: this timer froze the main thread 0.4-0.9 s, 12 times)
+  const states = approvalScan.collectAgentJobStates(jobsDir, now, approvalScanCache, (st) => approvalAccept(st, now));
   if (!states) return;
+  stallWatch.mark("approvalScan decide");
   // v1.77.3: decide per agent AFTER the whole scan; a stale non-blocked job file must not reset the 90 s waiting timer of a blocked one
   for (const [agentPath, entry] of states) {
     const st = entry.blocked;
@@ -3633,6 +3633,7 @@ async function checkApprovalBlocked() {
     // (newest transcript file by mtime, not listConversations(): that returns [] for a session whose only human turn is a
     // handoff prompt, which is exactly the kind of session that hangs)
     try {
+      stallWatch.mark("approvalScan transcripts");
       const pdir = path.join(require("os").homedir(), ".claude", "projects", encodeProjectPath(st.cwd));
       let best = null, bestT = 0;
       for (const fn of fs.readdirSync(pdir)) { if (!/\.jsonl$/.test(fn)) continue; const t = fs.statSync(path.join(pdir, fn)).mtimeMs; if (t > bestT) { bestT = t; best = fn; } }
@@ -3664,7 +3665,9 @@ async function checkApprovalBlocked() {
       catch (e) { logStuckWatchdog(`approval-blocked: ${agentPath} - restart failed: ${e.message}`); }
     }
   }
+  stallWatch.mark("approvalScan notify");
   notifyApprovalsChanged();
+  stallWatch.mark("approvalScan toasts");
   try { approvalWaitAlerts(now); } catch (e) { logStuckWatchdog("approval-toast: " + (e && e.message)); }
   try { if (phonePush) phonePush.onScan(approvalPending, states, now); } catch (e) { logStuckWatchdog("phone-push: " + (e && e.message)); }   // v1.164.0
 }
