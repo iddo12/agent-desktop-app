@@ -241,7 +241,9 @@ function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, tes
     // v1.192.1: once per message, when it has to wait for an agent's own (outside) session: a toast that stays until dismissed + the audit event
     notifyWaiting: (peer, q) => {
       try {
-        if (Notification && Notification.isSupported()) new Notification({ title: DS.fill("IRIS message waiting for %a's own session", { a: q.agent }), body: `${personOf(peer)}'s message for ${q.agent} waits until ${q.agent}'s own Claude session picks it up. It was NOT typed into an Agent Desktop copy.`.slice(0, 200), timeoutType: "never" }).show();
+        // Iddo 2026-12-09: no pop-up for this (annoying); the audit event and the queue stay. Set to true to bring the toast back.
+        const SHOW_WAITING_TOAST = false;
+        if (SHOW_WAITING_TOAST && Notification && Notification.isSupported()) new Notification({ title: DS.fill("IRIS message waiting for %a's own session", { a: q.agent }), body: `${personOf(peer)}'s message for ${q.agent} waits until ${q.agent}'s own Claude session picks it up. It was NOT typed into an Agent Desktop copy.`.slice(0, 200), timeoutType: "never" }).show();
       } catch (e) { /* cosmetic */ }
     },
     notifyChat: (peer, msg) => {
