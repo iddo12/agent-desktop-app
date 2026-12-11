@@ -12,10 +12,11 @@
 "use strict";
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 
+const USAGE_RX = /\((\d+) of (\d+) this hour\)\. Send it\?/, USAGE_STRIP = /\(\d+ of \d+ this hour\)\. Send it\?/;
 const AGENT = "IRIS", MAX_OPEN = 5, RAISE_STEP = 10, ID_RX = /^[\w-]+$/;
 const L_APPROVE = "Approve", L_DISCARD = "Discard";
 const raiseLabel = (n) => `Approve and raise cap to ${n}`;
-const clip = (t, n) => { const s = String(t == null ? "" : t).replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]+/g, " ").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+const clip = (t, n) => { const s = String(t == null ? "" : t).replace(/[()]/g, "|").replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]+/g, " ").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 
 // What the card says, built only from the pending item + the usage numbers. Deterministic so a click can re-derive it.
 // info = { peerName, used, cap, held (how many cap-held replies wait now) }. Question <= 500 chars, one "?", as THYRA's writer rules want.
@@ -34,6 +35,7 @@ function idNow(now) { const d = new Date(now), p = (n, w) => String(n).padStart(
 function readAsk(file) { try { return JSON.parse(fs.readFileSync(file, "utf-8").replace(/^﻿/, "")); } catch (e) { return null; } }
 function writeAtomic(file, obj) { const tmp = file + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(obj, null, 1)); fs.renameSync(tmp, file); }
 function archive(dir, id, patch) {
+  if (!ID_RX.test(String(id))) throw new Error("bad id");
   const src = path.join(dir, id + ".json"), d = readAsk(src);
   try { fs.mkdirSync(path.join(dir, "answered"), { recursive: true }); } catch (e) { /* exists */ }
   if (d && patch) writeAtomic(src, Object.assign(d, patch));
@@ -45,7 +47,8 @@ function ourCards(dir) {
   for (const f of names) {
     if (!/^[\w.-]+\.json$/.test(f)) continue;
     const d = readAsk(path.join(dir, f));
-    if (d && d.id && d.agent === AGENT && d.iris_held && typeof d.iris_held.sendId === "string") out.push(d);
+    // the id must be the file's own name (never a value from the body: archive() builds a path from it)
+    if (d && typeof d.id === "string" && ID_RX.test(d.id) && f === d.id + ".json" && d.agent === AGENT && d.iris_held && typeof d.iris_held.sendId === "string") out.push(d);
   }
   return out;
 }
@@ -62,15 +65,16 @@ function sync(dir, svc, now) {
   }
   const genuine = (c) => {
     const p = byId.get(c.iris_held.sendId); if (!p) return false;
-    const m = /\((\d+) of (\d+) this hour\)/.exec(String(c.question)); if (!m || +m[2] !== svc.autoPerHour()) return false;
+    const m = USAGE_RX.exec(String(c.question)); if (!m || +m[2] !== svc.autoPerHour()) return false;
     const peer = svc._peer ? svc._peer(p.peerId) : null, f = cardFor(p, { peerName: (peer && peer.name) || p.peerId, used: +m[1], cap: +m[2], held: 0 });
     const strip = (x) => String(x || "").replace(/^\d+ more held repl(?:y|ies) waiting\. /, "");
-    return f.question.replace(/\(\d+ of \d+ this hour\)/, "()") === String(c.question).replace(/\(\d+ of \d+ this hour\)/, "()") && JSON.stringify(f.quick) === JSON.stringify(c.quick) && strip(f.context) === strip(c.context);
+    return f.question.replace(USAGE_STRIP, "()") === String(c.question).replace(USAGE_STRIP, "()") && JSON.stringify(f.quick) === JSON.stringify(c.quick) && strip(f.context) === strip(c.context);
   };
   const have = new Set(cards.filter(genuine).map((c) => c.iris_held.sendId));
   // a card that points at a held reply but is not what IRIS would write (forged or stale after a cap change) is withdrawn so the real one can take its place
   for (const c of cards) if (byId.has(c.iris_held.sendId) && !genuine(c)) { try { archive(dir, c.id, { resolved_by: "iris-held-auto", resolved_at: new Date(t).toISOString() }); res.withdrawn++; } catch (e) { /* next sync */ } }
-  for (const k of Object.keys(svc.state.heldCarded || {})) if (!have.has(k) && cards.some((c) => c.iris_held.sendId === k && !genuine(c))) delete svc.state.heldCarded[k];
+  const stale = (c) => { const m = USAGE_RX.exec(String(c.question)); return !!m && +m[2] !== svc.autoPerHour(); };   // made under an older cap: IRIS rewrites it
+  for (const k of Object.keys(svc.state.heldCarded || {})) if (!have.has(k) && cards.some((c) => c.iris_held.sendId === k && stale(c))) delete svc.state.heldCarded[k];
   let open = have.size;
   const carded = svc.state.heldCarded = svc.state.heldCarded || {};
   for (const k of Object.keys(carded)) if (!byId.has(k)) delete carded[k];
@@ -102,12 +106,12 @@ function answer(deps, req) {
   const item = svc.pendingSends.find((p) => p.env && p.env.id === sendId && p.held === "cap");
   if (!item) { try { archive(dir, id, { resolved_by: "iris-held-auto", resolved_at: new Date().toISOString() }); } catch (e) { /* ignore */ } return { ok: false, error: "that reply is no longer held (sent or discarded in the Links tab)" }; }
   // rule 2: the file must say exactly what the real pending send would make it say, with the numbers the card was made with
-  const m = /\((\d+) of (\d+) this hour\)/.exec(String(cur.question)), live = svc.autoPerHour();
+  const m = USAGE_RX.exec(String(cur.question)), live = svc.autoPerHour();
   const cap0 = m ? +m[2] : 0, used0 = m ? Math.min(+m[1], live) : 0;   // the cap must be the LIVE one (a forged "5 of 99" is refused); used is only informational
   if (cap0 !== live) return { ok: false, error: "the card does not match the held reply (the cap changed); it was not acted on" };
   const peer = svc._peer ? svc._peer(item.peerId) : null;
   const first = cardFor(item, { peerName: (peer && peer.name) || item.peerId, used: used0, cap: cap0, held: 0 });
-  const stem = (q) => String(q).replace(/\(\d+ of \d+ this hour\)/, "()");
+  const stem = (q) => String(q).replace(USAGE_STRIP, "()");
   const sameQ = stem(first.question) === stem(cur.question) && JSON.stringify(first.quick) === JSON.stringify(cur.quick) ;
   const strip = (c) => String(c || "").replace(/^\d+ more held repl(?:y|ies) waiting\. /, "");
   const ctxOk = strip(cur.context) === strip(first.context);

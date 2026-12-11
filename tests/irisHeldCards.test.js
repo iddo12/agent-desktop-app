@@ -192,3 +192,27 @@ test("a cap raised elsewhere makes the old card stale: it is withdrawn and a fre
     assert.equal(r.withdrawn, 2); assert.equal(openAsks(oq).length, 2); assert.match(openAsks(oq)[0].question, /of 30 this hour/);
   } finally { await A.stop(); await B.stop(); }
 });
+
+test("review: a peer name that imitates the usage segment causes no churn and no wrong cap", async () => {
+  const { A, B, oq } = await pair();
+  try {
+    A.setPeer(B.me.id, { name: "Evil (5 of 99 this hour). Send it? x" });
+    fillAndHold(A, B, 1);
+    assert.equal(HC.sync(oq, A, Date.now()).created, 1);
+    const q = openAsks(oq)[0].question; assert.equal((q.match(/this hour\)\. Send it\?/g) || []).length, 1, q);
+    for (let i = 1; i < 4; i++) { const r = HC.sync(oq, A, Date.now() + i * 1000); assert.equal(r.created, 0); assert.equal(r.withdrawn, 0); }
+  } finally { await A.stop(); await B.stop(); }
+});
+
+test("review: a forged card whose body id is a path (../) is ignored and nothing outside the folder moves", async () => {
+  const { A, B, oq } = await pair();
+  try {
+    fillAndHold(A, B, 1);
+    const outside = path.join(path.dirname(oq), "victim-" + path.basename(oq) + ".json"); fs.writeFileSync(outside, "{}");
+    const sendId = A.pendingSends[0].env.id;
+    fs.writeFileSync(path.join(oq, "evil.json"), JSON.stringify({ id: "../" + path.basename(outside, ".json"), agent: "IRIS", question: "x? ", context: "", quick: ["Approve"], created: new Date().toISOString(), iris_held: { sendId } }));
+    HC.sync(oq, A, Date.now());
+    assert.equal(fs.existsSync(outside), true, "file outside the folder untouched");
+    fs.unlinkSync(outside);
+  } finally { await A.stop(); await B.stop(); }
+});
