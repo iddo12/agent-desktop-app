@@ -5649,6 +5649,16 @@ ipcMain.handle("dock-asks-list", (event) => {
 let dockAskSeq = 0;
 ipcMain.handle("dock-ask-answer", async (event, req) => {
   if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
+  // v1.196.0 an IRIS held-reply card is answered by IRIS itself (approve / discard / raise the cap), never typed into an agent chat (src/iris/heldCards.js)
+  try {
+    const cur = req && typeof req.id === "string" ? dockAsks.readOne(openQuestionsDir(), req.id) : null;
+    if (cur && cur.iris_held) {
+      if (!irisSvc || !irisSvc.answerHeldCard) return { ok: false, error: "IRIS is not running" };
+      const rr = irisSvc.answerHeldCard({ check: dockAsks.checkAnswer }, { id: req.id, label: req.label, shown: req.shown });
+      if (rr.ok) { try { notifyApprovalsChanged(true); } catch (e) { /* list refreshes by itself */ } try { irisSvc.syncHeldCards(); } catch (e) { /* next sync */ } }
+      return rr;
+    }
+  } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
   const r = await dockAsks.answerFromDock({
     readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
     deliver: (d) => new Promise((resolve) => {
@@ -5663,6 +5673,7 @@ ipcMain.handle("dock-ask-answer", async (event, req) => {
   return r;
 });
 ipcMain.handle("dock-ask-reply", async (event, req) => {   // v1.155.0 free-text reply typed in the dock: delivered like an answer, the ask closes unless keep
+  try { const c0 = req && typeof req.id === "string" ? dockAsks.readOne(openQuestionsDir(), req.id) : null; if (c0 && c0.iris_held) return { ok: false, error: "IRIS is not an agent you can type to: choose Approve or Discard" }; } catch (e) { /* normal path */ }
   if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
   const r = await dockAsks.replyFromDock({
     readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
@@ -5695,6 +5706,7 @@ ipcMain.handle("owner-activity", (event, agentPath) => {   // v1.155.0 the owner
 });
 ipcMain.handle("dock-ask-dismiss", (event, req) => {
   if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
+  try { const c0 = req && typeof req.id === "string" ? dockAsks.readOne(openQuestionsDir(), req.id) : null; if (c0 && c0.iris_held) return { ok: false, error: "Choose Approve or Discard: this held reply is also in the IRIS Links tab" }; } catch (e) { /* normal path */ }
   const r = dockAsks.dismissFromDock({
     readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
     resolve: (id) => { const dir = openQuestionsDir(); fs.mkdirSync(path.join(dir, "answered"), { recursive: true }); fs.renameSync(path.join(dir, id + ".json"), path.join(dir, "answered", id + ".json")); return true; },   // no seal, nothing typed
@@ -6321,6 +6333,7 @@ function startIrisIfAllowed() {
       getMainWindow: () => mainWindow,
       log: (line) => logStuckWatchdog(line),
       testMode: testMode.TEST_MODE,
+      openQuestionsDir,   // v1.196.0 held replies get THYRA cards
     });
   } catch (e) {
     console.error("iris failed to load:", e);

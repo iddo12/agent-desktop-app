@@ -139,6 +139,7 @@ function isPrivateHost(host) {
 
 // Agent messages per peer per rolling hour that may skip the human click once autoSend is on.
 const AUTO_SEND_PER_HOUR = 20;
+const AUTO_SEND_PER_HOUR_MAX = 100;   // v1.196.0: the owner can raise the hourly cap from the THYRA card (state.autoPerHour), never above this
 
 class IrisService {
   // opts: { dir, name, port, bindHost, protect, unprotect, deliver(peer, env, framed, inboxFile), log(line), now(),
@@ -348,8 +349,9 @@ class IrisService {
       })),      outbox: this.outbox.map((o) => ({ id: o.env.id, peer: o.peerId, status: o.status, tries: o.tries, lastError: o.lastError || null })),
       pendingSends: this.pendingSends.map((p) => ({
         id: p.env.id, peer: p.peerId, peerName: (this._peer(p.peerId) || {}).name || p.peerId,
-        type: p.env.type, text: p.env.text, replyTo: p.env.replyTo || null, queuedAt: p.queuedAt,
+        type: p.env.type, text: p.env.text, replyTo: p.env.replyTo || null, queuedAt: p.queuedAt, held: p.held === "cap" ? "cap" : "",
       })),
+      autoPerHour: this.autoPerHour(),
     };
   }
 
@@ -645,16 +647,16 @@ class IrisService {
     // on finding 1).
     // autoSend is not unlimited: at most AUTO_SEND_PER_HOUR agent messages per peer per rolling hour skip the
     // click, so two auto-sending agents cannot ping-pong all day (security review 2026-10-04); the rest wait.
-    let autoOk = false;
+    let autoOk = false, capHit = false;
     if (peer.autoSend && (replyTo || viaAgent)) {
       const cutoff = now - 3600 * 1000;
       this._autoTimes = this._autoTimes || {};
       const recent = (this._autoTimes[peer.id] || []).filter((t) => t > cutoff);
-      if (recent.length < AUTO_SEND_PER_HOUR) { recent.push(now); autoOk = true; }
+      if (recent.length < this.autoPerHour()) { recent.push(now); autoOk = true; } else capHit = true;
       this._autoTimes[peer.id] = recent;
     }
     if ((replyTo || viaAgent) && !autoOk) {
-      this.pendingSends.push({ peerId: peer.id, env, queuedAt: new Date(now).toISOString() });
+      this.pendingSends.push(Object.assign({ peerId: peer.id, env, queuedAt: new Date(now).toISOString() }, capHit ? { held: "cap" } : {}));
       this._recordLead(peer, env, "needs-approval");
       this._save();
       this._audit({ event: "send-pending-approval", peer: peer.id, id: env.id, type, hop, text });
@@ -734,10 +736,11 @@ class IrisService {
       if (recent.length < gw.LIMITS.directAutoPerHour) { recent.push(now); release = true; }
       this._autoDirect[peer.id] = recent;
     }
+    let capHit = false;
     if (!release && peer.autoSend) {
       this._autoTimes = this._autoTimes || {};
       const recent = (this._autoTimes[peer.id] || []).filter((t) => t > now - 3600 * 1000);
-      if (recent.length < AUTO_SEND_PER_HOUR) { recent.push(now); release = true; }
+      if (recent.length < this.autoPerHour()) { recent.push(now); release = true; } else capHit = true;
       this._autoTimes[peer.id] = recent;
     }
     const chatMsg = internal ? null : {
@@ -747,7 +750,7 @@ class IrisService {
     };
     if (chatMsg) this.chats.add(chatMsg);
     if (!release) {
-      this.pendingSends.push({ peerId: peer.id, env, queuedAt: new Date(now).toISOString() });
+      this.pendingSends.push(Object.assign({ peerId: peer.id, env, queuedAt: new Date(now).toISOString() }, capHit ? { held: "cap" } : {}));
       this._save();
       this._audit({ event: "send-pending-approval", peer: peer.id, id: env.id, type: env.type, hop, text, to: toAgent });
       this._changed("pending-sends");
@@ -984,6 +987,26 @@ class IrisService {
     q.lastReason = String(reason).slice(0, 60);
     this.chats.setStatus(q.envId, "not-delivered", reason);
     this._audit({ event: "direct-not-delivered", id: q.envId, peer: q.peerId, agent: q.agent, reason });
+  }
+
+  // v1.196.0 hourly auto-send cap: AUTO_SEND_PER_HOUR unless the owner raised it (THYRA card / Links tab). Only a person's click calls setAutoPerHour.
+  autoPerHour() { const n = this.state.autoPerHour; return Number.isInteger(n) && n >= 1 && n <= AUTO_SEND_PER_HOUR_MAX ? n : AUTO_SEND_PER_HOUR; }
+  // how many auto-sent messages this peer used in the rolling hour (the number on the held-reply card: "17 of 20 this hour")
+  autoUsage(peerId) {
+    const cutoff = this.now() - 3600 * 1000;
+    const used = ((this._autoTimes || {})[peerId] || []).filter((t) => t > cutoff).length;
+    return { used, cap: this.autoPerHour() };
+  }
+  // Raise (never lower here) the hourly cap; capped at AUTO_SEND_PER_HOUR_MAX. Returns the cap now in force.
+  raiseAutoPerHour(to) {
+    const n = Math.min(AUTO_SEND_PER_HOUR_MAX, Math.floor(Number(to)));
+    if (!Number.isFinite(n) || n <= this.autoPerHour()) return { ok: false, reason: "not-higher", cap: this.autoPerHour() };
+    const was = this.autoPerHour();
+    this.state.autoPerHour = n;
+    this._save();
+    this._audit({ event: "auto-cap-raised", from: was, to: n, by: "person-at-this-pc" });
+    this._changed("pending-sends");
+    return { ok: true, cap: n };
   }
 
   // A human in the Links tab reviewed a pending reply and let it go.

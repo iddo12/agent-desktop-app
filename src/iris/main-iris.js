@@ -167,7 +167,7 @@ function createDirectDelivery({ userData, listAgents, isSensitive, say, now, rou
 const { createSensitive } = require("./sensitive");
 const { isMainWindowCall } = require("./sender");
 
-function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, testMode, dialog, getLang, ownerName, outsideOwners, adRunning }) {
+function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, testMode, dialog, getLang, ownerName, outsideOwners, adRunning, openQuestionsDir }) {
   const say = typeof log === "function" ? log : () => {};
   const lang = () => { try { return (getLang && getLang()) || "en"; } catch (e) { return "en"; } };
   const dir = path.join(app.getPath("userData"), "iris");
@@ -268,9 +268,18 @@ function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, tes
   }
   if (!canProtect) say("iris: safeStorage unavailable - keys stored unencrypted in userData");
 
+  // v1.196.0 held replies (cap reached) get a THYRA card each: written/withdrawn on every pending-sends change, 20 s after start and once a minute
+  // (a card slot frees when an open card is answered)
+  const heldCards = require("./heldCards");
+  const syncHeld = () => { try { if (typeof openQuestionsDir === "function") heldCards.sync(openQuestionsDir(), svc, Date.now()); } catch (e) { say(`iris held cards: ${e.message}`); } };
+  svc.syncHeldCards = syncHeld;
+  svc.answerHeldCard = (deps, req) => heldCards.answer(Object.assign({ dir: typeof openQuestionsDir === "function" ? openQuestionsDir() : null, svc }, deps), req);
+  const heldFirst = setTimeout(syncHeld, 20000); if (heldFirst.unref) heldFirst.unref();
+  const heldTimer = setInterval(syncHeld, 60000); if (heldTimer.unref) heldTimer.unref();
   svc.onChange((what) => {
     push("iris-changed", {});
     if (what === "pending-sends") {
+      syncHeld();
       try {
         const n = svc.status().pendingSends.length;
         if (n && Notification && Notification.isSupported()) {
