@@ -64,17 +64,28 @@ function invalidateAgentCache(sessionCwd) {
 }
 function pruneStatCaches(now) {
   if (statCache.size < 4000 && dirCache.size < 400) return;
-  for (const [k, v] of statCache) if (now - v.at > STAT_TTL_MS) statCache.delete(k);
+  for (const [k, v] of statCache) if (now - v.at > statTtlFor(v, now)) statCache.delete(k);   // v1.194.16: cold entries keep their minute
   for (const [k, v] of dirCache) if (now - v.at > DIR_TTL_MS) dirCache.delete(k);
+}
+// v1.194.16: a transcript last written more than COLD_AGE_MS ago is re-stat'ed once a minute, not every 4 s. The 10 s
+// overview poll stat'ed every transcript of every agent (Security 628, Specs 440, SE 432 files: 25-30 ms per agent,
+// 150-240 ms per poll, 0.5-1.2 s under disk load; stall watch 11 Dec: 18 ipc:get-agent-overview stalls). A conversation
+// resumed from an old transcript is therefore seen up to COLD_TTL_MS late; the live one (written recently) is not affected,
+// and invalidateAgentCache() still drops everything at once. Off when a test shortens STAT_TTL_MS.
+const COLD_AGE_MS = 6 * 3600 * 1000;
+const COLD_TTL_MS = 60 * 1000;
+// each entry gets up to 30 s of jitter so ~3,000 cold entries do not all expire in the same poll (bench: 219 ms spike)
+function statTtlFor(hit, now) {
+  return STAT_TTL_MS >= 4000 && now - hit.st.mtimeMs > COLD_AGE_MS ? Math.max(COLD_TTL_MS + (hit.jit || 0), STAT_TTL_MS) : STAT_TTL_MS;
 }
 function cachedStat(file) {
   const now = Date.now();
   const hit = statCache.get(file);
-  if (hit && now - hit.at < STAT_TTL_MS) return hit.st;
+  if (hit && now >= hit.at && now - hit.at < statTtlFor(hit, now)) return hit.st;   // now >= at: a clock stepped back re-stats
   const s = fs.statSync(file);
   const st = { size: s.size, mtimeMs: s.mtimeMs, ino: s.ino };
   pruneStatCaches(now);
-  statCache.set(file, { at: now, st });
+  statCache.set(file, { at: now, st, jit: Math.floor(Math.random() * 30000) });
   return st;
 }
 function cachedJsonlNames(dir) {

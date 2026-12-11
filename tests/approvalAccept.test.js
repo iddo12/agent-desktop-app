@@ -31,4 +31,11 @@ assert.ok(calls <= 2, "cached within the minute: " + calls + " checks for 3,800 
 exists.delete(A); exists.add(GONE);
 assert.strictEqual(accept({ cwd: cwd(A) }, t0 + 61000), null, "a deleted agent folder drops out after the minute");
 assert.strictEqual(accept({ cwd: cwd(GONE) }, t0 + 61000), GONE, "a new agent folder is picked up after the minute");
+
+// v1.194.16 (QA 1.194.15 LOW-1): a clock stepped back does not stretch a cached answer past the minute
+calls = 0;
+const back = makeAgentAccept(() => { calls++; return false; }, (p) => path.join(p, '.claude-session'));
+assert.strictEqual(back({ cwd: cwd(A) }, t0 + 3600000), null);
+assert.strictEqual(back({ cwd: cwd(A) }, t0), null);
+assert.strictEqual(calls, 2, 'a clock stepped back re-checks at once');
 console.log("approvalAccept.test.js: all assertions passed");

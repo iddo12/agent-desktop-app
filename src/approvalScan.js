@@ -57,7 +57,7 @@ function makeAgentAccept(existsSync, sessionCwdPath, ttlMs = 60 * 1000) {
   return (st, now) => {
     if (!st || !st.cwd || !/\.claude-session$/i.test(st.cwd)) return null; // only the fleet's agent sessions
     const c = cache.get(st.cwd);
-    if (c && now - c.at < ttlMs) return c.ap;
+    if (c && now >= c.at && now - c.at < ttlMs) return c.ap;   // v1.194.16 (QA 1.194.15 LOW-1): a clock stepped back re-checks
     const dir = path.dirname(st.cwd);
     const ap = existsSync(dir) && sessionCwdPath(dir) === st.cwd ? dir : null;
     cache.set(st.cwd, { at: now, ap });
