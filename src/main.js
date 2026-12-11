@@ -4565,7 +4565,9 @@ ipcMain.handle("close-duplicate-copies", async (_e, req) => {
 if (testMode.TEST_MODE) {
   setInterval(() => {
     if (!readFakeCopies()) return;
-    const { shell, spawnEnv } = dupSpawn();
+    // A sandbox may have no Claude Code: this throw was uncaught and popped Electron's error dialog on Iddo's screen every 20 s (11 Dec).
+    let shell, spawnEnv;
+    try { ({ shell, spawnEnv } = dupSpawn()); } catch (e) { logStuckWatchdog(`fake-copies sweep skipped: ${e.message}`); return; }
     let agents = []; try { agents = listAgents().filter((a) => !a.paused); } catch (e) { return; }
     stopEmptyDuplicateAgents(shell, spawnEnv, agents).catch((e) => logStuckWatchdog(`fake-copies sweep failed: ${e.message}`));
   }, 20 * 1000).unref();
