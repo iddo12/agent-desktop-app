@@ -35,7 +35,17 @@ fs.appendFileSync(newF, line(new Date(t0 + 180000).toISOString(), "assistant", "
 fs.utimesSync(newF, new Date(t0 + 180000), new Date(t0 + 180000));
 const before = fs.readFileSync(dayFile, "utf8");
 
+// v1.194.14 (QA test-gap note): spy on reads of the old transcript itself; the OLD-ONE count alone would pass even if
+// it were re-read, because the timestamp filter drops its entries anyway
+let oldReads = 0;
+const realOpen = fs.openSync, realReadFile = fs.readFileSync, realStream = fs.createReadStream;
+const isOld = (p) => path.resolve(String(p)) === path.resolve(oldF);
+fs.openSync = function (p) { if (isOld(p)) oldReads++; return realOpen.apply(fs, arguments); };
+fs.readFileSync = function (p) { if (isOld(p)) oldReads++; return realReadFile.apply(fs, arguments); };
+fs.createReadStream = function (p) { if (isOld(p)) oldReads++; return realStream.apply(fs, arguments); };
 A.syncArchive(agentPath, cwd);
+fs.openSync = realOpen; fs.readFileSync = realReadFile; fs.createReadStream = realStream;
+assert.strictEqual(oldReads, 0, "the old transcript (older than the archive) is not opened at all");
 let md = fs.readFileSync(dayFile, "utf8");
 assert.ok(md.startsWith(before), "first pass appends; it does not rewrite the day file");
 assert.strictEqual((md.match(/NEW-ONE/g) || []).length, 1, "the missed entry is archived once");
