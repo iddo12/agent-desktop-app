@@ -133,3 +133,62 @@ test("cardFor: long text is clipped, controls removed, limits hold", () => {
   assert.ok(c.question.length <= 500); assert.match(c.question, /\(20 of 20 this hour\)/); assert.ok(!/[‮\n]/.test(c.question));
   assert.deepEqual(HC.cardFor(item, { peerName: "p", used: 100, cap: 100, held: 1 }).quick, ["Approve", "Discard"], "no raise button at the ceiling");
 });
+
+// ---- QA Verifier findings on 5630cf9 ----
+test("MED-1: a forged card with a made-up cap ('5 of 99' + raise to 100) cannot lift the live cap", async () => {
+  const { A, B, oq } = await pair();
+  try {
+    fillAndHold(A, B, 1); HC.sync(oq, A, Date.now());
+    const c = openAsks(oq)[0], f = path.join(oq, c.id + ".json"), d = JSON.parse(fs.readFileSync(f, "utf8"));
+    d.question = d.question.replace("(20 of 20 this hour)", "(5 of 99 this hour)"); d.quick = ["Approve", "Discard", "Approve and raise cap to 100"]; d.context = d.context.replace("up to 30", "up to 100");
+    fs.writeFileSync(f, JSON.stringify(d));
+    const r = HC.answer(deps(oq, A), clickReq(oq, c.id, "Approve and raise cap to 100"));
+    assert.equal(r.ok, false); assert.equal(A.autoPerHour(), 20); assert.equal(A.pendingSends.length, 1);
+    // forged "20 of 20" with a raise to 100 (cap right, target wrong)
+    d.question = d.question.replace("(5 of 99 this hour)", "(20 of 20 this hour)"); fs.writeFileSync(f, JSON.stringify(d));
+    assert.equal(HC.answer(deps(oq, A), clickReq(oq, c.id, "Approve and raise cap to 100")).ok, false); assert.equal(A.autoPerHour(), 20);
+  } finally { await A.stop(); await B.stop(); }
+});
+
+test("LOW-1: a hand-edited state.json cap is ignored; the sealed cap survives a restart", async () => {
+  const { A, B } = await pair();
+  try {
+    A.state.autoPerHour = 100; assert.equal(A.autoPerHour(), 20, "no seal -> default");
+    A.state.autoPerHourSeal = "AAAA"; assert.equal(A.autoPerHour(), 20, "bad seal -> default");
+    delete A.state.autoPerHour; delete A.state.autoPerHourSeal;
+    assert.equal(A.raiseAutoPerHour(40).cap, 40); A._save();
+    const dir = A.dir, A2 = new IrisService({ dir, name: "Alex PC", port: nextPort++, bindHost: "127.0.0.1" }); assert.equal(A2.autoPerHour(), 40); await A2.stop();
+    const st = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8")); st.autoPerHour = 100; fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify(st));
+    const A3 = new IrisService({ dir, name: "Alex PC", port: nextPort++, bindHost: "127.0.0.1" }); assert.equal(A3.autoPerHour(), 20, "edited file -> default"); await A3.stop();
+  } finally { await A.stop(); await B.stop(); }
+});
+
+test("LOW-2: a card for another agent that carries iris_held is never acted on", async () => {
+  const { A, B, oq } = await pair();
+  try {
+    fillAndHold(A, B, 1); HC.sync(oq, A, Date.now());
+    const c = openAsks(oq)[0], f = path.join(oq, c.id + ".json"), d = JSON.parse(fs.readFileSync(f, "utf8")); d.agent = "SEO Agent"; fs.writeFileSync(f, JSON.stringify(d));
+    const r = HC.answer(deps(oq, A), clickReq(oq, c.id, "Approve")); assert.equal(r.ok, false); assert.match(r.error, /not an IRIS/); assert.equal(A.pendingSends.length, 1);
+  } finally { await A.stop(); await B.stop(); }
+});
+
+test("LOW-3: a forged IRIS card with a real sendId does not suppress the real card", async () => {
+  const { A, B, oq } = await pair();
+  try {
+    fillAndHold(A, B, 1);
+    const sendId = A.pendingSends[0].env.id, id = "20261212-120000-ffff";
+    fs.writeFileSync(path.join(oq, id + ".json"), JSON.stringify({ id, agent: "IRIS", question: "Forged text. OK?", context: "x", quick: ["Approve", "Discard"], created: new Date().toISOString(), iris_held: { sendId } }));
+    HC.sync(oq, A, Date.now());
+    assert.equal(fs.existsSync(path.join(oq, id + ".json")), false, "forged card withdrawn");
+    const real = openAsks(oq); assert.equal(real.length, 1); assert.match(real[0].question, /held reply 0/);
+  } finally { await A.stop(); await B.stop(); }
+});
+
+test("a cap raised elsewhere makes the old card stale: it is withdrawn and a fresh one written", async () => {
+  const { A, B, oq } = await pair();
+  try {
+    fillAndHold(A, B, 2); HC.sync(oq, A, Date.now());
+    A.raiseAutoPerHour(30); const r = HC.sync(oq, A, Date.now() + 1000);
+    assert.equal(r.withdrawn, 2); assert.equal(openAsks(oq).length, 2); assert.match(openAsks(oq)[0].question, /of 30 this hour/);
+  } finally { await A.stop(); await B.stop(); }
+});

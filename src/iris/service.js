@@ -990,7 +990,14 @@ class IrisService {
   }
 
   // v1.196.0 hourly auto-send cap: AUTO_SEND_PER_HOUR unless the owner raised it (THYRA card / Links tab). Only a person's click calls setAutoPerHour.
-  autoPerHour() { const n = this.state.autoPerHour; return Number.isInteger(n) && n >= 1 && n <= AUTO_SEND_PER_HOUR_MAX ? n : AUTO_SEND_PER_HOUR; }
+  // The raised cap carries an HMAC made with this install's key (like a peer's seal): editing state.json by hand fails the check and the default 20 applies.
+  _capSeal(n) { return crypto.createHmac("sha256", this._sealKey()).update(`autoPerHour|${n}`).digest("base64"); }
+  autoPerHour() {
+    const n = this.state.autoPerHour, sl = this.state.autoPerHourSeal;
+    if (!(Number.isInteger(n) && n >= 1 && n <= AUTO_SEND_PER_HOUR_MAX) || typeof sl !== "string") return AUTO_SEND_PER_HOUR;
+    const want = Buffer.from(this._capSeal(n)), got = Buffer.from(sl);
+    return want.length === got.length && crypto.timingSafeEqual(want, got) ? n : AUTO_SEND_PER_HOUR;
+  }
   // how many auto-sent messages this peer used in the rolling hour (the number on the held-reply card: "17 of 20 this hour")
   autoUsage(peerId) {
     const cutoff = this.now() - 3600 * 1000;
@@ -1003,6 +1010,7 @@ class IrisService {
     if (!Number.isFinite(n) || n <= this.autoPerHour()) return { ok: false, reason: "not-higher", cap: this.autoPerHour() };
     const was = this.autoPerHour();
     this.state.autoPerHour = n;
+    this.state.autoPerHourSeal = this._capSeal(n);
     this._save();
     this._audit({ event: "auto-cap-raised", from: was, to: n, by: "person-at-this-pc" });
     this._changed("pending-sends");

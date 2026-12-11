@@ -60,7 +60,17 @@ function sync(dir, svc, now) {
   for (const c of cards) {
     if (!byId.has(c.iris_held.sendId)) { try { archive(dir, c.id, { resolved_by: "iris-held-auto", resolved_at: new Date(t).toISOString() }); res.withdrawn++; } catch (e) { /* retried next sync */ } }
   }
-  const have = new Set(cards.filter((c) => byId.has(c.iris_held.sendId)).map((c) => c.iris_held.sendId));
+  const genuine = (c) => {
+    const p = byId.get(c.iris_held.sendId); if (!p) return false;
+    const m = /\((\d+) of (\d+) this hour\)/.exec(String(c.question)); if (!m || +m[2] !== svc.autoPerHour()) return false;
+    const peer = svc._peer ? svc._peer(p.peerId) : null, f = cardFor(p, { peerName: (peer && peer.name) || p.peerId, used: +m[1], cap: +m[2], held: 0 });
+    const strip = (x) => String(x || "").replace(/^\d+ more held repl(?:y|ies) waiting\. /, "");
+    return f.question.replace(/\(\d+ of \d+ this hour\)/, "()") === String(c.question).replace(/\(\d+ of \d+ this hour\)/, "()") && JSON.stringify(f.quick) === JSON.stringify(c.quick) && strip(f.context) === strip(c.context);
+  };
+  const have = new Set(cards.filter(genuine).map((c) => c.iris_held.sendId));
+  // a card that points at a held reply but is not what IRIS would write (forged or stale after a cap change) is withdrawn so the real one can take its place
+  for (const c of cards) if (byId.has(c.iris_held.sendId) && !genuine(c)) { try { archive(dir, c.id, { resolved_by: "iris-held-auto", resolved_at: new Date(t).toISOString() }); res.withdrawn++; } catch (e) { /* next sync */ } }
+  for (const k of Object.keys(svc.state.heldCarded || {})) if (!have.has(k) && cards.some((c) => c.iris_held.sendId === k && !genuine(c))) delete svc.state.heldCarded[k];
   let open = have.size;
   const carded = svc.state.heldCarded = svc.state.heldCarded || {};
   for (const k of Object.keys(carded)) if (!byId.has(k)) delete carded[k];
@@ -85,17 +95,20 @@ function answer(deps, req) {
   if (!ID_RX.test(id)) return { ok: false, error: "bad question id" };
   const cur = readAsk(path.join(dir, id + ".json"));
   if (!cur || cur.id !== id) return { ok: false, error: "that question is already answered or withdrawn" };
+  if (cur.agent !== AGENT || !cur.iris_held) return { ok: false, error: "not an IRIS held-reply card" };
   const chk = deps.check({ id, label: req.label, shown: req.shown }, cur);
   if (!chk.ok) return { ok: false, error: chk.error };
   const svc = deps.svc, sendId = cur.iris_held && cur.iris_held.sendId;
   const item = svc.pendingSends.find((p) => p.env && p.env.id === sendId && p.held === "cap");
   if (!item) { try { archive(dir, id, { resolved_by: "iris-held-auto", resolved_at: new Date().toISOString() }); } catch (e) { /* ignore */ } return { ok: false, error: "that reply is no longer held (sent or discarded in the Links tab)" }; }
   // rule 2: the file must say exactly what the real pending send would make it say, with the numbers the card was made with
-  const m = /\((\d+) of (\d+) this hour\)/.exec(String(cur.question)), cap0 = m ? +m[2] : 0, used0 = m ? +m[1] : 0;
+  const m = /\((\d+) of (\d+) this hour\)/.exec(String(cur.question)), live = svc.autoPerHour();
+  const cap0 = m ? +m[2] : 0, used0 = m ? Math.min(+m[1], live) : 0;   // the cap must be the LIVE one (a forged "5 of 99" is refused); used is only informational
+  if (cap0 !== live) return { ok: false, error: "the card does not match the held reply (the cap changed); it was not acted on" };
   const peer = svc._peer ? svc._peer(item.peerId) : null;
   const first = cardFor(item, { peerName: (peer && peer.name) || item.peerId, used: used0, cap: cap0, held: 0 });
   const stem = (q) => String(q).replace(/\(\d+ of \d+ this hour\)/, "()");
-  const sameQ = stem(first.question) === stem(cur.question) && JSON.stringify(first.quick) === JSON.stringify(cur.quick) && cap0 >= 1 && cap0 <= 100;
+  const sameQ = stem(first.question) === stem(cur.question) && JSON.stringify(first.quick) === JSON.stringify(cur.quick) ;
   const strip = (c) => String(c || "").replace(/^\d+ more held repl(?:y|ies) waiting\. /, "");
   const ctxOk = strip(cur.context) === strip(first.context);
   if (!sameQ || !ctxOk) return { ok: false, error: "the card does not match the held reply; it was not acted on" };
@@ -107,7 +120,8 @@ function answer(deps, req) {
     const m2 = /^Approve and raise cap to (\d+)$/.exec(label);
     if (!m2) return { ok: false, error: "unknown answer" };
     const target = Math.min(100, +m2[1]);
-    if (target > svc.autoPerHour()) { const rr = svc.raiseAutoPerHour(target); if (!rr.ok) return { ok: false, error: "could not raise the cap: " + rr.reason }; }
+    if (target !== Math.min(100, live + RAISE_STEP) || target <= live) return { ok: false, error: "the raise does not match the live cap" };
+    { const rr = svc.raiseAutoPerHour(target); if (!rr.ok) return { ok: false, error: "could not raise the cap: " + rr.reason }; }
     r = svc.approveSend(sendId);
   }
   if (!r || !r.ok) return { ok: false, error: "IRIS refused: " + (r && r.reason || "unknown") };
