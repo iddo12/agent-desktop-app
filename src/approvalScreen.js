@@ -16,8 +16,17 @@ const squash = (s) => String(s || "").replace(/\s+/g, "");
 // Review (2026-12-09): remove the glyphs ONLY as a row-leading or row-trailing gutter of the SCREEN text, never inside a row and never from
 // the card's text, so a command that itself contains such a glyph cannot be confused with one that does not.
 const GUT = "[\\u2500-\\u259f\\u23bf]";
-const GUT_LEAD = new RegExp("(^|[\\r\\n])[ \\t]*" + GUT + "+", "g"), GUT_TRAIL = new RegExp(GUT + "+[ \\t]*(?=[\\r\\n]|$)", "g");
-const screenNorm = (s) => squash(String(s || "").replace(GUT_LEAD, "$1").replace(GUT_TRAIL, ""));
+// v1.194.7 (Security, 2026-12-11, QA LOW on 1.194.5): strip ONE gutter glyph per row end, not a run, so "echo abc ───" wrapped onto "def"
+// no longer equals "echo abc def". The CLI (2.1.323, real capture) draws the command between two DASHED rule rows ("\u254c\u254c\u254c"); such a row becomes
+// the RULE mark, so the command's exact start and end can be checked (openPromptFor). A SOLID rule row ("\u2500\u2500\u2500\u2500", the dialog's top border,
+// other boxes) is removed whole, as before; it is never a command frame (a Write card's path sits between the top border and a preview).
+const RULE = "\u0001";
+const RULE_ROW = /(^|[\r\n])[ \t]*[\u254c\u254d\u2504\u2505\u2508\u2509]{3,}[ \t]*(?=[\r\n]|$)/g;
+const SOLID_ROW = /(^|[\r\n])[ \t]*[\u2500-\u257f]{3,}[ \t]*(?=[\r\n]|$)/g;
+const GUT_LEAD = new RegExp("(^|[\\r\\n])[ \\t]*" + GUT, "g"), GUT_TRAIL = new RegExp(GUT + "[ \\t]*(?=[\\r\\n]|$)", "g");
+const screenNorm = (s) => squash(String(s || "").replace(/\u0001/g, "").replace(RULE_ROW, "$1" + RULE).replace(SOLID_ROW, "$1").replace(GUT_LEAD, "$1").replace(GUT_TRAIL, ""));
+// the daemon cuts the request text at 300 characters (real approvals.jsonl, 2026-12-11): a card that long may hold only the command's start
+const CLIP = 300;
 const norm = squash;   // the card's text (needs): whitespace only
 const DLG = ["esctocancel", "doyouwanttoproceed", "entertoconfirm"];
 const LONG_KEEP = 8000;
@@ -65,6 +74,7 @@ function openPromptFor(longText, needs) {
   const s = screenNorm(longText), l = s.toLowerCase();
   const i = l.lastIndexOf(want.toLowerCase());
   if (i < 0 || i <= l.lastIndexOf("esctointerrupt")) return false;
+  if (!exactFit(l, i, needs)) return false;
   const seg = l.slice(i + want.length);
   const count = (m) => seg.split(m).length - 1;
   if (!longPromptOpen(longText) || count("esctocancel") < 1) return false;
@@ -82,9 +92,33 @@ function onlyRepaints(seg) {
   // only ASCII punctuation/space and box-drawing glyphs are ignored: digits and non-ASCII letters (e.g. a Hebrew command) count as content
   const before = seg.slice(0, k);
   if (before.split("doyouwanttoproceed").length - 1 + before.split("entertoconfirm").length - 1 > 1) return false;   // two dialog bodies before the first footer
-  let rest = seg.slice(k).replace(/[\s!-\/:-@\[-`{-~\u2500-\u257f\u276f\u00b7\u000f]/g, "");
+  let rest = seg.slice(k).replace(/[\s!-\/:-@\[-`{-~\u2500-\u257f\u276f\u00b7\u000f\u0001]/g, "");
   for (const w of CHROME.slice().sort((a, b) => b.length - a.length)) rest = rest.split(w).join("");
   return rest === "";
+}
+// v1.194.7 (Security, 2026-12-11): the 120-character prefix let a card for "echo hi" answer a dialog for "echo hi; rm -rf /" (reviewer,
+// pre-existing). The current CLI draws the command between two rule rows. When the card's text sits inside such a frame and the card is
+// not cut (shorter than CLIP), the whole framed text must equal the whole card: one character more or less on screen and the click is
+// refused. The frame is found around the match, not only at its start: "echo hi" also sits at the END of a framed "echo hi; echo hi".
+// No frame around it (other tools, older CLI), a "frame" that holds dialog text, or a cut card: the old prefix rule stays.
+function frameAround(l, i) {
+  if (i < 1) return null;
+  const a = l.lastIndexOf(RULE, i - 1), b = l.indexOf(RULE, i);
+  if (a < 0 || b < 0) return null;
+  const block = l.slice(a + 1, b);
+  // QA LOW-1 (2026-12-11): a dashed frame that holds dialog words is refused (returned as a frame that matches nothing), never a fall-back
+  // to the prefix rule: "echo hi; rm -rf / # esc to cancel" must not pass for an "echo hi" card
+  return DLG.some((m) => block.includes(m)) || block.includes("esctointerrupt") ? "\u0000" : block;
+}
+function exactFit(l, i, needs) {
+  // only "approve Tool: argument" cards carry the whole argument; a name-only card ("approve Agent", "approve Entering worktree") is a prefix by design
+  if (!/^approve\s+\w+\s*:/i.test(String(needs || "").trim())) return true;
+  const block = frameAround(l, i);
+  if (block === null) return true;
+  const card = norm(wantedText(needs)).toLowerCase();
+  // security review 2026-12-11: a card the daemon may have cut (raw >= CLIP) must still be the framed command's start IN FULL, not only
+  // its first 120 characters; a whole card must equal the frame.
+  return String(needs || "").length >= CLIP ? block.startsWith(card) : block === card;
 }
 // the whole promptLikelyOpen decision, pure so it is testable: o = { dialogOpen, shortWaiting, pending, long }
 function likelyOpen(o) {
@@ -97,7 +131,7 @@ function shape(longText, needs) {
   const want = norm(wantedText(needs)).slice(0, 120).toLowerCase(), l = screenNorm(longText).toLowerCase();
   const i = want.length >= 3 ? l.lastIndexOf(want) : -1, w = l.lastIndexOf("esctointerrupt");
   const seg = i < 0 ? "" : l.slice(i + want.length), c = (m) => seg.split(m).length - 1;
-  return "nameAt=" + i + " lastInterruptAt=" + w + " nameAfterInterrupt=" + (i > w) + " footersAfterName=" + c("esctocancel") + " dialogsAfterName=" + (c("doyouwanttoproceed") + c("entertoconfirm")) + " onlyRepaints=" + (i >= 0 && onlyRepaints(seg));
+  return "nameAt=" + i + " lastInterruptAt=" + w + " nameAfterInterrupt=" + (i > w) + " footersAfterName=" + c("esctocancel") + " dialogsAfterName=" + (c("doyouwanttoproceed") + c("entertoconfirm")) + " onlyRepaints=" + (i >= 0 && onlyRepaints(seg)) + " framed=" + (i >= 0 && frameAround(l, i) !== null) + " exactFit=" + (i >= 0 && exactFit(l, i, needs));
 }
 
 module.exports = { shape, wantedText, appendLong, longPromptOpen, commandOnScreen, openPromptFor, likelyOpen, diagnose, LONG_KEEP, squash };
