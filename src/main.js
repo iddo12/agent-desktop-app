@@ -4565,7 +4565,7 @@ ipcMain.handle("close-duplicate-copies", async (_e, req) => {
 if (testMode.TEST_MODE) {
   setInterval(() => {
     if (!readFakeCopies()) return;
-    // A sandbox may have no Claude Code: this throw was uncaught and popped Electron's error dialog on Iddo's screen every 20 s (11 Dec).
+    // A sandbox may have no Claude Code: this throw was uncaught and popped Electron's error dialog every 20 s.
     let shell, spawnEnv;
     try { ({ shell, spawnEnv } = dupSpawn()); } catch (e) { logStuckWatchdog(`fake-copies sweep skipped: ${e.message}`); return; }
     let agents = []; try { agents = listAgents().filter((a) => !a.paused); } catch (e) { return; }
