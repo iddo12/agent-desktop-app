@@ -150,7 +150,7 @@ function rowsFit(rows, card, prefix) {
   const maxRow = Math.max(0, ...rows.map((x) => x.length));
   for (let r = 0; r < rows.length; r++) {
     if (r > 0 && card[p] === " ") p++;                   // a row break may stand for the one space the card has there
-    else if (r > 0 && rows.extra && rows.extra[r]) return false;   // the screen drew a space at the start of this row; the card has none
+    else if (r > 0 && rows.extra && rows.extra[r] && !(prefix && p >= card.length)) return false;   // the screen drew a space at the start of this row; the card has none (a cut card that ended at the break has nothing left to check: QA LOW-4)
     else if (r > 0 && p > 0 && p < card.length && !breakInWord(card, p, maxRow, prefix, rows[r - 1].length)) return false;
     if (prefix && p >= card.length) return true;
     const row = rows[r];

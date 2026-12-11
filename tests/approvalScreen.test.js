@@ -282,3 +282,34 @@ console.log("approvalScreen: v1.194.10 row-break (LOW-3) cases ok");
   }
 }
 console.log("approvalScreen: v1.194.10 leading break-space (CLI 2.1.341) cases ok");
+// QA LOW-4 (re-check of 4d7609f): a genuine cut card (300+ chars) whose cut lands exactly at a row break, where the next row starts
+// with the drawn space, must still be accepted; a card with a break space removed is still refused. Modeled on QA's cut_probe.js.
+{
+  const R = "╌".repeat(76), W = 76;
+  const box = (rows) => "\r\n Bash command\r\n Say hi\r\n" + R + "\r\n" + rows.map((r) => " │ " + r).join("\r\n") + "\r\n" + R +
+    "\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don’t ask again for: echo *\r\n   3. Yes, and switch to auto mode\r\n   4. No\r\n tab to amend · esc to cancel\r\n";
+  const wrapLead = (cmd) => { const out = []; let cur = "";
+    for (const w of cmd.split(" ")) { if (!cur) { cur = w; continue; } if (cur.length + 1 + w.length <= W) cur += " " + w; else { out.push(cur); cur = " " + w; } }
+    if (cur) out.push(cur); return out; };
+  const words = []; let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  while (words.join(" ").length < 700) words.push("w" + "abcdefghij".slice(0, 1 + Math.floor(rnd() * 9)) + Math.floor(rnd() * 1000));
+  const cmd = "echo " + words.join(" ");
+  const rows = wrapLead(cmd), L = A.appendLong("", box(rows));
+  let atBreak = 0;
+  for (let n = 286; n <= 520; n++) {
+    const card = cmd.slice(0, n);
+    if (("approve Bash: " + card).length < 300) continue;
+    assert.strictEqual(A.openPromptFor(L, "approve Bash: " + card), true, "cut card of " + n + " chars accepted");
+    if (rows.some((_, r) => r > 0 && rows.slice(0, r).join("").length === n)) atBreak++;
+  }
+  assert.ok(atBreak > 0, "the sweep includes cuts exactly at a row break");
+  let forged = 0;
+  for (let r = 1; r < rows.length; r++) {
+    const at = rows.slice(0, r).join("").length;
+    if (cmd[at] !== " " || at >= 399) continue;
+    forged++;
+    assert.strictEqual(A.openPromptFor(L, "approve Bash: " + (cmd.slice(0, at) + cmd.slice(at + 1)).slice(0, 400)), false, "forged card (break space " + r + " removed) refused");
+  }
+  assert.ok(forged > 0);
+}
+console.log("approvalScreen: v1.194.10 cut card ending at a row break (QA LOW-4) cases ok");
