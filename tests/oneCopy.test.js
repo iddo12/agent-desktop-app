@@ -227,10 +227,10 @@ t("the default process start probe never blocks: unknown first, the real value o
     assert.strictEqual(ch.processStartSoft(PID), "134000000900000000");
     assert.strictEqual(find({ now: at, startOf: undefined }), null, "a reused pid is told apart once the answer is in");
     at += 61 * 1000;
-    assert.strictEqual(ch.processStartSoft(PID), "134000000900000000", "a known start time is served while its refresh runs");
+    assert.strictEqual(ch.processStartSoft(PID), null, "an expired start time is no evidence (pid reuse): unknown while its refresh runs (review F1)");
     assert.strictEqual(pending.length, 1);
     pending.shift()(null, "0");
-    assert.strictEqual(ch.processStartSoft(PID), "0", "fresh 'not running'");
+    assert.strictEqual(ch.processStartSoft(PID), null, "fresh 'not running' while pidAlive says alive = unknown (review F1)");
     at += 61 * 1000;
     assert.strictEqual(ch.processStartSoft(PID), null, "a stale 'not running' is unknown until re-checked");
     pending.shift()(new Error("timeout"));

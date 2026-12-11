@@ -102,13 +102,13 @@ function install(opts) {
     ipcMain.on = (channel, fn) => {
       if (typeof fn !== "function") return origOn(channel, fn);
       const w = wrap("ipc:" + channel, fn);
-      wrappedOf.set(fn, w);
+      let byCh = wrappedOf.get(fn); if (!byCh) { byCh = new Map(); wrappedOf.set(fn, byCh); } byCh.set(channel, w);
       return origOn(channel, w);
     };
     for (const k of ["removeListener", "off"]) {
       if (typeof ipcMain[k] !== "function") continue;
       const orig = ipcMain[k].bind(ipcMain);
-      ipcMain[k] = (channel, fn) => orig(channel, (fn && wrappedOf.get(fn)) || fn);
+      ipcMain[k] = (channel, fn) => { const m = fn && wrappedOf.get(fn); return orig(channel, (m && m.get(channel)) || fn); };
     }
   }
   global.setInterval = function (fn, ms, ...args) {
@@ -155,7 +155,7 @@ try { bytes = fs.statSync(W.logPath).size; } catch (e) {}
 function write(o) {
   try {
     const line = JSON.stringify(o) + "\\n";
-    if (bytes + line.length > W.maxBytes) { try { fs.renameSync(W.logPath, W.logPath + ".old"); } catch (e) {} bytes = 0; }
+    if (bytes + line.length > W.maxBytes) { try { fs.renameSync(W.logPath, W.logPath + ".old"); } catch (e) { try { fs.writeFileSync(W.logPath, ""); } catch (e2) {} } bytes = 0; }
     fs.appendFileSync(W.logPath, line); bytes += line.length;
   } catch (e) {}
 }

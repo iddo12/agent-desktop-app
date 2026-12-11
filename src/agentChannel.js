@@ -74,7 +74,7 @@ function processStartSoft(pid) {
   const n = Math.floor(Number(pid));
   if (process.platform !== "win32" || !(n > 0)) return null;
   const hit = startCache.get(n);
-  if (hit && Date.now() - hit.at < 60 * 1000) return hit.v;
+  if (hit && Date.now() - hit.at < 60 * 1000) return hit.v === "0" ? null : hit.v;
   if (!startProbing.has(n)) {
     startProbing.add(n);
     if (startCache.size > 500) startCache.clear();
@@ -87,7 +87,7 @@ function processStartSoft(pid) {
       if (child && typeof child.unref === "function") child.unref();
     } catch (e) { startProbing.delete(n); }
   }
-  return hit && hit.v && hit.v !== "0" ? hit.v : null;
+  return null; // expired: a pid can be reused, so an old start time is no evidence; unknown = same process until the probe answers
 }
 // same test as the guard: unknown = same process; a reused pid starts much later than 2 s
 function sameProcess(pid, procStart, startOf) {
