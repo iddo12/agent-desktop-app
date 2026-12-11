@@ -67,8 +67,8 @@ function startProbeArgs(n) {
 // Desktop that is the main thread, and sync-stalls.log shows it frozen 5.3-6.2 s per probe (10 times in 13 minutes on 10 Dec), each
 // one a "(Not Responding)" window. This one answers from the cache and refreshes it in the background. While nothing is known yet,
 // or the old answer was "not running", it says null = unknown, which every caller already treats as "same process" (the cautious
-// side: the outside copy keeps counting as live until the real answer arrives, a few seconds later). A known start time is
-// returned while its refresh runs: a live pid's start time never changes.
+// side: the outside copy keeps counting as live until the real answer arrives, a few seconds later). An answer older than 60 s
+// is also null while its refresh runs (review F1): Windows reuses pids, so an old start time is no evidence.
 const startProbing = new Set();
 function processStartSoft(pid) {
   const n = Math.floor(Number(pid));
