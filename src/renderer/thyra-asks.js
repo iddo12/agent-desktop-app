@@ -43,6 +43,28 @@
     return { intro: text.slice(0, seq[0].i).trim(), items: items, tail: tail };
   }
 
+  // v1.195.1 legacy asks have quick labels "1","2","3" that mean the bands written in the question: show the band's words on the button (the answer sent is still the stored label),
+  // and a band that is only "talk to me" / "no" is the built-in button: drop that band and its bare button.
+  function bandView(r) {
+    var out = { sp: splitItems(r.question), hideBtn: {}, labelFor: {} };
+    if (!out.sp) return out;
+    var quick = Array.isArray(r.quick) ? r.quick.map(function (l) { return String(l).toLowerCase(); }) : [];
+    out.sp.items = out.sp.items.filter(function (it) {
+      var t = it.text.toLowerCase().replace(/[.!]+$/, "").trim(), k = it.key.toLowerCase();
+      var talk = t === "talk to me" && quick.indexOf("talk to me") >= 0, no = (t === "no" || t === "none of these") && quick.indexOf(t) >= 0;
+      if (talk || no) { out.hideBtn[k] = true; return false; }
+      return true;
+    });
+    out.sp.items.forEach(function (it) {
+      var k = it.key.toLowerCase();
+      if (quick.indexOf(k) >= 0 && /^[1-4a-d]$/.test(k)) {
+        var t = it.text.replace(/\s*\(default\)[.]?\s*$/i, "").replace(/[.]$/, "").trim(); if (t.length > 40) t = t.slice(0, 39).replace(/\s+\S*$/, "") + "…";
+        out.labelFor[k] = it.key + "  " + t.charAt(0).toUpperCase() + t.slice(1);
+      }
+    });
+    return out;
+  }
+
   // exactly what the owner saw, as the seal binds it (attachments only when present, so asks without them are unchanged)
   function shownOfRow(row) {
     var o = { question: row.question, agent: row.agent, quick: row.quick || [], context: row.context || "", merav: !!row.merav, created: row.created || "" };
@@ -175,23 +197,27 @@
       done.forEach(function (d) { parent.append(el("div", d.bad ? "ap-msg ap-fail" : "ap-done", d.text)); });
       if (!rec.length) parent.append(el("div", "ap-msg ap-none", "Nothing new in the last 3 days."));
       // the question in full (never clamped); options written inside it become one highlighted band each (look A)
-      var drawQuestion = function (r) {
-        var box = el("div", "ap-q"); box.dir = "auto"; var sp = splitItems(r.question);
+      var drawQuestion = function (r, sp) {
+        var box = el("div", "ap-q"); box.dir = "auto";
         if (!sp) { box.textContent = r.question; return box; }
         if (sp.intro) box.append(el("p", "ap-intro", sp.intro));
         var ol = el("ol", "ap-items");
-        sp.items.forEach(function (it) { var li = el("li", "ap-it"); li.append(el("span", "ap-k", it.key), el("span", "ap-t", it.text)); ol.append(li); });
+        sp.items.forEach(function (it) {
+          var li = el("li", "ap-it"), dm = it.text.match(/\s*\(default\)\.?\s*$/i), t = dm ? it.text.slice(0, dm.index).trim().replace(/[,;]$/, "") : it.text, tx = el("span", "ap-t", t);
+          if (dm) tx.append(" ", el("span", "ap-deftag", "default"));   // "(default)" is a note from the agent, not a recommendation: outlined tag, never green
+          li.append(el("span", "ap-k", it.key), tx); ol.append(li);
+        });
         box.append(ol); if (sp.tail) box.append(el("p", "ap-tail", sp.tail));
         return box;
       };
       var draw = function (r) {
-        var item = el("div", "ap-item ap-ask"), top = el("div", "ap-top");
+        var item = el("div", "ap-item ap-ask"), top = el("div", "ap-top"); item.dataset.rid = r.id;
         var shownNo = r.seq ? seqText(r.seq) : "#" + String(r.id || "").slice(-4);
         var num = el("button", "ap-num", shownNo); num.type = "button"; num.title = "Card number: tap to copy, then say it in chat (" + r.id + ")";
         num.setAttribute("aria-label", "Question number " + shownNo + ", tap to copy");
         num.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { navigator.clipboard.writeText(shownNo); } catch (e) { /* no clipboard */ } });
         top.append(num, el("span", "ap-name", r.agent)); if (r.blocks) top.append(el("span", "ap-blocks", "Blocks work")); top.append(el("span", "ap-wait", ageText(r.ageMs)));
-        var q = drawQuestion(r); item.append(top, q);
+        var vw = bandView(r), q = drawQuestion(r, vw.sp); item.append(top, q);
         if (r.context) item.append(el("div", "ap-ctx", r.context));
         if (r.alsoTo && r.alsoTo.length) item.append(el("div", "ap-wait", "Your answer goes to " + [r.agent].concat(r.alsoTo).join(", ") + "."));   // v1.193.0 multi-agent card
         if (root.AskAttach && r.attachments && r.attachments.length) item.append(root.AskAttach.render({ api: api, askId: r.id, attachments: r.attachments, el: el }));   // v1.156.0 links / thumbnails
@@ -206,8 +232,9 @@
         }
         var answers = el("div", "ap-answers");   // answer buttons: the label only (no number badge: they must not be confused with the item letters); green = the agent's recommendation
         quick.forEach(function (label) {
+          if (vw.hideBtn[String(label).toLowerCase()]) return;   // a bare "3" for a "talk to me" band: the built-in Talk to me button covers it
           var isRec = !!r.recommend && label === r.recommend, b = el("button", isRec ? "ap-qbtn ap-rec" : "ap-qbtn", ""); b.disabled = !!busy[r.id] || set;
-          b.append(el("span", "ap-ql", label)); if (isRec) b.append(el("span", "ap-recword", "Recommended"));
+          b.append(el("span", "ap-ql", vw.labelFor[String(label).toLowerCase()] || label)); if (isRec) b.append(el("span", "ap-recword", "Recommended"));
           b.addEventListener("click", function (ev) { click(ev, r, label); });
           answers.append(b);
         });
@@ -262,5 +289,38 @@
 
     return { refresh: refresh, click: click, dismiss: dismiss, keep: keep, undo: undo, reply: reply, ageText: ageText, render: render, sig: sig, recentCount: function () { return recent().length; }, olderCount: function () { return older().length; }, rows: function () { return rows; }, setShowOlder: function (v) { showOlder = !!v; }, settling: settling };
   }
-  root.ThyraAsks = { create: create, ageText: ageText, splitItems: splitItems, seqText: seqText, SETTLE_MS: SETTLE_MS };
+  // v1.195.2 keep the owner's place across a repaint (the host rebuilds the whole list): scroll offset + the focused button.
+  // captureFocus(box) before the rebuild, restore(list, scrollTop, box, f) after it. A card answered meanwhile is gone: focus goes to the card now at its position.
+  // A click makes a "busy" repaint first (buttons disabled, so focus cannot land and drops to BODY), then a second one once the row is gone:
+  // the remembered spot is kept for PENDING_MS so the second repaint can still put focus on the next card.
+  var pending = null, PENDING_MS = 5000;
+  function captureFocus(box) {
+    var ae = typeof document !== "undefined" ? document.activeElement : null, cap = null;
+    if (ae && box && box.contains && box.contains(ae) && ae.closest) {
+      if (ae.classList && ae.classList.contains("ap-chip")) cap = { chip: String(ae.textContent) };
+      else {
+        var item = ae.closest(".ap-ask");
+        if (item && item.dataset && ae.tagName === "BUTTON") {
+          var items = Array.prototype.slice.call(box.querySelectorAll(".ap-ask")), btns = Array.prototype.slice.call(item.querySelectorAll("button"));
+          cap = { rid: item.dataset.rid || "", idx: items.indexOf(item), btn: btns.indexOf(ae) };
+        }
+      }
+    }
+    if (cap) { pending = { f: cap, t: Date.now() }; return cap; }
+    if (pending && Date.now() - pending.t < PENDING_MS) return pending.f;
+    pending = null; return null;
+  }
+  function restore(list, scrollTop, box, f) {
+    if (list && scrollTop > 0) list.scrollTop = scrollTop;      // the browser clamps it when the list got shorter
+    if (!f || !box) return;
+    var tgt = null;
+    if (f.chip != null) tgt = Array.prototype.slice.call(box.querySelectorAll(".ap-chip")).filter(function (c) { return String(c.textContent) === f.chip; })[0];
+    else {
+      var items = Array.prototype.slice.call(box.querySelectorAll(".ap-ask")), item = items.filter(function (i) { return i.dataset.rid === f.rid; })[0];
+      if (item) tgt = item.querySelectorAll("button")[f.btn];
+      else if (items.length) { var nx = items[Math.min(Math.max(f.idx, 0), items.length - 1)]; tgt = nx.querySelector(".ap-qbtn:not([disabled])") || nx.querySelector("button:not([disabled])"); }
+    }
+    if (tgt && tgt.focus && !tgt.disabled) { try { tgt.focus({ preventScroll: true }); } catch (e) { /* gone */ } pending = null; }   // a disabled target (busy repaint): keep the remembered spot for the next repaint
+  }
+  root.ThyraAsks = { create: create, ageText: ageText, splitItems: splitItems, seqText: seqText, SETTLE_MS: SETTLE_MS, captureFocus: captureFocus, restore: restore };
 })(typeof window !== "undefined" ? window : globalThis);
