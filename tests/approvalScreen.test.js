@@ -166,6 +166,9 @@ console.log("approvalScreen: v1.194.1 review hardening ok");
   assert.strictEqual(A.openPromptFor(L(["git push"]), "approve Bash: git push --force"), false, "card longer than screen refused");
   assert.strictEqual(A.openPromptFor(L(["echo hi; echo hi"]), "approve Bash: echo hi"), false, "card text repeated at the END of a longer framed command: still refused");
   assert.strictEqual(A.openPromptFor(L(["ls x; rm -rf /; ls x"]), "approve Bash: ls x"), false);
+  // QA LOW-1: dialog words inside the framed command do not switch the check off
+  const bare = (c) => A.appendLong("", "\r\n Bash command\r\n" + R + "\r\n │ " + c + "\r\n" + R + "\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel\r\n");
+  assert.strictEqual(A.openPromptFor(bare("echo hi; rm -rf / # esc to cancel"), "approve Bash: echo hi"), false, "dialog words in the frame refused");
   // QA LOW (1.194.5): a glyph run at the end of a wrapped row is content, not gutter
   assert.strictEqual(A.openPromptFor(L(["echo abc ───", "def"]), "approve Bash: echo abc def"), false, "glyph run at a wrap point kept");
   // at a row end a glyph cannot be told from a right border, so one is dropped: this rare card is refused (the safe side), never a wrong match

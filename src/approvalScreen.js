@@ -106,7 +106,9 @@ function frameAround(l, i) {
   const a = l.lastIndexOf(RULE, i - 1), b = l.indexOf(RULE, i);
   if (a < 0 || b < 0) return null;
   const block = l.slice(a + 1, b);
-  return DLG.some((m) => block.includes(m)) || block.includes("esctointerrupt") ? null : block;
+  // QA LOW-1 (2026-12-11): a dashed frame that holds dialog words is refused (returned as a frame that matches nothing), never a fall-back
+  // to the prefix rule: "echo hi; rm -rf / # esc to cancel" must not pass for an "echo hi" card
+  return DLG.some((m) => block.includes(m)) || block.includes("esctointerrupt") ? "\u0000" : block;
 }
 function exactFit(l, i, needs) {
   // only "approve Tool: argument" cards carry the whole argument; a name-only card ("approve Agent", "approve Entering worktree") is a prefix by design
