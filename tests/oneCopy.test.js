@@ -193,6 +193,22 @@ t("a failed process start probe is cached for 60 s and still means unknown", () 
     at += 2000; ch.processStart(4242421); assert.strictEqual(calls, 2);
   } finally { cp.execFileSync = real; Date.now = realNow; }
 });
+t("keep-going sweeps share one registry read for 1.5 s; every other caller reads fresh (2026-12-11)", () => {
+  reset([{ pid: 4001, status: "busy", statusUpdatedAt: Date.now() }]);
+  const live = (extra) => ch.liveForeignOwners(agent, Object.assign({ sessionsDir, ownerDir, projectsDir, alive, startOf: () => null }, extra)).length;
+  assert.strictEqual(live({ registryMaxAgeMs: 1500 }), 1);
+  reset([]);
+  assert.strictEqual(live({ registryMaxAgeMs: 1500 }), 1, "inside the window: the shared list");
+  assert.strictEqual(live({}), 0, "no window asked = a fresh read");
+  assert.strictEqual(live({ registryMaxAgeMs: 0 }), 0);
+  const realNow = Date.now; const at = realNow() + 1600;
+  Date.now = () => at;
+  try { assert.strictEqual(live({ registryMaxAgeMs: 1500 }), 0, "after the window: read again"); } finally { Date.now = realNow; }
+  const main = mainSrc();
+  assert.ok(main.includes("out.filter((p) => !foreignOwnerNow(sessionCwdPath(p), undefined, 1500))"), "keep-going agent list");
+  assert.ok(main.includes("if (foreignOwnerNow(sessionCwdPath(p), undefined, 1500)) return null;"), "keep-going attach");
+  assert.ok(main.includes("if (foreignOwnerNow(sessionCwdFor(agentPath))) { logStuckWatchdog(`one-copy: not delivering"), "delivery still reads fresh");
+});
 t("the default process start probe never blocks: unknown first, the real value once the background probe lands (2026-12-11)", () => {
   if (process.platform !== "win32") return;
   const cp = require("child_process"), realSync = cp.execFileSync, realAsync = cp.execFile, realNow = Date.now;

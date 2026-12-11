@@ -23,7 +23,7 @@ console.log(`  0.5-1 s: ${bucket(0, 1000)}   1-2 s: ${bucket(1000, 2000)}   2-5 
 console.log(`  whole process paused (worker late too, 500 ms+): ${stalls.filter((r) => r.workerLateMs >= 500).length}`);
 const by = new Map();
 for (const r of stalls) {
-  const key = r.during || (r.sync ? "sync: " + r.sync.split(" ")[0] : r.last && r.last.agoMs < r.ms + 1000 ? "(after) " + r.last.label : "(no label)");
+  const key = r.during || (r.mark ? "mark: " + r.mark : r.sync ? "sync: " + r.sync.split(" ")[0] : r.last && r.last.agoMs < r.ms + 1000 ? "(after) " + r.last.label : "(no label)");
   const b = by.get(key) || { n: 0, ms: 0, worst: 0 };
   b.n++; b.ms += r.ms; if (r.ms > b.worst) b.worst = r.ms;
   by.set(key, b);
@@ -34,4 +34,4 @@ for (const [k, b] of [...by.entries()].sort((a, b2) => b2[1].ms - a[1].ms).slice
 }
 const worst = [...stalls].sort((a, b) => b.ms - a.ms).slice(0, 10);
 if (worst.length) console.log("\nlongest:");
-for (const r of worst) console.log(`  ${r.t}  ${String(r.ms).padStart(6)} ms  ${r.during || "(no label)"}${r.sync ? "  sync: " + r.sync.slice(0, 80) : ""}  ptys=${r.ctx && r.ctx.ptys}`);
+for (const r of worst) console.log(`  ${r.t}  ${String(r.ms).padStart(6)} ms  ${r.during || (r.mark ? "mark: " + r.mark : "(no label)")}${r.sync ? "  sync: " + r.sync.slice(0, 80) : ""}  ptys=${r.ctx && r.ctx.ptys}`);

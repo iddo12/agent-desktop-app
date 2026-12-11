@@ -21,7 +21,7 @@
 //   5. RENDERER the page reports its own timer drift (src/renderer/stall-beat.js) through note(); written by the same worker.
 // The log rolls at 1 MB (one .old copy). The main thread never touches the log file.
 //
-// Line: {"t":ISO,"kind":"stall"|"ongoing"|"renderer"|"start","ms":N,"during":label|null,"duringMs":N,"last":{label,ms,agoMs}|null,
+// Line: {"t":ISO,"kind":"stall"|"ongoing"|"renderer"|"start","ms":N,"during":label|null,"duringMs":N,"mark":label|null,"last":{label,ms,agoMs}|null,
 //        "sync":"readFileSync ..."|null,"workerLateMs":N,"ctx":{...}}. Read it with tools/stall-summary.js.
 
 const { Worker, isMainThread } = require("worker_threads");
@@ -36,6 +36,7 @@ const MAX_LABELS = 2000;
 const CONTEXT_MS = 15000;
 
 // [0] beat (ms since epoch) [1] running label id (0 = none) [2] its start [3] last long label id [4] its end [5] its duration
+// [6] mark id (set by mark(), cleared by the next beat) [7] its time
 const sab = new SharedArrayBuffer(8 * 8);
 const meta = new Float64Array(sab);
 
@@ -73,6 +74,9 @@ function wrap(name, fn) {
   return wrapped;
 }
 function run(name, fn) { return wrap(name, fn)(); }
+// For work that runs after an await (no handler label there): "this is what runs now". Stays until the next beat, so a freeze that
+// starts in the same turn of the event loop is recorded with it (field "mark"); softer than a label, never nested.
+function mark(name) { if (!ON) return; meta[7] = Date.now(); meta[6] = labelId(String(name).slice(0, 160)); }
 
 // "main.js:1369" of whoever called setInterval (taken once, when the timer is created)
 function callSite() {
@@ -165,13 +169,13 @@ parentPort.on("message", (m) => {
   else if (m.note) write(Object.assign({ t: new Date().toISOString() }, m.note, { ctx }));
 });
 write({ t: new Date().toISOString(), kind: "start", pid: process.pid, stallMs: W.stallMs, version: W.version || null });
-let lastTick = Date.now(), lateMax = 0, syncSeen = null, frozen = false;
+let lastTick = Date.now(), lateMax = 0, syncSeen = null, markSeen = null, frozen = false;
 setInterval(() => {
   const now = Date.now();
   const late = Math.max(0, now - lastTick - W.checkMs); lastTick = now;
   const beat = meta[0];
   if (beat > 0 && now - beat >= W.stallMs) {
-    if (!frozen) { frozen = true; lateMax = 0; syncSeen = null; }
+    if (!frozen) { frozen = true; lateMax = 0; syncSeen = null; markSeen = meta[6] ? (names.get(meta[6]) || null) : null; }
     if (late > lateMax) lateMax = late;
     if (!syncSeen) syncSeen = syncNow();
   }
@@ -182,7 +186,7 @@ setInterval(() => {
     t: new Date(ev.since).toISOString(), kind: ev.kind, ms: Math.round(ev.ms),
     during: ev.id ? (names.get(ev.id) || "label " + ev.id) : null, duringMs: Math.round(ev.idMs),
     last: lastId ? { label: names.get(lastId) || "label " + lastId, ms: Math.round(meta[5]), agoMs: Math.round(now - meta[4]) } : null,
-    sync: syncSeen, workerLateMs: Math.round(lateMax), ctx,
+    mark: markSeen, sync: syncSeen, workerLateMs: Math.round(lateMax), ctx,
   });
   if (ev.kind === "stall") frozen = false;
 }, W.checkMs);
@@ -202,7 +206,7 @@ function start(opts) {
     for (const m of pendingLabels.splice(0)) worker.postMessage(m);
   } catch (e) { worker = null; return false; }
   meta[0] = Date.now();
-  origSetInterval(() => { meta[0] = Date.now(); }, BEAT_MS).unref();
+  origSetInterval(() => { meta[0] = Date.now(); meta[6] = 0; }, BEAT_MS).unref();
   if (typeof opts.context === "function") {
     const send = () => { try { if (worker) worker.postMessage({ ctx: opts.context() }); } catch (e) { /* diagnostics only */ } };
     origSetInterval(send, CONTEXT_MS).unref();
@@ -228,4 +232,4 @@ function note(kind, fields) {
   return true;
 }
 
-module.exports = { ON, STALL_MS, ONGOING_MS, install, start, wrap, run, note, createDetector, _meta: meta, _labelIds: labelIds, _origSetInterval: origSetInterval };
+module.exports = { ON, STALL_MS, ONGOING_MS, install, start, wrap, run, mark, note, createDetector, _meta: meta, _labelIds: labelIds, _origSetInterval: origSetInterval };

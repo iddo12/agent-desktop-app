@@ -79,6 +79,8 @@ t("a real 900 ms freeze inside a labelled handler lands in the log with that lab
     await sleep(3400); // worker up, first context sent
     sw.wrap("ipc:slow-thing", () => block(900))();
     await sleep(700);
+    sw.mark("after-await:thing"); block(800); // unlabelled work that announced itself
+    await sleep(700);
     assert.strictEqual(sw.note("renderer", { ms: 1234.4, junk: { a: 1 } }), true);
     assert.strictEqual(sw.note("renderer", { ms: 99 }), false, "at most one note a second");
     await sleep(500);
@@ -89,6 +91,9 @@ t("a real 900 ms freeze inside a labelled handler lands in the log with that lab
     assert.ok(stall.ms >= 600 && stall.ms < 3000, "duration " + stall.ms);
     assert.deepStrictEqual(stall.ctx, { ptys: 3 });
     assert.ok(stall.workerLateMs < 500, "the worker itself was not late: main thread only");
+    const marked = lines.find((l) => l.kind === "stall" && l.mark === "after-await:thing");
+    assert.ok(marked && marked.during === null, "mark line: " + JSON.stringify(lines));
+    assert.strictEqual(sw._meta[6], 0, "the next beat cleared the mark");
     const page = lines.find((l) => l.kind === "renderer");
     assert.ok(page && page.ms === 1234 && page.junk === undefined, JSON.stringify(page));
   } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* temp */ } }

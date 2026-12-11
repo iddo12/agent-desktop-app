@@ -138,6 +138,16 @@ function readRegistry(sessionsDir) {
   }
   return out;
 }
+// 2026-12-11: the same list for every caller within maxAgeMs. The 30 s keep-going sweeps asked liveForeignOwners() for every agent,
+// twice, and each call re-read and re-parsed every file of the registry on the main thread. Callers must not change the entries.
+let sharedRegistry = null;
+function readRegistryShared(sessionsDir, maxAgeMs) {
+  const now = Date.now();
+  if (sharedRegistry && sharedRegistry.dir === sessionsDir && now - sharedRegistry.at >= 0 && now - sharedRegistry.at < maxAgeMs) return sharedRegistry.list;
+  const list = readRegistry(sessionsDir);
+  sharedRegistry = { dir: sessionsDir, at: now, list };
+  return list;
+}
 // the guard's folder rule: the agent folder itself or anything below it
 function inFolder(cwd, want) {
   const c = norm(cwd);
@@ -168,7 +178,7 @@ function liveForeignOwners(agentPath, opts = {}) {
   const adIds = new Set();
   for (const c of ad) { if (c.sessionId) adIds.add(c.sessionId); if (c.pid) adPids.add(Number(c.pid)); }
   const owner = readOwnerRecord(agentPath, opts.ownerDir);
-  const registry = readRegistry(dir);
+  const registry = opts.registryMaxAgeMs > 0 && !opts.now ? readRegistryShared(dir, opts.registryMaxAgeMs) : readRegistry(dir);
   const isBg = (d) => /^(bg|background|daemon)/i.test(String(d.kind || ""));
   let ownerIsOurs; // computed only when a non-owner candidate needs it
   const ownerIsLiveAdCopy = () => {
@@ -333,4 +343,4 @@ async function send(agentPath, text, sessionsDir, opts) {
   }
 }
 
-module.exports = { processStart, processStartSoft, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, resolveAddressByPid, ownerSessionAlive, relayOutcome, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
+module.exports = { processStart, processStartSoft, readRegistryShared, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, resolveAddressByPid, ownerSessionAlive, relayOutcome, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
