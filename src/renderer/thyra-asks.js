@@ -14,6 +14,35 @@
     var d = Math.floor(ms / 86400000); return d + (d === 1 ? " day" : " days");
   }
 
+  // v1.195.0 card number as Iddo says it: 233 -> "02-33", 1111 -> "11-11", 12345 -> "012-345" (the same rule as shared_tools/ask_iddo.py seq_display)
+  function seqText(n) {
+    n = Math.floor(Number(n)); if (!(n > 0)) return "";
+    var s = String(n); while (s.length < (n > 9999 ? 6 : 4)) s = "0" + s;
+    var h = s.length / 2; return s.slice(0, h) + "-" + s.slice(h);
+  }
+
+  // v1.195.0 options written inside the question: "(a) ... (b) ..." or "1. ... 2) ...". Two or more consecutive markers (a,b,c.. or 1,2,3..) split the text
+  // into {intro, items:[{key, text}], tail}; anything else -> null (the text is shown as written, in full). Pure text work, the caller draws it with textContent only.
+  function splitItems(text) {
+    text = String(text == null ? "" : text);
+    var re = /(\([a-d]\)|\b[1-4](?:[.)]|\s*[=:]|\s+-))(?=\s)/g, ms = [], m;
+    while ((m = re.exec(text))) ms.push({ i: m.index, len: m[0].length, k: m[0].match(/[a-d1-4]/i)[0].toLowerCase() });
+    var seq = [];
+    for (var j = 0; j < ms.length; j++) {
+      var want = seq.length ? (/[0-9]/.test(seq[0].k) ? String(Number(seq[seq.length - 1].k) + 1) : String.fromCharCode(seq[seq.length - 1].k.charCodeAt(0) + 1)) : null;
+      if (!seq.length) { if (ms[j].k === "a" || ms[j].k === "1") seq.push(ms[j]); } else if (ms[j].k === want) seq.push(ms[j]);
+    }
+    if (seq.length < 2) return null;
+    var items = [], tail = "";
+    seq.forEach(function (x, n) {
+      var t = text.slice(x.i + x.len, n + 1 < seq.length ? seq[n + 1].i : undefined).trim();
+      if (n + 1 === seq.length) { var e = t.search(/[.)?]\s+(?=[A-Z])/); if (e > 0) { tail = t.slice(e + 1).trim(); t = t.slice(0, e + 1); } }
+      t = t.replace(/[,;]\s*$/, ""); items.push({ key: x.k.toUpperCase(), text: t });
+    });
+    if (items.some(function (x) { return x.text.length < 2; })) return null;   // "Version 1. 2. mess" is prose, not a list
+    return { intro: text.slice(0, seq[0].i).trim(), items: items, tail: tail };
+  }
+
   // exactly what the owner saw, as the seal binds it (attachments only when present, so asks without them are unchanged)
   function shownOfRow(row) {
     var o = { question: row.question, agent: row.agent, quick: row.quick || [], context: row.context || "", merav: !!row.merav, created: row.created || "" };
@@ -24,9 +53,9 @@
 
   function create(opts) {
     var api = opts.api, el = opts.el, fmt = opts.fmt, onChange = opts.onChange || function () {}, clock = opts.now || Date.now, later = opts.later || setTimeout;
-    var rows = [], showOlder = false, changedAt = 0, lastKey = "", busy = {}, done = [], expanded = {}, errors = {}, drafts = {}, cleared = [], showMaybe = false, showCleared = false;
+    var rows = [], showOlder = false, changedAt = 0, lastKey = "", busy = {}, done = [], filterAgent = "", errors = {}, drafts = {}, cleared = [], showMaybe = false, showCleared = false;
 
-    function keyOf() { return rows.map(function (r) { return r.id + "|" + (r.older ? 1 : 0) + "|" + (r.maybeAnswered ? 1 : 0) + "|" + (r.kind || "ask") + "|" + (r.quick || []).join("\u0001"); }).join("\n") + "#" + cleared.map(function (c) { return c.id; }).join(","); }
+    function keyOf() { return rows.map(function (r) { return r.id + "|" + (r.seq || 0) + "|" + (r.recommend || "") + "|" + (r.blocks ? 1 : 0) + "|" + (r.older ? 1 : 0) + "|" + (r.maybeAnswered ? 1 : 0) + "|" + (r.kind || "ask") + "|" + (r.quick || []).join("\u0001"); }).join("\n") + "#" + cleared.map(function (c) { return c.id; }).join(","); }
     function recent() { return rows.filter(function (r) { return !r.older; }); }
     function older() { return rows.filter(function (r) { return r.older; }); }
     function maybe() { return []; }   // hint only: such rows stay in the main list
@@ -122,41 +151,75 @@
     function render(parent) {
       var rec = recent(), old = older(), may = maybe(), set = settling();
       if (!rec.length && !old.length && !done.length && !may.length && !cleared.length) return 0;
-      var head = el("div", "ap-sec", "Questions for you" + (rec.length ? " (" + rec.length + ")" : ""));
+      var rec0 = rec, old0 = old, agents = {};
+      rec.forEach(function (r) { agents[r.agent] = (agents[r.agent] || 0) + 1; });
+      if (filterAgent && !agents[filterAgent]) filterAgent = "";       // the chosen agent has no open asks any more: back to All
+      var blk = {}; rec.forEach(function (r) { if (r.blocks) blk[r.agent] = 1; });
+      var names = Object.keys(agents).sort(function (a, b) { return (blk[b] ? 1 : 0) - (blk[a] ? 1 : 0) || agents[b] - agents[a] || (a < b ? -1 : 1); });
+      if (names.length > 1 || filterAgent) {                            // v1.195.0 agent filter above the heading, one chip at a time
+        var bar = el("div", "ap-filter"); bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Filter by agent");
+        var chip = function (label, val, count) {
+          var b = el("button", "ap-chip", ""); b.type = "button"; b.setAttribute("aria-pressed", String(filterAgent === val));
+          b.append(label + " ", el("span", "ap-chip-c", String(count)));
+          b.addEventListener("click", function (ev) { if (!ev.isTrusted) return; filterAgent = val; onChange(); });
+          bar.append(b);
+        };
+        chip("All", "", rec0.length); names.forEach(function (n) { chip(n, n, agents[n]); });
+        parent.append(bar);
+      }
+      if (filterAgent) { rec = rec.filter(function (r) { return r.agent === filterAgent; }); old = old.filter(function (r) { return r.agent === filterAgent; }); }
+      var order = function (list) { return list.filter(function (r) { return r.blocks; }).concat(list.filter(function (r) { return !r.blocks; })); };   // "Blocks work" first, newest first inside each group
+      rec = order(rec);
+      var head = el("div", "ap-sec", "Questions for you" + (rec0.length ? (filterAgent ? " (" + rec.length + " of " + rec0.length + ")" : " (" + rec0.length + ")") : ""));
       parent.append(head);
       done.forEach(function (d) { parent.append(el("div", d.bad ? "ap-msg ap-fail" : "ap-done", d.text)); });
       if (!rec.length) parent.append(el("div", "ap-msg ap-none", "Nothing new in the last 3 days."));
-      var isNote = function (r) { return r.kind === "note"; };
+      // the question in full (never clamped); options written inside it become one highlighted band each (look A)
+      var drawQuestion = function (r) {
+        var box = el("div", "ap-q"); box.dir = "auto"; var sp = splitItems(r.question);
+        if (!sp) { box.textContent = r.question; return box; }
+        if (sp.intro) box.append(el("p", "ap-intro", sp.intro));
+        var ol = el("ol", "ap-items");
+        sp.items.forEach(function (it) { var li = el("li", "ap-it"); li.append(el("span", "ap-k", it.key), el("span", "ap-t", it.text)); ol.append(li); });
+        box.append(ol); if (sp.tail) box.append(el("p", "ap-tail", sp.tail));
+        return box;
+      };
       var draw = function (r) {
         var item = el("div", "ap-item ap-ask"), top = el("div", "ap-top");
-        var num = el("span", "ap-num", "#" + String(r.id || "").slice(-4)); num.title = "Ask number: say it when you answer in chat (" + r.id + ")";   // visible ask number
-        top.append(el("span", "ap-name", r.agent)); if (r.id) top.append(num); top.append(el("span", "ap-wait", ageText(r.ageMs)));
-        var q = el("div", expanded[r.id] ? "ap-q ap-open" : "ap-q", r.question);
-        q.title = r.question + (r.context ? "\n\n" + r.context : ""); q.dir = "auto";
-        q.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { if (String(window.getSelection()).length) return; } catch (e) { }   /* v1.162.1: selecting text to copy it must not toggle/redraw */ if (expanded[r.id]) delete expanded[r.id]; else expanded[r.id] = true; onChange(); });   // full text on click; hover shows it too
-        item.append(top, q);
+        var shownNo = r.seq ? seqText(r.seq) : "#" + String(r.id || "").slice(-4);
+        var num = el("button", "ap-num", shownNo); num.type = "button"; num.title = "Card number: tap to copy, then say it in chat (" + r.id + ")";
+        num.setAttribute("aria-label", "Question number " + shownNo + ", tap to copy");
+        num.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { navigator.clipboard.writeText(shownNo); } catch (e) { /* no clipboard */ } });
+        top.append(num, el("span", "ap-name", r.agent)); if (r.blocks) top.append(el("span", "ap-blocks", "Blocks work")); top.append(el("span", "ap-wait", ageText(r.ageMs)));
+        var q = drawQuestion(r); item.append(top, q);
+        if (r.context) item.append(el("div", "ap-ctx", r.context));
         if (r.alsoTo && r.alsoTo.length) item.append(el("div", "ap-wait", "Your answer goes to " + [r.agent].concat(r.alsoTo).join(", ") + "."));   // v1.193.0 multi-agent card
         if (root.AskAttach && r.attachments && r.attachments.length) item.append(root.AskAttach.render({ api: api, askId: r.id, attachments: r.attachments, el: el }));   // v1.156.0 links / thumbnails
-        var btns = el("div", "ap-btns"), quick = r.quick || [], noChat = !isNote(r) && r.chat === false;   // v1.191.10: no chat agent = a click would go nowhere
-        if (noChat) quick = [];
-        if (isNote(r)) { var gb = el("button", "ap-qbtn", "Got it"); gb.title = "Clear this note (nothing is sent to the agent)"; gb.disabled = !!busy[r.id] || set; gb.addEventListener("click", function (ev) { dismiss(ev, r); }); btns.append(gb); }
-        else if (noChat) btns.append(el("span", "ap-msg", "This agent has no chat, so answers cannot be sent from here. Use \"No longer needed\" to clear it."));
-        else if (!quick.length) btns.append(el("span", "ap-msg", "No quick answers: write below or answer in the agent's chat."));
+        var btns = el("div", "ap-btns"), noChat = r.chat === false;   // v1.191.10: no chat agent = a click would go nowhere
+        var all = noChat ? [] : (r.quick || []), talk = all.filter(function (l) { return String(l).toLowerCase() === "talk to me"; })[0], quick = all.filter(function (l) { return l !== talk; });
+        if (noChat) btns.append(el("span", "ap-msg", "This agent has no chat, so answers cannot be sent from here. Use \"No longer needed\" to clear it."));
+        else if (!all.length) btns.append(el("span", "ap-msg", "No quick answers: write below or answer in the agent's chat."));
         if (r.stale14) btns.append(el("span", "ap-stale", "14+ days old: still wanted?"));
         if (r.maybeAnswered) {
           btns.append(el("span", "ap-msg", "You messaged " + r.agent + " after this was asked. Answered already?"));
           var kb2 = el("button", "ap-keepwait", "Still waiting"); kb2.title = "This is still open: put it back in the list"; kb2.disabled = !!busy[r.id] || set; kb2.addEventListener("click", function (ev) { keep(ev, r); }); btns.append(kb2);
         }
+        var answers = el("div", "ap-answers");   // answer buttons: the label only (no number badge: they must not be confused with the item letters); green = the agent's recommendation
         quick.forEach(function (label) {
-          var b = el("button", "ap-qbtn", label); b.disabled = !!busy[r.id] || set;
+          var isRec = !!r.recommend && label === r.recommend, b = el("button", isRec ? "ap-qbtn ap-rec" : "ap-qbtn", ""); b.disabled = !!busy[r.id] || set;
+          b.append(el("span", "ap-ql", label)); if (isRec) b.append(el("span", "ap-recword", "Recommended"));
           b.addEventListener("click", function (ev) { click(ev, r, label); });
-          btns.append(b);
+          answers.append(b);
         });
-        if (api.dockAskDismiss && !isNote(r)) { var dm = el("button", "ap-dismiss", r.maybeAnswered ? "Yes, answered: clear" : "No longer needed"); dm.title = "Clear this question without answering it (nothing is sent to the agent)"; dm.disabled = !!busy[r.id] || set; dm.addEventListener("click", function (ev) { dismiss(ev, r); }); btns.append(dm); }
-        if (errors[r.id]) btns.append(el("span", "ap-msg", errors[r.id]));
-        if (busy[r.id]) btns.append(el("span", "ap-msg", "Sending..."));
+        if (quick.length) btns.append(answers);
         item.append(btns);
-        if (api.dockAskReply && !isNote(r) && r.chat !== false) {   // v1.191.10: no reply box for asks from non-chat agents (watchdogs)
+        var sec = el("div", "ap-sec2");
+        if (talk) { var tb = el("button", "ap-talk", talk); tb.title = "Discuss it in the agent's chat instead of answering here"; tb.disabled = !!busy[r.id] || set; tb.addEventListener("click", function (ev) { click(ev, r, talk); }); sec.append(tb); }
+        if (api.dockAskDismiss) { var dm = el("button", "ap-dismiss", r.maybeAnswered ? "Yes, answered: clear" : "No longer needed"); dm.title = "Clear this question without answering it (nothing is sent to the agent)"; dm.disabled = !!busy[r.id] || set; dm.addEventListener("click", function (ev) { dismiss(ev, r); }); sec.append(dm); }
+        if (errors[r.id]) sec.append(el("span", "ap-msg", errors[r.id]));
+        if (busy[r.id]) sec.append(el("span", "ap-msg", "Sending..."));
+        item.append(sec);
+        if (api.dockAskReply && r.chat !== false) {   // v1.191.10: no reply box for asks from non-chat agents (watchdogs)
           var rb = el("div", "ap-reply"), ta = el("input", "ap-reply-in"); ta.type = "text"; ta.dataset.rid = r.id; ta.maxLength = 600; ta.placeholder = "Write to " + r.agent + "..."; ta.value = drafts[r.id] || ""; ta.dir = "auto"; ta.disabled = !!busy[r.id];
           ta.addEventListener("input", function () { drafts[r.id] = ta.value; });
           ta.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && ev.isTrusted && !ev.isComposing) { ev.preventDefault(); reply(ev, r, ta.value, false); } });
@@ -195,9 +258,9 @@
       return rec.length;
     }
     // part of the repaint signature: anything that changes what render() would draw
-    function sig() { return [keyOf(), showOlder, settling(), Object.keys(busy).join(), done.length, Object.keys(expanded).join(), Object.keys(errors).join(), showMaybe, showCleared].join("#"); }
+    function sig() { return [keyOf(), showOlder, settling(), Object.keys(busy).join(), done.length, filterAgent, Object.keys(errors).join(), showMaybe, showCleared].join("#"); }
 
     return { refresh: refresh, click: click, dismiss: dismiss, keep: keep, undo: undo, reply: reply, ageText: ageText, render: render, sig: sig, recentCount: function () { return recent().length; }, olderCount: function () { return older().length; }, rows: function () { return rows; }, setShowOlder: function (v) { showOlder = !!v; }, settling: settling };
   }
-  root.ThyraAsks = { create: create, ageText: ageText, SETTLE_MS: SETTLE_MS };
+  root.ThyraAsks = { create: create, ageText: ageText, splitItems: splitItems, seqText: seqText, SETTLE_MS: SETTLE_MS };
 })(typeof window !== "undefined" ? window : globalThis);

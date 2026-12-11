@@ -66,14 +66,14 @@ function buildRows(asks, now, opts) {
     const t = createdMs(a), s = shownOf(a);
     const act = typeof o.activityMs === "function" ? (o.activityMs(s.agent) || 0) : 0, sw = Date.parse(String(a.still_waiting || "")) || 0;
     return { id: String(a.id), agent: s.agent, question: s.question, context: s.context, quick: s.quick, merav: s.merav, created: s.created, attachments: s.attachments || [], ageMs: t ? Math.max(0, now - t) : 0, older: !t || now - t > RECENT_MS, _t: t,
-      kind: a.kind === "note" ? "note" : "ask", alsoTo: s.also_to || [], maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
+      kind: "ask", seq: Number.isInteger(a.seq) && a.seq > 0 ? a.seq : 0, recommend: typeof a.recommend === "string" && s.quick.indexOf(a.recommend) >= 0 ? a.recommend : "", blocks: a.blocks === true, alsoTo: s.also_to || [], maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
   });
   rows.sort((a, b) => b._t - a._t || (a.id < b.id ? 1 : -1));
   return rows.map((r) => { delete r._t; return r; });
 }
 function recentCount(rows) { return rows.filter((r) => !r.older).length; }   // maybeAnswered is only a hint on the row (critic B2): it stays in the list and the count
 // repaint key: asks, their wording and which are older (age does not count)
-function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
+function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), r.seq, r.recommend, r.blocks ? 1 : 0, (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
 
 // request = { id, label, shown } as the dock drew it; current = the ask file as read just now (or null).
 function checkAnswer(request, current) {

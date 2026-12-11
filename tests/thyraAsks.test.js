@@ -91,7 +91,7 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   eq(order, [], "label not in quick: nothing typed"); ok(!win._result.ok);
 
   // ---- the dock renderer (thyra-asks.js) with a tiny fake DOM ----
-  const E = (tag, cls, text) => { const e = { tag, className: cls || "", textContent: text == null ? "" : text, children: [], listeners: {}, dataset: {}, disabled: false, title: "", append(...k) { this.children.push(...k); }, addEventListener(t, f) { this.listeners[t] = f; } }; return e; };
+  const E = (tag, cls, text) => { const e = { tag, className: cls || "", textContent: text == null ? "" : text, children: [], listeners: {}, dataset: {}, disabled: false, title: "", setAttribute(k, v) { this.attrs = this.attrs || {}; this.attrs[k] = v; }, append(...k) { this.children.push(...k.map((x) => (typeof x === "string" ? E("#text", "", x) : x))); }, addEventListener(t, f) { this.listeners[t] = f; } }; return e; };
   const walk = (e, f) => { f(e); e.children.forEach((c) => walk(c, f)); };
   const find = (e, pred) => { const out = []; walk(e, (x) => { if (pred(x)) out.push(x); }); return out; };
   let clock = NOW, timers = [];
@@ -111,7 +111,7 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   const older = find(p, (x) => x.className === "ap-older")[0]; eq(older.textContent, "Show older (1)");
   eq(find(p, (x) => x.className === "ap-qbtn").length, 4, "one button per quick answer (2 + 2 + 0)");
   ok(find(p, (x) => /answer in the agent's chat/.test(x.textContent)).length === 1, "no-quick ask: note, no buttons");
-  ok(find(p, (x) => x.className === "ap-q").every((x) => x.title.length > 0), "full text on hover");
+  ok(find(p, (x) => x.className === "ap-q").length === 3 && find(p, (x) => x.className === "ap-q").every((x) => x.textContent.length > 0), "the full question is drawn as text (1.195.0: no clamp, no click-to-expand)");
   ok(find(p, (x) => x.className === "ap-qbtn").every((b) => b.disabled), "buttons are disabled for 1 s after the list changed");
   // settle
   clock += 1100; ({ p } = paint());
@@ -220,7 +220,8 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
     const pp = E("div"); A4.render(pp);
     eq(find(pp, (x) => x.className === "ap-qbtn").length, 2 * rows[0].quick.length, "answer buttons only on the two chat/unknown asks"); ok(find(pp, (x) => /has no chat/.test(x.textContent)).length === 1, "no-chat ask says why");
     eq(find(pp, (x) => x.className === "ap-reply").length, 2, "reply box on chat agents and unknown, none on chat:false");
-    ok(find(pp, (x) => x.className === "ap-reply-in").every((x) => x.dataset.rid !== "20261105-100000-c001"), "no reply box for the watchdog ask"); }
+    ok(find(pp, (x) => x.className === "ap-reply-in").every((x) => x.dataset.rid !== "20261105-100000-c001"), "no reply box for the watchdog ask");
+ }
   ok(/r\.chat = !!a/.test(rd("main.js")), "main marks each ask row chat true/false");
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("thyraAsks: " + n + " checks passed");

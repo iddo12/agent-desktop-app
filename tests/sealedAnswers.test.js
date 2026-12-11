@@ -294,7 +294,7 @@ pyCase("1.194.4 LOW-5: add --also-to uses the shared normaliser (clean + dedupe,
   // so the add runs against a temp workspace (WS_WORKSPACE_ROOT) that holds exactly these agent folders.
   const ws = path.join(m.dir, "ws");
   for (const n of ["SEO", "A", "B", "C", "D", "Software Engineering"]) { fs.mkdirSync(path.join(ws, n, ".claude-session"), { recursive: true }); fs.writeFileSync(path.join(ws, n, "CLAUDE.md"), "test"); }
-  const r = py(["add", "--agent", "Software Engineering", "--question", "low5 check", "--also-to", "SEO,S­EO,A,B,C,D,software engineering"], Object.assign({}, env, { PUBDIR: "", WS_WORKSPACE_ROOT: ws }));
+  const r = py(["add", "--agent", "Software Engineering", "--question", "low5 check?", "--also-to", "SEO,S­EO,A,B,C,D,software engineering"], Object.assign({}, env, { PUBDIR: "", WS_WORKSPACE_ROOT: ws }));
   assert.strictEqual(r.status, 0, r.stderr); const id = r.stdout.trim().split(/\s+/).pop();
   const d = JSON.parse(fs.readFileSync(path.join(m.q, id + ".json"), "utf8")); assert.deepStrictEqual(d.also_to, ["SEO", "A", "B", "C", "D"]);
 });

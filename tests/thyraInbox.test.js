@@ -42,7 +42,7 @@ ok(by("c").maybeAnswered === false, "an ask filed AFTER the owner's message is n
 ok(by("b").maybeAnswered === false, "other agent not flagged");
 ok(by("f").maybeAnswered === false, "still_waiting newer than the activity un-flags it");
 ok(by("d").stale14 === true && by("g").stale14 === false, "stale14 only without a deadline");
-ok(by("e").kind === "note" && by("a").kind === "ask", "kind");
+ok(by("e").kind === "ask" && by("a").kind === "ask", "kind: every row is a real question since 1.195.0 (no note rows)");
 ok(D.recentCount(rows) === 5, "count includes maybe-answered (hint only), excludes older");
 ok(D.buildRows([ask("20261107-1-z", "Alpha", 3)], now).every((r) => r.maybeAnswered === false), "no activity option = nothing flagged");
 ok(D.listKey(rows) !== D.listKey(D.buildRows([ask("20261107-1-a", "Alpha", 3)], now)), "key changes with the list");
