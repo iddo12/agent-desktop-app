@@ -1329,10 +1329,12 @@ function syncArchive(agentPath, sessionCwd) {
     archiveOffsets.set(agentPath, offsets);
     let newestTranscript = 0;
     const sizes = new Map();
+    const mtimes = new Map();
     for (const f of jsonlFiles) {
       try {
         const st = fs.statSync(f);
         sizes.set(f, st.size);
+        mtimes.set(f, st.mtimeMs);
         if (st.mtimeMs > newestTranscript) newestTranscript = st.mtimeMs;
       } catch (e) {}
     }
@@ -1348,7 +1350,19 @@ function syncArchive(agentPath, sessionCwd) {
       for (const [f, size] of sizes) offsets.set(f, size); // archive already current: no parsing
       return { daysWritten: 0 };
     }
-    return fullSyncArchive(agentPath, jsonlFiles, offsets);
+    if (!newestDay) return fullSyncArchive(agentPath, jsonlFiles, offsets); // no archive yet: build it once
+    // v1.194.11: the archive exists but is behind (the agent kept running while the app was closed).
+    // A full rebuild re-read EVERY transcript on the main thread (Security: 317 files, 624 MB, 3.6 s;
+    // stall-watch 11 Dec: archiveSync stalls up to 7.2 s). Only transcripts written after the newest
+    // archived day file can hold anything new: read just those, append only entries newer than it.
+    const added = [];
+    for (const [f, size] of sizes) {
+      if ((mtimes.get(f) || 0) <= newestDay) { offsets.set(f, size); continue; }
+      const { entries, newOffset } = readEntriesFrom(f, 0, size);
+      for (const e of entries) if (Date.parse(e.timestamp) > newestDay) added.push(e);
+      offsets.set(f, newOffset);
+    }
+    return appendArchiveEntries(agentPath, added);
   }
 
   // Later calls: only the appended bytes.
@@ -1358,16 +1372,22 @@ function syncArchive(agentPath, sessionCwd) {
     try { size = fs.statSync(f).size; } catch (e) { continue; }
     const prev = offsets.get(f) || 0;
     if (size < prev) {
-      // a transcript shrank (rewritten): regenerate this agent's archive once from scratch
-      const fresh = new Map();
-      archiveOffsets.set(agentPath, fresh);
-      return fullSyncArchive(agentPath, jsonlFiles, fresh);
+      // v1.194.11: a transcript shrank (rewritten). This used to rebuild the agent's whole archive from
+      // every transcript on the main thread (seconds). What it held up to now is archived already:
+      // just follow it from its new end.
+      offsets.set(f, size);
+      continue;
     }
     if (size === prev) continue;
     const { entries, newOffset } = readEntriesFrom(f, prev, size);
     for (const e of entries) added.push(e);
     offsets.set(f, newOffset);
   }
+  return appendArchiveEntries(agentPath, added);
+}
+
+// Append entries to their day files (creating a day file that does not exist yet).
+function appendArchiveEntries(agentPath, added) {
   if (added.length === 0) return { daysWritten: 0 };
   const byDate = groupByDate(added);
   for (const [dateKey, entries] of byDate) {
