@@ -102,10 +102,26 @@ console.log("approvalScreen: review-round cases ok");
   const dialogOnly = raw.slice(raw.lastIndexOf("Bash command"));       // no un-framed echo of the command anywhere in the text
   assert.ok(/\n │ Agent\/concepts/.test(dialogOnly), "fixture really has the gutter on wrapped rows");
   const Ld = A.appendLong("", dialogOnly), Lall = A.appendLong("", raw);
-  for (const n of [40, 100, 119, 120, 284]) {
+  // v1.194.7: the whole command is accepted; a card that is only its start (and short enough not to be the daemon's 300-char cut) is
+  // refused, because the framed dialog shows more than the card says ("echo hi" must not answer "echo hi; rm -rf /")
+  for (const n of [284]) {
     const needs = "approve Bash: " + cmd.slice(0, n);
     assert.strictEqual(A.openPromptFor(Ld, needs), true, "gutter dialog, needs of " + n + " chars");
     assert.strictEqual(A.openPromptFor(Lall, needs), true, "whole capture, needs of " + n + " chars");
+  }
+  for (const n of [40, 100, 119, 120, 269]) {
+    const needs = "approve Bash: " + cmd.slice(0, n);
+    assert.strictEqual(A.openPromptFor(Ld, needs), false, "gutter dialog, card is only the first " + n + " chars: refused");
+    assert.strictEqual(A.openPromptFor(Lall, needs), false, "whole capture, card is only the first " + n + " chars: refused");
+    assert.ok(/framed=true exactFit=false/.test(A.shape(Ld, needs)), "shape names the rule that refused");
+  }
+  // a card the daemon cut at 300 characters (the command on screen is longer) keeps the prefix rule
+  {
+    const longCmd = cmd + "; echo " + "z".repeat(60);
+    const scrL = "\r\n Bash command\r\n Describe\r\n╌╌╌╌╌╌╌╌╌╌\r\n" + longCmd.match(/.{1,96}/gs).map((r) => " │ " + r).join("\r\n") + "\r\n╌╌╌╌╌╌╌╌╌╌\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel · Tab to amend\r\n";
+    const cut = ("approve Bash: " + longCmd).slice(0, 300);
+    assert.strictEqual(A.openPromptFor(A.appendLong("", scrL), cut), true, "300-char cut card still answers its long command");
+    assert.strictEqual(A.openPromptFor(A.appendLong("", scrL), cut.slice(0, 299)), false, "299 chars is not a daemon cut: exact rule");
   }
   // the daemon clips at 600 and may fold newlines: whitespace of any kind is irrelevant
   assert.strictEqual(A.openPromptFor(Ld, "approve Bash: " + cmd.replace(/; /g, ";\n")), true);
@@ -136,3 +152,37 @@ console.log("approvalScreen: v1.194.1 framed long-command cases ok");
   assert.strictEqual(A.openPromptFor(A.appendLong("", scr), "approve Bash: cat ─a/b/c/dddd"), false, "glyph inside the card's command is not stripped");
 }
 console.log("approvalScreen: v1.194.1 review hardening ok");
+// v1.194.7 (Security, 2026-12-11): a card's command must FILL the framed block, and only one gutter glyph is stripped per row end
+{
+  const R = "╌".repeat(40);
+  const box = (rows) => "\r\n Bash command\r\n Say hi\r\n" + R + "\r\n" + rows.map((r) => " │ " + r).join("\r\n") + "\r\n" + R + "\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel · Tab to amend\r\n";
+  const L = (rows) => A.appendLong("", box(rows));
+  assert.strictEqual(A.openPromptFor(L(["echo hi"]), "approve Bash: echo hi"), true, "same command accepted");
+  assert.strictEqual(A.openPromptFor(L(["echo hi; rm -rf /"]), "approve Bash: echo hi"), false, "card 'echo hi' refuses screen 'echo hi; rm -rf /'");
+  assert.strictEqual(A.openPromptFor(L(["echo hi; rm -rf /"]), "approve Bash: echo hi; rm -rf /"), true);
+  assert.strictEqual(A.openPromptFor(L(["git push"]), "approve Bash: git push --force"), false, "card longer than screen refused");
+  assert.strictEqual(A.openPromptFor(L(["echo hi; echo hi"]), "approve Bash: echo hi"), false, "card text repeated at the END of a longer framed command: still refused");
+  assert.strictEqual(A.openPromptFor(L(["ls x; rm -rf /; ls x"]), "approve Bash: ls x"), false);
+  // QA LOW (1.194.5): a glyph run at the end of a wrapped row is content, not gutter
+  assert.strictEqual(A.openPromptFor(L(["echo abc ───", "def"]), "approve Bash: echo abc def"), false, "glyph run at a wrap point kept");
+  // at a row end a glyph cannot be told from a right border, so one is dropped: this rare card is refused (the safe side), never a wrong match
+  assert.strictEqual(A.openPromptFor(L(["echo abc ───", "def"]), "approve Bash: echo abc ─── def"), false);
+  // a right border (one glyph after padding) is still stripped
+  assert.strictEqual(A.openPromptFor(A.appendLong("", box(["echo abc        │", "def             │"])), "approve Bash: echo abc def"), true, "right border stripped");
+  // name-only and non-framed cards keep the old prefix rule
+  assert.strictEqual(A.openPromptFor(L(["Agent(do the thing)"]), "approve Agent"), true, "name-only card unchanged");
+  const plain = "\n Bash command\n   echo hi; rm -rf /\n Do you want to proceed?\n ❯ 1. Yes\n Esc to cancel\n";
+  assert.strictEqual(A.openPromptFor(A.appendLong("", plain), "approve Bash: echo hi"), true, "no frame drawn: old prefix rule (nothing better known)");
+}
+{
+  // the dialog's SOLID top border is not a command frame: a Write card's path between it and a DASHED preview frame still answers
+  const D = "╌".repeat(40), T = "─".repeat(100);
+  const wr = "\r\n" + T + "\r\n Create file\r\n E:/x/notes.md\r\n" + D + "\r\n  1 hello\r\n  2 world\r\n" + D + "\r\n Do you want to create notes.md?\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel\r\n";
+  assert.strictEqual(A.openPromptFor(A.appendLong("", wr), "approve Write: E:/x/notes.md"), true, "Write path outside the dashed frame: prefix rule");
+  assert.ok(/framed=false/.test(A.shape(A.appendLong("", wr), "approve Write: E:/x/notes.md")));
+  // the real capture's top border + dashed frame: the whole command passes, its start alone does not
+  const T2 = "\r\n" + T + "\r\n Bash command\r\n Say hi\r\n" + D + "\r\n │ echo hi; rm -rf /\r\n" + D + "\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n Esc to cancel\r\n";
+  assert.strictEqual(A.openPromptFor(A.appendLong("", T2), "approve Bash: echo hi"), false);
+  assert.strictEqual(A.openPromptFor(A.appendLong("", T2), "approve Bash: echo hi; rm -rf /"), true);
+}
+console.log("approvalScreen: v1.194.7 exact-fit cases ok");
