@@ -187,7 +187,11 @@ function listCleared(dir, now) {
     .map((r) => ({ id: r.id, agent: r.agent, question: r.question, reason: r.reason, at: r.at }));
 }
 function resetClearedCache() { clearedCache = null; }
+// QA LOW-1 (1.194.9): EVERY undo outcome drops the cached cleared list, so a refused row (sealed/answered/missing since the scan) leaves the list at once.
 function undoCleared(dir, id, now) {
+  try { return undoClearedOnce(dir, id, now); } finally { resetClearedCache(); }
+}
+function undoClearedOnce(dir, id, now) {
   if (!ID_RX.test(String(id || ""))) return { ok: false, error: "bad question id" };
   const src = path.join(dir, "answered", id + ".json"), dst = path.join(dir, id + ".json"); let d;
   try { d = readJsonFd(src); } catch (e) { return { ok: false, error: "not in the cleared list" }; }
@@ -195,8 +199,7 @@ function undoCleared(dir, id, now) {
   if (fs.existsSync(dst)) return { ok: false, error: "already open" };
   for (const k of ["resolved_by", "resolved_at", "auto_reason", "auto_at"]) delete d[k];
   d.restored_by_owner = true; d.still_waiting = new Date(now || Date.now()).toISOString();    // restored by hand: it must not be flagged "maybe answered" again
-  try { const tmp = dst + ".undo.tmp"; fs.writeFileSync(tmp, JSON.stringify(d, null, 1)); fs.renameSync(tmp, dst); fs.unlinkSync(src); } catch (e) { resetClearedCache(); return { ok: false, error: "could not restore" }; }
-  resetClearedCache();
+  try { const tmp = dst + ".undo.tmp"; fs.writeFileSync(tmp, JSON.stringify(d, null, 1)); fs.renameSync(tmp, dst); fs.unlinkSync(src); } catch (e) { return { ok: false, error: "could not restore" }; }
   return { ok: true };
 }
 

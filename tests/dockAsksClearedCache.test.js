@@ -56,6 +56,16 @@ try {
   ok(fs.existsSync(path.join(dir, "20261211-080001-bbbb.json")), "restored to the open folder");
   eq(da.listCleared(dir, t1 + 10).length, 0, "list drops the restored ask after undo");
   ok(!da.undoCleared(dir, "20261211-080002-cccc", t1).ok, "a sealed ask cannot be restored");
+
+  // QA LOW-1: a REFUSED undo also drops the cache. Sealed in place after the scan (folder mtime unchanged): still shown from cache, then refused, then gone at once.
+  put("20261211-080003-eeee");
+  da.resetClearedCache();
+  const t2 = Date.now();
+  ok(da.listCleared(dir, t2).some((x) => x.id === "20261211-080003-eeee"), "eeee listed");
+  put("20261211-080003-eeee", { seal: { v: 1 } });   // in-place write: the folder mtime does not change
+  ok(da.listCleared(dir, t2 + 10).some((x) => x.id === "20261211-080003-eeee"), "in-place seal hidden by the cache before undo");
+  ok(!da.undoCleared(dir, "20261211-080003-eeee", t2 + 20).ok, "undo of an ask sealed since the scan is refused");
+  ok(!da.listCleared(dir, t2 + 30).some((x) => x.id === "20261211-080003-eeee"), "refused undo drops the row at once (LOW-1)");
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
   da.resetClearedCache();
