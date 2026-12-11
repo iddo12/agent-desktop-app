@@ -32,6 +32,19 @@ const d = A.diagnose({ shortLen: 1, longLen: 2, dialogOpen: false, promptWaiting
 assert.ok(/longOpen=true/.test(d) && !/report/.test(d));
 
 // --- review round: bound to the OPEN dialog, Merav's real command wrapped at 100 columns ---
+// v1.194.10: the CLI WORD-wraps framed commands (real 80-column captures); a word is split only when it is longer than a row,
+// and then from where the row stands (wrap-ansi hard mode). Synthetic framed screens use this, not a fixed-width cut.
+const ww = (t, n) => {
+  const out = []; let line = "";
+  for (let w of String(t).split(" ")) {
+    if (line !== "" && line.length + 1 + w.length <= n) { line += " " + w; continue; }
+    if (line !== "" && w.length <= n) { out.push(line); line = w; continue; }
+    if (line !== "") line += " ";
+    while (line.length + w.length > n) { const k = n - line.length; if (k <= 0) { out.push(line); line = ""; continue; } out.push(line + w.slice(0, k)); line = ""; w = w.slice(k); }
+    line += w;
+  }
+  out.push(line); return out;
+};
 const wrap = (t, n) => t.match(new RegExp(".{1," + n + "}", "gs")).join("\r\n");
 const real = 'cd "C:/Merav work/video" && ls -l --time-style=full-iso ~/AppData/Local/CapCut/User\ Data/Projects/com.lveditor.draft/1030_v4/draft_content.json; tasklist | grep -ic "^capcut.exe"; python -I -X utf8 cmp_v4.py';
 const dlg = (cmd) => "\r\n Bash command\r\n\r\n   " + wrap(cmd, 96) + "\r\n   Run cmp\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel · Tab to amend\r\n";
@@ -118,7 +131,7 @@ console.log("approvalScreen: review-round cases ok");
   // a card the daemon cut at 300 characters (the command on screen is longer) keeps the prefix rule
   {
     const longCmd = cmd + "; echo " + "z".repeat(60);
-    const scrL = "\r\n Bash command\r\n Describe\r\n╌╌╌╌╌╌╌╌╌╌\r\n" + longCmd.match(/.{1,96}/gs).map((r) => " │ " + r).join("\r\n") + "\r\n╌╌╌╌╌╌╌╌╌╌\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel · Tab to amend\r\n";
+    const scrL = "\r\n Bash command\r\n Describe\r\n╌╌╌╌╌╌╌╌╌╌\r\n" + ww(longCmd, 96).map((r) => " │ " + r).join("\r\n") + "\r\n╌╌╌╌╌╌╌╌╌╌\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel · Tab to amend\r\n";
     const cut = ("approve Bash: " + longCmd).slice(0, 300);
     assert.strictEqual(A.openPromptFor(A.appendLong("", scrL), cut), true, "300-char cut card still answers its long command");
     assert.strictEqual(A.openPromptFor(A.appendLong("", scrL), cut.slice(0, 299)), false, "299 chars is not a daemon cut: exact rule");
@@ -135,7 +148,7 @@ console.log("approvalScreen: review-round cases ok");
   // answered (working marker after it) or two different dialogs: refused as before
   assert.strictEqual(A.openPromptFor(A.appendLong(Ld, "\n* Working (esc to interrupt)\n"), "approve Bash: " + cmd), false);
   // synthetic: other widths, Hebrew, and an extra description / tip line; every wrapped row framed
-  const frame = (t, n) => t.match(new RegExp(".{1," + n + "}", "gs")).map((r) => " │ " + r).join("\r\n");
+  const frame = (t, n) => ww(t, n).map((r) => " │ " + r).join("\r\n");
   const heb = 'echo "שלום עולם, זו פקודה ארוכה מאוד שנכתבה בעברית כדי לבדוק גלישת שורות" > "E:/Claude work/x/out.txt"; ls -la "E:/Claude work/x"; cat "E:/Claude work/x/out.txt"';
   for (const [c, wd] of [[cmd, 50], [cmd, 70], [heb, 45], [heb, 100]]) {
     const scr = "\r\n Bash command\r\n Tip: something\r\n Describe the thing\r\n╌╌╌╌╌╌╌╌╌╌\r\n" + frame(c, wd) + "\r\n╌╌╌╌╌╌╌╌╌╌\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel · Tab to amend\r\n";
@@ -203,7 +216,15 @@ console.log("approvalScreen: v1.194.7 exact-fit cases ok");
   assert.strictEqual(A.openPromptFor(box(["Echo A"]), "approve Bash: Echo A"), true);
   assert.strictEqual(A.openPromptFor(box(["git push origin Main"]), "approve Bash: git push origin main"), false);
   // a hard wrap mid-word and a wrap at a space both still pass; indent, padding and a right border are ignored
-  assert.strictEqual(A.openPromptFor(box(["rm -rf ./bu", "ild"]), "approve Bash: rm -rf ./build"), true, "mid-word wrap");
+  // v1.194.10 (QA LOW-3): a SHORT word is never split by the CLI, so "./bu" / "ild" means the screen had a space at the break: refused
+  assert.strictEqual(A.openPromptFor(box(["rm -rf ./bu", "ild"]), "approve Bash: rm -rf ./build"), false, "short word split at a break: refused");
+  assert.strictEqual(A.openPromptFor(box(["rm -rf .", "/build"]), "approve Bash: rm -rf ./build"), false, "LOW-3: space at the break, card has none");
+  assert.strictEqual(A.openPromptFor(box(["rm -rf .", "/build"]), "approve Bash: rm -rf . /build"), true, "same screen, card with the space");
+  const lw = "x/" + "abcdefghij".repeat(5);
+  assert.strictEqual(A.openPromptFor(box(["rm -rf " + lw.slice(0, 20), lw.slice(20)]), "approve Bash: rm -rf " + lw), false, "52-char word split at 27: rows are only 27 wide, refused");
+  const lw2 = lw + "klmnopqrstuvwxyz0123456789";
+  assert.strictEqual(A.openPromptFor(box(["rm " + lw2.slice(0, 50), lw2.slice(50)]), "approve Bash: rm " + lw2), true, "78-char word on 53-wide rows: a hard break passes");
+  assert.strictEqual(A.openPromptFor(box(["rm " + lw.slice(0, 50), lw.slice(50)]), "approve Bash: rm " + lw), false, "52-char word fits a 53-wide row: never split, refused");
   assert.strictEqual(A.openPromptFor(box(["rm -rf", "./build"]), "approve Bash: rm -rf ./build"), true, "wrap at the space");
   assert.strictEqual(A.openPromptFor(box(["  rm -rf ./build     │"]), "approve Bash: rm -rf ./build"), true, "indent + right border");
   // the daemon folds newlines and runs of spaces: one space either side is the same
@@ -221,3 +242,26 @@ console.log("approvalScreen: v1.194.7 exact-fit cases ok");
   assert.strictEqual(A.openPromptFor(box(sp), cut), false, "cut card, screen has an extra space");
 }
 console.log("approvalScreen: v1.194.8 whitespace and case cases ok");
+// v1.194.10 (QA LOW-3): real CLI 2.1.323 dialogs at 80 columns. "space": the command has a space exactly at the row break
+// (drawn as nothing / padding); "word": one long word hard-broken over 4 rows.
+{
+  const fs = require("fs"), path = require("path");
+  const strip = (s) => s.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").replace(/\x1b\[[0-9;?<>]*[a-zA-Z]/g, "");
+  for (const k of ["space", "word"]) {
+    const raw = strip(fs.readFileSync(path.join(__dirname, "fixtures", "bash_wrap80_" + k + "_raw.txt"), "utf8"));
+    const cmd = fs.readFileSync(path.join(__dirname, "fixtures", "bash_wrap80_" + k + "_cmd.txt"), "utf8").trim();
+    const L = A.appendLong("", raw.slice(raw.lastIndexOf("Bash command")));
+    assert.strictEqual(A.openPromptFor(L, "approve Bash: " + cmd), true, k + ": the real command answers its dialog");
+    assert.ok(/framed=true exactFit=true/.test(A.shape(L, "approve Bash: " + cmd)), k + ": framed and exact");
+  }
+  const raw = strip(fs.readFileSync(path.join(__dirname, "fixtures", "bash_wrap80_space_raw.txt"), "utf8"));
+  const cmd = fs.readFileSync(path.join(__dirname, "fixtures", "bash_wrap80_space_cmd.txt"), "utf8").trim();
+  const L = A.appendLong("", raw.slice(raw.lastIndexOf("Bash command")));
+  const glued = cmd.replace("abcde http", "abcdehttp");
+  assert.notStrictEqual(glued, cmd);
+  // left by design: here the break follows a FULL row and the joined word would be 140 chars, so the CLI could have drawn "abcdehttp..."
+  // the very same way (hard break): the screen cannot tell, both cards pass. Only a short word or a non-full row proves the space.
+  assert.strictEqual(A.openPromptFor(L, "approve Bash: " + glued), true, "ambiguous by the drawing itself (documented)");
+  assert.strictEqual(A.openPromptFor(L, "approve Bash: " + cmd.replace("-s -m 1", "-s -m1")), false, "a space inside a row still counts");
+}
+console.log("approvalScreen: v1.194.10 row-break (LOW-3) cases ok");

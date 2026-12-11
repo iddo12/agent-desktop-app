@@ -1,0 +1,239 @@
+[2J[m[H]0;C:\Users\Iddo\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe[?25h[25l[?2004h[?2031h[?1004h[?9001l[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[H[?25h[25l[K[38;2;215;119;87m
+ ▐[48;2;0;0;0m▛███▛█[m   [1m[97mClaude Code[m [38;2;153;153;153mv2.1.323[m[K[38;2;215;119;87m
+▝▜[48;2;0;0;0m█████[49m█▀[m  [38;2;153;153;153mHaiku 5.5 · Claude Ultra[m[K[38;2;215;119;87m
+ ▝▝   ▝▝ [m  [38;2;153;153;153mE:\Claude work\Security\ad_matcher_ws_20261211… · [38;2;255;193;7m/rc connecting…[m    
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[60X[38;2;153;153;153m[60C◐ medium · /effort[m  [38;2;136;136;136m
+────────────────────────────────────────────────────────────────────────────────[m
+❯ Try "fix typecheck errors"[K[38;2;136;136;136m
+────────────────────────────────────────────────────────────────────────────────[m
+  [38;2;255;193;7m⚠ Transcript saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker[38;2;153;153;153m · r…[m  
+[K
+  [38;2;153;153;153m⏸ manual mode on[m[K[46;3H[?25h[25l[>0q[?u[38;2;153;153;153m[49;3HHaiku 5.5 · capwork[46;3H[?25h[m[25l[38;2;153;153;153m[4;58H\capwork · [38;2;78;186;101m/rc[m[K[46;3H[?25h[25l[40;1H[60X[38;2;153;153;153m[60C◐ medium · /effort[m  [38;2;136;136;136m
+────────────────────────────────────────────────────────────────────────────────[m
+❯ Run exactly this one Bash command, unchanged, with the Bash tool, and[K
+  nothing else: curl -s -m 1 http://127.0.0.1:9/zz_abcdefghijklmnopqrstuvwxyz0  
+  123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz01234  
+  56789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz012345678  
+  9abcdefghijklmnopqrstuvwxyz0123456789_END[K[?25h[25l[38;2;153;153;153m[48;2;55;55;55m[7;1H❯ [38;2;255;255;255mRun exactly this one Bash command, unchanged, with the Bash tool, and nothing[39m 
+  [38;2;255;255;255melse: curl -s -m 1 http://127.0.0.1:9/zz_abcdefghijklmnopqrstuvwxyz012345678[39m  
+  [38;2;255;255;255m9abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcd[39m 
+  [38;2;255;255;255mefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghi[39m 
+  [38;2;255;255;255mjklmnopqrstuvwxyz0123456789_END[39m[K[m
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[60X[60C[K
+[K
+[K[38;2;215;119;87m
+*[m [38;2;215;119;87mSock-hoppi[38;2;235;159;127mng…[38;2;215;119;87m [38;2;153;153;153m(running UserPromptSubmit hooks… 0/5 · 0s)[m[K
+  [58X[38;2;153;153;153m[58C◐ medium · /effort[m  [38;2;136;136;136m
+────────────────────────────────────────────────────────────────────────────────[38;2;153;153;153m
+❯ [m[K[?25h[25l[38;2;215;119;87m[43;1H✶[46;3H[?25h[m[25l[38;2;153;153;153m[43;50H1[46;3H[?25h[m[25l[38;2;215;119;87m[43;1H✻[m [38;2;215;119;87mSock-hopp[38;2;235;159;127ming[38;2;215;119;87m…[46;3H[?25h[25l[m[38;2;153;153;153m[43;50H3[46;3H[?25h[m[25l[38;2;215;119;87m[43;1H✽[m [38;2;215;119;87mSock-hop[38;2;235;159;127mpin[38;2;215;119;87mg[46;3H[?25h[m[25l[38;2;153;153;153m[43;50H4[46;3H[?25h[m[25l[38;2;235;159;127m[43;10Hppi[38;2;215;119;87mn[46;3H[?25h[m[25l[43;17H[K[46;3H[?25h[25l[38;2;215;119;87m[43;1H✻[m [38;2;215;119;87mSock-h[38;2;235;159;127mopp[38;2;215;119;87mi[46;3H[?25h[m[25l[38;2;215;119;87m[43;1H✶[m [38;2;215;119;87mSock-[38;2;235;159;127mhop[38;2;215;119;87mp[46;3H[?25h[m[25l[38;2;215;119;87m[43;1H*[46;3H[?25h[m[25l[38;2;215;119;87m[43;1H✢[m [38;2;215;119;87mSock[38;2;235;159;127m-ho[38;2;215;119;87mp[46;3H[?25h[m[25l[38;2;215;119;87m[43;1H·[m [38;2;215;119;87mSoc[38;2;235;159;127mk-h[38;2;215;119;87mo[46;3H[?25h[m[25l[38;2;235;159;127m[43;5Hck-[38;2;215;119;87mh[46;3H[?25h[m[25l[38;2;215;119;87m[43;1H✢[m [38;2;215;119;87mS[38;2;235;159;127mock[38;2;215;119;87m-[46;3H[?25h[m[25l[38;2;215;119;87m[43;1H*[m [38;2;235;159;127mSoc[38;2;215;119;87mk[46;3H[?25h[m[25l[38;2;153;153;153m[13;1H [m Running [1m[97m1[m shell command…
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X
+[26X[38;2;215;119;87m
+✶[m [38;2;215;119;87mRaz[38;2;235;159;127mzle[38;2;215;119;87m-dazzling… [m       [46;3H[?25h[25l[38;2;215;119;87m[43;1H✻[m [38;2;215;119;87mRa[38;2;235;159;127mzzl[38;2;215;119;87me[46;3H[?25h[m[25l[38;2;215;119;87m[43;1H✽[m [38;2;215;119;87mR[38;2;235;159;127mazz[38;2;215;119;87ml[46;3H[?25h[m[25l[38;2;153;153;153m[13;1H●[46;3H[?25h[m[25l[38;2;235;159;127m[43;3HRaz[38;2;215;119;87mz[46;3H[?25h[m[25l[38;2;153;153;153m[43;20H(2s · ↓[m [38;2;153;153;153m25 tokens)[46;3H[?25h[m[25l[13;1H[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[60X[60C[K
+[K
+[K[38;2;215;119;87m
+✽[m [38;2;220;129;97mRazzle-dazzling…[38;2;215;119;87m [38;2;153;153;153m(running PreToolUse hooks… 0/7 · 2s · ↓[m [38;2;153;153;153m25 tokens)[m[K[46;3H[?25h[25l[38;2;153;153;153m[13;1H●[m Running the requested curl command unchanged[K[38;2;153;153;153m
+  ⎿  $ curl -s -m 1 http://127.0.0.1:9/zz_abcdefghijklmnopqrstuvwxyz0123456789ab[m
+     [38;2;153;153;153mcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcde[m
+     [38;2;153;153;153mfghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefgh[m
+     [38;2;153;153;153mijklmnopqrstuvwxyz0123456789_END[m[K[46;3H[?25h[25l[38;2;215;119;87m[43;1H✻[m [38;2;218;124;92mRazzle-dazzling…[38;2;215;119;87m [38;2;153;153;153m(running PreToolUse hooks… 0/7 · 2s · ↓[m [38;2;153;153;153m50[46;3H[?25h[25l[m[38;2;215;119;87m[43;1H✶[m [38;2;215;119;87mRazzle-dazzling… [38;2;153;153;153m(running PreToolUse hooks… 0/7 · 2s · ↓[m [38;2;153;153;153m59[46;3H[?25h[25l[m[38;2;153;153;153m[43;47H1[46;3H[?25h[25l[m[38;2;153;153;153m[43;47H4[46;3H[?25h[25l[m[38;2;153;153;153m[43;47H5[46;3H[?25h[m[25l[38;2;153;153;153m[43;47H6[46;3H[?25h[25l[m[38;2;153;153;153m[13;1H [46;3H[?25h[25l[m[38;2;153;153;153m[43;53H3s · ↓[m [38;2;153;153;153m66[46;3H[?25h[25l[m[38;2;215;119;87m[43;1H*[m [38;2;215;119;87mRazzle-dazzling… [38;2;153;153;153m(running PreToolUse hooks… 6/7 · 3s · ↓[m [38;2;153;153;153m67[46;3H[?25h[m[25l[38;2;177;185;249m[19;1H────────────────────────────────────────────────────────────────────────────────[m
+ [1m[38;2;177;185;249mBash command[m[K
+ [1m[97mTip: auto mode handles these prompts for you — choose "switch to auto mode" [m   
+ [1m[97mbelow[m[K
+ [38;2;153;153;153mRun the requested curl command unchanged[m[K[38;2;80;80;80m
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[m
+ │ curl -s -m 1 http://127.0.0.1:9/zz_abcdefghijklmnopqrstuvwxyz0123456789abcde 
+ │ fghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghi 
+ │ jklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklm 
+ │ nopqrstuvwxyz0123456789_END[K[38;2;80;80;80m
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[m
+ This command requires approval[K
+[K
+ Do you want to proceed?[K
+ [38;2;177;185;249m❯[m [38;2;153;153;153m1. [38;2;177;185;249mYes[m[K
+   [38;2;153;153;153m2. [mYes, and don’t ask again for: curl *[K
+   [38;2;153;153;153m3. [mYes, and switch to auto mode[38;2;153;153;153m · auto mode handles these prompts for you[m    
+   [38;2;153;153;153m4. [mNo[K
+[K
+ [38;2;153;153;153mEsc to cancel · Tab to amend[m[K
+[K
+[60X[60C[K
+[K
+[K
+[K
+  [K
+[K
+[K
+[K
+  [K
+  [K
+  [K[78C[38;2;153;153;153m[13;1H●[m[38;2;153;153;153m [m
