@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("api", {
   voiceWarm: () => ipcRenderer.invoke("voice-warm"),
   voiceSave: (wavBase64) => ipcRenderer.invoke("voice-save", { wavBase64 }),
   logGuard: (line) => ipcRenderer.send("guard-log", { line }),
+  stallReport: (p) => ipcRenderer.send("stallwatch-renderer", { ms: Number(p && p.ms) || 0 }), // stall watch: the page's own freeze (src/renderer/stall-beat.js)
   sendInput: (agentPath, data, opts) => ipcRenderer.send("terminal-input", { agentPath, data, app: !!(opts && opts.app), auto: !!(opts && opts.auto) }),
   onPhemeRequest: (callback) => { ipcRenderer.on("pheme-request", (event, payload) => callback(payload)); }, // v1.77.4 PHEME delivery
   phemeReply: (id, result) => ipcRenderer.send("pheme-reply", { id, result }),

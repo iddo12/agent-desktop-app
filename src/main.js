@@ -16,6 +16,10 @@ const { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard, Notificatio
 // Must wrap ipcMain before any handler below is registered. A no-op without the env var.
 const perfLog = require("./perfLog");
 perfLog.init({ app, ipcMain });
+// Stall watch (src/stallWatch.js): records every main-thread freeze of 500 ms or more with the IPC handler / timer that was running.
+// Must wrap ipcMain and setInterval before any handler or timer below is registered. AD_STALLWATCH=0 turns it off.
+const stallWatch = require("./stallWatch");
+stallWatch.install({ ipcMain });
 const path = require("path");
 const fs = require("fs");
 const { readJsonFile } = require("./jsonfile");
@@ -493,6 +497,15 @@ if (!demo.ON) {
     setInterval(() => { try { const sl = syncGuard.takeSlowest(); if (sl.ms >= 500) logStuckWatchdog(`syncGuard: slowest blocking call in the last 10 s: ${sl.ms} ms - ${sl.label}`); } catch (e) { /* diagnostics only */ } }, 10000).unref();
   } catch (e) { /* the guard is an aid; AD runs without it */ }
 }
+
+// Stall watch, second half: the worker that writes <userData>\stall-watch.jsonl (the sandbox has its own userData, so it logs there too).
+try {
+  stallWatch.start({
+    logPath: path.join(app.getPath("userData"), "stall-watch.jsonl"), syncSlot: syncGuard.slot(), version: app.getVersion(),
+    context: () => ({ ptys: ptySessions.size, rssMB: Math.round(process.memoryUsage.rss() / 1048576), heapMB: Math.round(process.memoryUsage().heapUsed / 1048576) }),
+  });
+  ipcMain.on("stallwatch-renderer", (event, p) => { const ms = Number(p && p.ms); if (ms >= 500 && ms < 3600000) stallWatch.note("renderer", { ms }); });
+} catch (e) { /* diagnostics only; AD runs without it */ }
 
 // v1.121.0: the two edits of ~/.claude/settings.json (usage status line, remote control at startup) used to run on every start without
 // asking. Now they run only when the person turned on "Claude Code integration" in Setup (appConfig consent record, written by the UI only;
