@@ -16,6 +16,10 @@ const { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard, Notificatio
 // Must wrap ipcMain before any handler below is registered. A no-op without the env var.
 const perfLog = require("./perfLog");
 perfLog.init({ app, ipcMain });
+// Stall watch (src/stallWatch.js): records every main-thread freeze of 500 ms or more with the IPC handler / timer that was running.
+// Must wrap ipcMain and setInterval before any handler or timer below is registered. AD_STALLWATCH=0 turns it off.
+const stallWatch = require("./stallWatch");
+stallWatch.install({ ipcMain });
 const path = require("path");
 const fs = require("fs");
 const { readJsonFile } = require("./jsonfile");
@@ -493,6 +497,15 @@ if (!demo.ON) {
     setInterval(() => { try { const sl = syncGuard.takeSlowest(); if (sl.ms >= 500) logStuckWatchdog(`syncGuard: slowest blocking call in the last 10 s: ${sl.ms} ms - ${sl.label}`); } catch (e) { /* diagnostics only */ } }, 10000).unref();
   } catch (e) { /* the guard is an aid; AD runs without it */ }
 }
+
+// Stall watch, second half: the worker that writes <userData>\stall-watch.jsonl (the sandbox has its own userData, so it logs there too).
+try {
+  stallWatch.start({
+    logPath: path.join(app.getPath("userData"), "stall-watch.jsonl"), syncSlot: syncGuard.slot(), version: app.getVersion(),
+    context: () => ({ ptys: ptySessions.size, rssMB: Math.round(process.memoryUsage.rss() / 1048576), heapMB: Math.round(process.memoryUsage().heapUsed / 1048576) }),
+  });
+  ipcMain.on("stallwatch-renderer", (event, p) => { const ms = Number(p && p.ms); if (ms >= 500 && ms < 3600000) stallWatch.note("renderer", { ms }); });
+} catch (e) { /* diagnostics only; AD runs without it */ }
 
 // v1.121.0: the two edits of ~/.claude/settings.json (usage status line, remote control at startup) used to run on every start without
 // asking. Now they run only when the person turned on "Claude Code integration" in Setup (appConfig consent record, written by the UI only;
@@ -2398,11 +2411,13 @@ function adCopiesOf(sessionCwd, list) {
   return (list || []).filter((a) => a && a.kind === "background" && a.pid && path.resolve(a.cwd || "") === target);
 }
 // synchronous: uses the last agent listing to recognise Agent Desktop's own background copies
-function foreignOwnerNow(sessionCwd, copies) {
+// registryMaxAgeMs (2026-12-11): only the 30 s keep-going sweeps pass it, so one read of the session registry serves all agents of a sweep
+// (was one read of every registry file per agent, twice per sweep, on the main thread). Every decision to start, stop or deliver reads fresh.
+function foreignOwnerNow(sessionCwd, copies, registryMaxAgeMs) {
   try {
     const agentPath = path.dirname(path.resolve(sessionCwd));
     const known = adCopiesOf(sessionCwd, copies || agentListCache.agents);
-    const all = require("./agentChannel").liveForeignOwners(agentPath, { ...ownerDirs(), adCopies: known, adPids: adPtyPids() });
+    const all = require("./agentChannel").liveForeignOwners(agentPath, { ...ownerDirs(), adCopies: known, adPids: adPtyPids(), registryMaxAgeMs: registryMaxAgeMs || 0 });
     const allow = takenOver.get(dispatchKey(sessionCwd));
     return all.find((o) => { const at = allow && allow.get(o.sessionId); return !at || o.humanAt > at; }) || null;
   } catch (e) {
@@ -3698,7 +3713,7 @@ function sendLeadNote(lead, waiting, text) {
 setInterval(() => {
   for (const [waiting, n] of heldLeadNotes) {
     if (!approvalPending.has(waiting)) { heldLeadNotes.delete(waiting); continue; }
-    if (foreignOwnerNow(sessionCwdFor(n.lead))) continue;
+    if (foreignOwnerNow(sessionCwdPath(n.lead))) continue;
     heldLeadNotes.delete(waiting);
     sendLeadNote(n.lead, waiting, n.text);
   }
@@ -4306,7 +4321,7 @@ try {
       const out = [];
       for (const [p, s] of ptySessions) if (s && !s.starting && s.proc) out.push(p);
       for (const p of kgTestPaths()) if (!out.includes(p)) out.push(p);
-      return out.filter((p) => !foreignOwnerNow(sessionCwdFor(p))); // v1.190.0
+      return out.filter((p) => !foreignOwnerNow(sessionCwdPath(p), undefined, 1500)); // v1.190.0; no mkdir: this runs for every agent every 30 s
     },
     // M5: stat-only signature (the glue reads the tail only when it changed)
     sig: (agentPath) => { const nt = require("./archive").newestTranscript(sessionCwdPath(agentPath)); return nt ? nt.mtimeMs + ":" + nt.size : null; },
@@ -4429,7 +4444,7 @@ try {
     findAlive: async (p) => {
       const shell = process.platform === "win32" ? resolveClaudeExecutable() : "claude";
       const spawnEnv = { ...process.env, CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: "1", ...CLAUDE_AUTOUPDATER_DISABLE_ENV };
-      if (foreignOwnerNow(sessionCwdFor(p))) return null; // v1.190.0
+      if (foreignOwnerNow(sessionCwdPath(p), undefined, 1500)) return null; // v1.190.0; no mkdir: this runs for every agent every 30 s
       return findAliveBackgroundAgent(shell, spawnEnv, sessionCwdFor(p)); // find only: dispatching is deliberately not reachable from here
     },
     attach: async (p, agentId) => { await startTerminalSession(p, sessionCwdFor(p), 120, 30, agentId, false, false, "keepgoing-attach"); },
@@ -4550,7 +4565,9 @@ ipcMain.handle("close-duplicate-copies", async (_e, req) => {
 if (testMode.TEST_MODE) {
   setInterval(() => {
     if (!readFakeCopies()) return;
-    const { shell, spawnEnv } = dupSpawn();
+    // A sandbox may have no Claude Code: this throw was uncaught and popped Electron's error dialog every 20 s.
+    let shell, spawnEnv;
+    try { ({ shell, spawnEnv } = dupSpawn()); } catch (e) { logStuckWatchdog(`fake-copies sweep skipped: ${e.message}`); return; }
     let agents = []; try { agents = listAgents().filter((a) => !a.paused); } catch (e) { return; }
     stopEmptyDuplicateAgents(shell, spawnEnv, agents).catch((e) => logStuckWatchdog(`fake-copies sweep failed: ${e.message}`));
   }, 20 * 1000).unref();
@@ -4648,6 +4665,7 @@ async function recoverStuckSession(agentPath, session, recoveryCount) {
 
 async function checkForStuckTurns() {
   try { await stuckEsc.tick(); } catch (e) { logStuckWatchdog(`stuckEsc.tick error: ${e.message}`); }
+  stallWatch.mark("checkForStuckTurns loop");
   for (const [agentPath, session] of ptySessions) {
     if (!session || session.starting || !session.proc) continue; // nothing real to check yet
     { const ah = stuckEscalation.approvalHolds(agentPath, approvalPending, Date.now(), promptLikelyOpen(agentPath)); // v1.155.11: waiting on a permission prompt (the Approvals pop-up owns it), not frozen: a restart would only lose the prompt
@@ -5377,7 +5395,7 @@ async function startTerminalSessionInner(agentPath, sessionCwd, cols, rows, know
     flushIdleTimer = setTimeout(flushPendingInput, FLUSH_IDLE_MS);
   }
 
-  proc.onData((data) => {
+  proc.onData(stallWatch.wrap("pty:data", (data) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("terminal-data", { agentPath, data });
     }
@@ -5387,12 +5405,12 @@ async function startTerminalSessionInner(agentPath, sessionCwd, cols, rows, know
       clearTimeout(flushIdleTimer);
       flushIdleTimer = setTimeout(flushPendingInput, FLUSH_IDLE_MS);
     }
-  });
+  }));
 
   // Synced from Claude Code's own structured JSONL transcript, not the raw
   // terminal stream - periodically while the session runs (so long sessions
   // are progressively archived, not lost on a crash) and once more on exit.
-  const archiveTimer = setInterval(() => {
+  const archiveTimer = setInterval(function archiveSync() {
     try {
       syncArchive(agentPath, sessionCwd);
     } catch (e) {}
