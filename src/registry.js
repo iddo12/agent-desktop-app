@@ -39,7 +39,7 @@ const THUMB_MAX_DIM = 480;
 // v1.93.0: created once per process (it was a recursive mkdirSync per image entry on every list rebuild: 200 calls
 // per rebuild on the 300-entry test set). A failed thumbnail write forgets it, so a deleted folder is re-created.
 const thumbDirsMade = new Set();
-const thumbsKnown = new Set(); // cached thumbnail files seen or written in this run
+const thumbsKnown = new Set(); // cached thumbnail files seen or written in this run (v1.194.14: the background refresh re-checks them, async)
 function thumbCacheDir(workspaceRoot) {
   const dir = path.join(registryDir(workspaceRoot), ".thumb-cache");
   if (thumbDirsMade.has(dir)) return dir;
@@ -99,7 +99,8 @@ function loadEntries(workspaceRoot, trustSig = false) {
       // JSON parsing on every rebuild, stall watch 11 Dec). Callers only read entries, never change them.
       // the signature stat-ed every entry file moments ago: a list build (trustSig) reuses that (2 s); other callers stat
       const ss = sigStats.get(p);
-      const st = trustSig && ss && Date.now() - ss.at < 2000 ? ss : fs.statSync(p);
+      // v1.194.14 (QA 1.194.12 LOW-1): trustSig "any" = the background refresh, which runs for a signature that matched these stats
+      const st = trustSig && ss && (trustSig === "any" || Date.now() - ss.at < 2000) ? ss : fs.statSync(p);
       const hit = entryParseCache.get(p);
       let e;
       if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) e = hit.e;
@@ -147,9 +148,9 @@ function pathsToStat(entries) {
   return [...out];
 }
 
-function listRegistryRaw(workspaceRoot, statOf = syncStatOf, trustSig = false) {
+function listRegistryRaw(workspaceRoot, statOf = syncStatOf, trustSig = false, entries = null) {
   const now = Date.now();
-  return loadEntries(workspaceRoot, trustSig)
+  return (entries || loadEntries(workspaceRoot, trustSig))
     .map((e) => {
       const local = localFile(e.link);
       const confirmed = Date.parse(e.confirmedAt || e.updatedAt || e.createdAt || "");
@@ -259,6 +260,7 @@ function listRegistry(workspaceRoot) {
   const sig = registrySignature(workspaceRoot);
   const hit = listCache.get(workspaceRoot);
   if (hit && hit.sig === sig && now - hit.at < EXISTS_MEMO_MS) return hit.value;
+  if (hit && hit.sig === sig && now - refreshFailedAt < EXISTS_MEMO_MS) return hit.value; // v1.194.14 (INFO-1): a failed refresh is retried after a memo period, not on every call
   if (hit && hit.sig === sig) {
     // v1.194.12: only the existence answers are old (the registry itself is unchanged): serve the list we have and
     // re-check the linked files in the background with async stats. This rebuild used to block the main thread
@@ -271,17 +273,29 @@ function listRegistry(workspaceRoot) {
   return value;
 }
 const refreshing = new Map(); // workspaceRoot -> promise of the running background refresh
+let refreshFailedAt = 0;
 function refreshInBackground(workspaceRoot, sig) {
   if (refreshing.has(workspaceRoot)) return refreshing.get(workspaceRoot);
   const run = (async () => {
-    const entries = loadEntries(workspaceRoot, true);
+    // v1.194.14 (QA 1.194.12 LOW-1): one entry list per refresh (it was loaded twice) and the signature's stats are
+    // trusted at any age here, so a refresh makes no statSync per entry file even when the async stats take > 2 s.
+    const entries = loadEntries(workspaceRoot, "any");
     const stats = new Map();
-    await Promise.all(pathsToStat(entries).map((p) => fs.promises.stat(p).then((s) => stats.set(p, s), () => stats.set(p, null))));
+    // LOW-2: a known thumbnail deleted while the app runs is forgotten here (async), so the build below re-makes it
+    await Promise.all([
+      ...pathsToStat(entries).map((p) => fs.promises.stat(p).then((s) => stats.set(p, s), () => stats.set(p, null))),
+      ...[...thumbsKnown].map((t) => fs.promises.access(t).catch(() => thumbsKnown.delete(t))),
+    ]);
     const statOf = (p) => (stats.has(p) ? stats.get(p) : syncStatOf(p));
-    const value = mergeWebCopies(listRegistryRaw(workspaceRoot, statOf, true));
+    const value = mergeWebCopies(listRegistryRaw(workspaceRoot, statOf, "any", entries));
     const cur = listCache.get(workspaceRoot);
     if (cur && cur.sig === sig) listCache.set(workspaceRoot, { sig, at: Date.now(), value }); // a newer sync build wins
-  })().catch(() => {}).finally(() => refreshing.delete(workspaceRoot));
+    refreshFailedAt = 0;
+  })().catch((e) => {
+    // INFO-1: logged (once per failure period), the stale list stays, retried after EXISTS_MEMO_MS
+    refreshFailedAt = Date.now();
+    try { console.error("[registry] background refresh failed: " + (e && e.message)); } catch (_) {}
+  }).finally(() => refreshing.delete(workspaceRoot));
   refreshing.set(workspaceRoot, run);
   return run;
 }
