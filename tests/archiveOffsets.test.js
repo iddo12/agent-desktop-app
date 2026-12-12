@@ -57,9 +57,12 @@ fs.appendFileSync(tf, line(iso(later), "user", "AFTER-BROKEN"));
 fs.utimesSync(tf, new Date(later + 1000), new Date(later + 1000));
 A = fresh();
 A.syncArchive(cwd, cwd);
-assert.strictEqual(count(/AFTER-BROKEN/g), 1, "fallback still archives new entries");
+// stamped "now", so it lands in today's day file, not in the fixed 2026-12-11 one
+const d = new Date(later);
+const laterFile = path.join(cwd, "sessions", String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0") + ".md");
+assert.strictEqual((fs.readFileSync(laterFile, "utf8").match(/AFTER-BROKEN/g) || []).length, 1, "fallback still archives new entries");
 assert.strictEqual(count(/LATE-ONE/g), 1, "fallback repeats nothing");
-assert.deepStrictEqual(A.listArchivedDays(cwd), ["2026-12-11"], "the offsets file is not listed as a day");
+assert.ok(A.listArchivedDays(cwd).every((day) => /^\d{4}-\d\d-\d\d$/.test(day)), "the offsets file is not listed as a day");
 
 fs.rmSync(root, { recursive: true, force: true });
 console.log("archiveOffsets.test.js: all assertions passed");
