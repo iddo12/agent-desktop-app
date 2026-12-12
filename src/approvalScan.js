@@ -65,4 +65,15 @@ function makeAgentAccept(existsSync, sessionCwdPath, ttlMs = 60 * 1000) {
   };
 }
 
-module.exports = { createScanCache, collectAgentJobStates, isApprovalBlocked, makeAgentAccept, MAX_AGE_MS };
+// v1.197.2: agents whose newest job just turned "working" (a resume). main.js drops their cached transcript stats, so a resumed
+// old conversation is seen at the next poll instead of after the up to 60 s cold-cache life. `seen` is the caller's Set.
+function newlyWorking(states, seen) {
+  const out = [];
+  for (const [agentPath, e] of states) {
+    if (!e.working) seen.delete(agentPath);
+    else if (!seen.has(agentPath)) { seen.add(agentPath); out.push(agentPath); }
+  }
+  return out;
+}
+
+module.exports = { newlyWorking, createScanCache, collectAgentJobStates, isApprovalBlocked, makeAgentAccept, MAX_AGE_MS };
