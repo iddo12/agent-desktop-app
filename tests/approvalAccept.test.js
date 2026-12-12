@@ -39,3 +39,14 @@ assert.strictEqual(back({ cwd: cwd(A) }, t0 + 3600000), null);
 assert.strictEqual(back({ cwd: cwd(A) }, t0), null);
 assert.strictEqual(calls, 2, 'a clock stepped back re-checks at once');
 console.log("approvalAccept.test.js: all assertions passed");
+// v1.197.2: only the turn INTO "working" is reported (a resume), not every tick
+{
+  const assert = require("assert"), S = require("../src/approvalScan"), seen = new Set();
+  const m = (w) => new Map([["A", { working: w }]]);
+  assert.deepStrictEqual(S.newlyWorking(m(false), seen), []);
+  assert.deepStrictEqual(S.newlyWorking(m(true), seen), ["A"]);
+  assert.deepStrictEqual(S.newlyWorking(m(true), seen), []);
+  S.newlyWorking(m(false), seen);
+  assert.deepStrictEqual(S.newlyWorking(m(true), seen), ["A"]);
+  console.log("approvalAccept: v1.197.2 newly-working ok");
+}

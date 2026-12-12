@@ -3602,6 +3602,7 @@ const approvalScan = require("./approvalScan");
 const approvalScanCache = approvalScan.createScanCache();
 const approvalBlockedSince = new Map();
 const approvalRestartAt = new Map();
+const jobsWorking = new Set();   // v1.197.2: agents the last scans saw working
 // v1.69.17: a Sonnet agent blocked on a permission prompt nobody could see (UI/UX sat for hours on "approve Bash: ls ...",
 // the app only said "Working..."). approvalPending drives a visible banner with Approve / Deny that only the owner's click
 // answers (nothing is ever approved automatically), and makes the stuck-turn watchdog leave the agent alone.
@@ -3621,6 +3622,7 @@ async function checkApprovalBlocked() {
   const states = approvalScan.collectAgentJobStates(jobsDir, now, approvalScanCache, (st) => approvalAccept(st, now));
   if (!states) return;
   stallWatch.mark("approvalScan decide");
+  for (const ap of approvalScan.newlyWorking(states, jobsWorking)) require("./archive").invalidateAgentCache(sessionCwdPath(ap));
   // v1.77.3: decide per agent AFTER the whole scan; a stale non-blocked job file must not reset the 90 s waiting timer of a blocked one
   for (const [agentPath, entry] of states) {
     const st = entry.blocked;
