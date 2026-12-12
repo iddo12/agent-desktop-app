@@ -11,6 +11,7 @@
 "use strict";
 const fs = require("fs"), path = require("path");
 const AA = require("./askAttachments");   // v1.156.0 clickable links / image thumbnails on an ask
+const AT = require("./renderer/also-to");    // v1.194.2 the ONE also_to rule (shared with answer-once.js and the seal gate)
 
 const RECENT_MS = 3 * 24 * 3600 * 1000, MAX_ROWS = 1000, ID_RX = /^[\w-]+$/;
 
@@ -27,6 +28,7 @@ function quickOf(ask) { return Array.isArray(ask && ask.quick) ? ask.quick : [];
 function shownOf(ask) {
   const o = { question: String(ask.question), agent: String(ask.agent), quick: quickOf(ask), context: String(ask.context || ""), merav: !!ask.merav, created: String(ask.created || "") };
   const att = AA.normalize(ask.attachments); if (att.length) o.attachments = att;   // only when present: an ask without attachments is shown/sealed exactly as before
+  const al = AT.normalize(ask.also_to, o.agent); if (al.length) o.also_to = al;    // v1.194.2 the agents that also get the answer: shown, checked and sealed like the question
   return o;
 }
 
@@ -64,14 +66,14 @@ function buildRows(asks, now, opts) {
     const t = createdMs(a), s = shownOf(a);
     const act = typeof o.activityMs === "function" ? (o.activityMs(s.agent) || 0) : 0, sw = Date.parse(String(a.still_waiting || "")) || 0;
     return { id: String(a.id), agent: s.agent, question: s.question, context: s.context, quick: s.quick, merav: s.merav, created: s.created, attachments: s.attachments || [], ageMs: t ? Math.max(0, now - t) : 0, older: !t || now - t > RECENT_MS, _t: t,
-      kind: a.kind === "note" ? "note" : "ask", maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
+      kind: "ask", seq: Number.isInteger(a.seq) && a.seq > 0 ? a.seq : 0, recommend: typeof a.recommend === "string" && s.quick.indexOf(a.recommend) >= 0 ? a.recommend : "", blocks: a.blocks === true, alsoTo: s.also_to || [], maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
   });
   rows.sort((a, b) => b._t - a._t || (a.id < b.id ? 1 : -1));
   return rows.map((r) => { delete r._t; return r; });
 }
 function recentCount(rows) { return rows.filter((r) => !r.older).length; }   // maybeAnswered is only a hint on the row (critic B2): it stays in the list and the count
 // repaint key: asks, their wording and which are older (age does not count)
-function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
+function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), r.seq, r.recommend, r.blocks ? 1 : 0, (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
 
 // request = { id, label, shown } as the dock drew it; current = the ask file as read just now (or null).
 function checkAnswer(request, current) {
@@ -82,7 +84,8 @@ function checkAnswer(request, current) {
   if (!r.shown || typeof r.shown !== "object") return { ok: false, error: "no displayed question to check against" };
   const now = shownOf(current), sh = r.shown;
   const same = String(sh.question) === now.question && String(sh.agent) === now.agent && JSON.stringify(Array.isArray(sh.quick) ? sh.quick : null) === JSON.stringify(now.quick) &&
-    String(sh.context || "") === now.context && !!sh.merav === now.merav && String(sh.created || "") === now.created && AA.sameList(sh.attachments, now.attachments);
+    String(sh.context || "") === now.context && !!sh.merav === now.merav && String(sh.created || "") === now.created && AA.sameList(sh.attachments, now.attachments) &&
+    AT.same(sh.also_to, String(sh.agent), now.also_to, now.agent);
   if (!same) return { ok: false, error: "the question changed since it was shown" };
   if (now.quick.indexOf(r.label) < 0) return { ok: false, error: "not one of the question's quick answers" };
   return { ok: true, shown: now };
@@ -156,20 +159,39 @@ function keepWaiting(dir, id, now) {
   try { const tmp = file + ".sw.tmp"; fs.writeFileSync(tmp, JSON.stringify(d, null, 1)); fs.renameSync(tmp, file); } catch (e) { return { ok: false, error: "could not save" }; }
   return { ok: true };
 }
-function listCleared(dir, now) {
-  const base = path.join(dir, "answered"), out = []; let names = [];
-  try { names = fs.readdirSync(base); } catch (e) { return out; }
+// v1.194.9 (stall-watch 11 Dec: dock-asks-list was 18 of 33 main-thread stalls, up to 4.3 s): answered\ holds 2,000+ files and every dock refresh
+// stat-ed all of them. The scan is now kept while the folder's own mtime is unchanged (a file added, removed or renamed there changes it) and
+// redone at least every CLEARED_RESCAN_MS (an in-place edit does not touch the folder). The 7-day window is applied on every call.
+const CLEARED_RESCAN_MS = 5 * 60 * 1000;
+let clearedCache = null;   // { base, dirM, at, items: [{..., _m}] }
+function scanCleared(base, now) {
+  const items = []; let names = [];
+  try { names = fs.readdirSync(base); } catch (e) { return null; }
   for (const f of names) {
     if (!/^[\w.-]+\.json$/.test(f)) continue;
     try {
       const p = path.join(base, f), st = fs.statSync(p); if (now - st.mtimeMs > CLEARED_MS) continue;
       const d = readJsonFd(p);
-      if (d && d.id && ID_RX.test(String(d.id)) && d.resolved_by === "auto-sweep" && !d.seal) out.push({ id: String(d.id), agent: String(d.agent || ""), question: String(d.question || ""), reason: String(d.auto_reason || ""), at: String(d.auto_at || ""), _m: st.mtimeMs });
+      if (d && d.id && ID_RX.test(String(d.id)) && d.resolved_by === "auto-sweep" && !d.seal) items.push({ id: String(d.id), agent: String(d.agent || ""), question: String(d.question || ""), reason: String(d.auto_reason || ""), at: String(d.auto_at || ""), _m: st.mtimeMs });
     } catch (e) { /* skip */ }
   }
-  out.sort((a, b) => b._m - a._m); return out.slice(0, MAX_CLEARED).map((r) => { delete r._m; return r; });
+  return items;
 }
+function listCleared(dir, now) {
+  const base = path.join(dir, "answered");
+  let dirM; try { dirM = fs.statSync(base).mtimeMs; } catch (e) { clearedCache = null; return []; }
+  const c = clearedCache; let items;
+  if (c && c.base === base && c.dirM === dirM && now >= c.at && now - c.at < CLEARED_RESCAN_MS) items = c.items;
+  else { items = scanCleared(base, now); if (!items) { clearedCache = null; return []; } clearedCache = { base, dirM, at: now, items }; }
+  return items.filter((r) => now - r._m <= CLEARED_MS).sort((a, b) => b._m - a._m).slice(0, MAX_CLEARED)
+    .map((r) => ({ id: r.id, agent: r.agent, question: r.question, reason: r.reason, at: r.at }));
+}
+function resetClearedCache() { clearedCache = null; }
+// QA LOW-1 (1.194.9): EVERY undo outcome drops the cached cleared list, so a refused row (sealed/answered/missing since the scan) leaves the list at once.
 function undoCleared(dir, id, now) {
+  try { return undoClearedOnce(dir, id, now); } finally { resetClearedCache(); }
+}
+function undoClearedOnce(dir, id, now) {
   if (!ID_RX.test(String(id || ""))) return { ok: false, error: "bad question id" };
   const src = path.join(dir, "answered", id + ".json"), dst = path.join(dir, id + ".json"); let d;
   try { d = readJsonFd(src); } catch (e) { return { ok: false, error: "not in the cleared list" }; }
@@ -181,4 +203,4 @@ function undoCleared(dir, id, now) {
   return { ok: true };
 }
 
-module.exports = { keepWaiting, listCleared, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };
+module.exports = { keepWaiting, listCleared, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };

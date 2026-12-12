@@ -1,0 +1,18 @@
+
+ [1m[38;2;177;185;249mBash command[m[K
+ [38;2;153;153;153mSend two short curl requests to local port 9[m[K
+[K[38;2;80;80;80m
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[m
+ │ curl -s -m 1 http://127.0.0.1:9/zz_abcdefghijklmnopqrstuvwxyz0123456789abcd  
+ │  http://127.0.0.1:9/yy_abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopq 
+ │ rstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789_END[K[38;2;80;80;80m
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[m
+[K
+ Do you want to proceed?[K
+ [38;2;177;185;249m❯[m [38;2;153;153;153m1. [38;2;177;185;249mYes[m[K
+   [38;2;153;153;153m2. [mYes, and don’t ask again for: curl *[K
+   [38;2;153;153;153m3. [mYes, and switch to auto mode[38;2;153;153;153m · auto mode handles these prompts for you[m    
+   [38;2;153;153;153m4. [mNo[K
+[K
+ [38;2;153;153;153mtab to amend · ctrl+x r to report unwanted prompt · esc to cancel[m[K[38;2;136;136;136m
+───────────────────────────────────── qa verifier handoff_20261211_080657 res… ─[m

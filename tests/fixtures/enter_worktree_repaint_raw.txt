@@ -1,0 +1,182 @@
+
+ ▐▛███▛█   Claude Code v2.1.323
+▝▜██████▀  Sonnet 5.5 · Claude Ultra
+ ▝▝   ▝▝   E:\Claude work\Security\paste-test · /rc connecting…
+
+  Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus 5.5. Switch with /model.
+
+
+                                                                                                                                  ◐ medium · /effort
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Try "edit <filepath> to..."
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents
+
+
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← 99+ agents
+
+  Sonnet 5.5 · paste-test ▝▝   ▝▝   E:\Claude work\Security\paste-test · /rc
+
+
+
+
+
+
+❯ ry "edit <filepath> to..."❯ Call the EnterWorktree tool with path E:/Claude work/Security/ad-approval-match and nothing else.
+
+
+  ⏵⏵ auto mode on (shift+tab to cycle)▝▜██████▀  Sonnet 5.5 · Claude Ultra
+ ▝▝   ▝▝   E:\Claude work\Security\paste-test · /rc
+
+  Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus 5.5. Switch with /model.
+
+❯ Call the EnterWorktree tool with path E:/Claude work/Security/ad-approval-match and nothing else.
+
+· Hatching… (running UserPromptSubmit hooks… 0/3 · 0s)
+
+
+❯ 
+
+
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← 99+ agents· Hatching… (running UserPromptSubmit hooks… 1/3 · 0s)
+
+
+· Hatching… (running UserPromptSubmit hooks… 2/3 · 0s)
+
+
+✢ Hatching… (running UserPromptSubmit hooks… 2/3 · 0s)
+
+
+* Hatching… (running UserPromptSubmit hooks… 2/3 · 0s)
+
+
+✶ Hatching… (running UserPromptSubmit hooks… 2/3 · 0s)
+
+
+✻ Hatching… (running UserPromptSubmit hooks… 2/3 · 0s)
+
+
+✻ Hatching… 
+
+
+✽ Hatching… 
+
+
+✻ Hatching… 
+
+
+✶ Hatching… 
+
+
+* Hatching… 
+
+
+✢ Hatching… 
+
+
+✢ Scampering… 
+
+
+· Scampering… 
+
+
+
+
+· Scampering… (running PreToolUse hook · 2s)
+
+
+✢ Scampering… (running PreToolUse hook · 2s · ↓ 2 tokens)
+
+
+✢ Scampering… (running PostToolUse hook · 2s · ↓ 2 tokens)
+
+
+* Scampering… (running PostToolUse hook · 2s · ↓ 27 tokens)
+
+
+✶ Scampering… (running PostToolUse hook · 2s · ↓ 46 tokens)
+
+
+✶ Scampering… (2s · ↓ 46 tokens)
+
+
+✻ Scampering… (2s · ↓ 56 tokens)
+
+
+✻ Scampering… (2s · ↓ 66 tokens)
+
+
+✽ Scampering… (2s · ↓ 67 tokens)
+
+
+
+
+  Sonnet 5.5 · paste-test · ctx 5% · 7d 52%✽ Scampering… (3s · ↓ 69 tokens)
+
+
+✽ Scampering… (3s · ↓ 70 tokens)
+
+
+✽ Scampering… (3s · ↓ 72 tokens)
+
+
+✻ Scampering… (3s · ↓ 74 tokens)
+
+
+✶ Scampering… (3s · ↓ 76 tokens)
+
+
+
+  Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus 5.5. Switch with /model.
+
+❯ Call the EnterWorktree tool with path E:/Claude work/Security/ad-approval-match and nothing else.
+
+● Creating worktree
+
+
+
+
+* Scampering… (3s · ↓ 77 tokens)
+
+
+✢ Scampering… (running PreToolUse hook · 3s · ↓ 79 tokens)
+
+
+● Entering worktree(E:/Claude work/Security/ad-approval-match)
+
+
+
+
+✢ Scampering… (running PreToolUse hook · 3s · ↓ 81 tokens)
+
+
+· Scampering… (running PreToolUse hook · 3s · ↓ 82 tokens)
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Tool use
+ │ Creates an isolated worktree (via git or configured hooks) and switches the session into it
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Entering worktree(E:\Claude work\Security\ad-approval-match)
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ permission-root relocation to "E:\Claude work\Security\ad-approval-match" — a model-supplied worktree outside .claude/worktrees/
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ Esc to cancel · Tab to amend  1. Yes
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Tool use
+ │ Creates an isolated worktree (via git or configured hooks) and switches the session into it
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Entering worktree(E:\Claude work\Security\ad-approval-match)
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ permission-root relocation to "E:\Claude work\Security\ad-approval-match" — a model-supplied worktree outsi
+
+ Do you want to proceed?
+  1. Yes
+   2. No
+
+ Esc to cancel · Tab to amend

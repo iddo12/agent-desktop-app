@@ -28,6 +28,8 @@
 
   cb.addEventListener("change", () => { cb.disabled = true; api.auto(S.agent, cb.checked).then((r) => { if (!r || !r.ok) say((r && r.reason) || "That did not work."); refresh(); }).catch(() => refresh()); });
 
+  const TILES = [["needs_you", "Need you", "amber"], ["stuck", "Stuck", "red"], ["working", "Working", "blue"], ["not_started", "Not started", "grey"]], TILE_GROUPS = TILES.map((t) => t[0]), tiles = {};
+
   let loadSeq = 0;
   function refresh() {
     const mine = ++loadSeq;
@@ -107,7 +109,9 @@
 
   function render() {
     for (const n of [...head.children]) if (n !== sel) n.remove();   // everything except the "Which agent" select is rebuilt; the select is kept so an open drop-down and its focus survive a refresh
-    stats.textContent = ""; body.textContent = "";
+    const ae = document.activeElement, keepSel = ae && ae.classList && ae.classList.contains("tl-replybox") ? [ae.selectionStart, ae.selectionEnd] : null;   // a refresh must not take the box away while Iddo types
+    for (const n of [...stats.children]) n.remove();   // the clickable tiles are detached here and put back below, not rebuilt
+    body.textContent = "";
     const lead = [el("h2", "tl-title", "Task List")];
     const dot = el("span", "tl-live " + (S.live ? "on" : "off"), S.live ? "● Live" : "○ Paused"); dot.title = S.live ? "Updated " + ago() : "Not updating. Close and open the Task List.";
     lead.push(dot, el("span", "tl-ago", S.live ? "updated " + ago() : ""), el("span", "tl-sp"));
@@ -126,10 +130,27 @@
     cb.checked = autoOn; cb.disabled = !d.canWrite || (!isAll && d.auto.global);
     labText.textContent = isAll ? " Every agent always continues to its next task, even after a handoff" : " This agent always continues to its next task, even after a handoff" + (d.auto.global ? " (on for everyone)" : "");
     if (!opts.parentElement) stats.before(opts);
-    const stat = (n, label, cls, y) => { const b = el("div", "tl-stat " + cls); b.append(el("b", "tl-n", String(n)), el("span", "tl-l", label + (y != null ? " (yesterday " + y + ")" : ""))); stats.append(b); };
-    stat(c.needs_you, "Need you", "amber"); stat(c.stuck, "Stuck", "red"); stat(c.working, "Working", "blue"); stat(c.not_started, "Not started", "grey"); stat(c.doneToday, "Done today", "green", c.doneYesterday);
+    // The count tiles are built once (like the select) so a focused tile keeps focus across a refresh. Need you / Stuck / Working / Not started
+    // are buttons: a click shows only that group below, a second click (or "Show all") clears it. Done today is a plain counter.
+    if (S.group && !TILE_GROUPS.includes(S.group)) S.group = null;
+    for (const [gid, label, cls] of TILES) {
+      let t = tiles[gid];
+      if (!t) {
+        t = tiles[gid] = { b: el("button", "tl-stat tl-tile " + cls), n: el("b", "tl-n"), l: el("span", "tl-l", label) }; t.b.type = "button"; t.b.append(t.n, t.l);
+        t.b.addEventListener("click", () => { S.group = S.group === gid ? null : gid; render(); });
+      }
+      t.n.textContent = String(c[gid]); t.b.setAttribute("aria-pressed", S.group === gid ? "true" : "false");
+      t.b.setAttribute("aria-label", label + ": " + c[gid] + (S.group === gid ? ". Showing only this group. Press to show all." : ". Press to show only this group."));
+      t.b.title = S.group === gid ? "Press to show all tasks again" : "Show only: " + label;
+      if (S.group === gid) t.b.classList.add("on"); else t.b.classList.remove("on");
+      if (t.b.parentElement !== stats) stats.append(t.b);
+    }
+    { const b = el("div", "tl-stat green"); b.append(el("b", "tl-n", String(c.doneToday)), el("span", "tl-l", "Done today" + (c.doneYesterday != null ? " (yesterday " + c.doneYesterday + ")" : ""))); stats.append(b); }
+    if (S.group) { const all = el("button", "tl-btn tl-showall", "Show all"); all.type = "button"; all.addEventListener("click", () => { S.group = null; render(); }); stats.append(all); }
     if (!d.rows.length) { body.append(el("p", "tl-note", "Nothing here. When an agent starts a task, it appears in this list.")); return; }
+    if (S.group && !d.rows.some((r) => r.group === S.group)) body.append(el("p", "tl-note", "Nothing in \"" + G.find((g) => g[0] === S.group)[2] + "\" right now."));
     for (const [gid, label] of G) {
+      if (S.group && gid !== S.group) continue;
       const rows = d.rows.filter((r) => r.group === gid); if (!rows.length) continue;
       const lim = gid === "finished" && !S.show.finished ? 15 : 500;
       const sec = el("section", "tl-group tl-" + gid); sec.append(el("h3", "tl-gh", label + " " + rows.length));
@@ -142,6 +163,12 @@
         if (gid !== "finished" && d.canWrite) {
           const acts = el("div", "tl-acts");
           if (!removeBtns(r, acts)) {
+            // Needs-you rows show the actions at once; Stuck / Working / Not started rows keep them behind a small "⋯" button
+            if (gid === "needs_you" || (S.menu && S.menu === rowKey(r))) { acts.classList.add("tl-has-acts"); actionButtons(r, acts); }
+            if (gid !== "needs_you") {
+              const m = el("button", "tl-mv tl-more", "⋯"); m.type = "button"; m.title = "More actions"; m.setAttribute("aria-label", "More actions: " + (r.title || "task")); m.setAttribute("aria-expanded", S.menu === rowKey(r) ? "true" : "false");
+              m.addEventListener("click", () => { S.menu = S.menu === rowKey(r) ? null : rowKey(r); render(); }); acts.append(m);
+            }
             if (d.canReorder) {
               const mk = (sym, dir, lab) => { const b = el("button", "tl-mv", sym); b.type = "button"; b.setAttribute("aria-label", lab); b.disabled = S.busy; b.addEventListener("click", () => { S.busy = true; api.move(S.agent, r.id, dir).then(() => { S.busy = false; refresh(); }).catch(() => { S.busy = false; }); }); return b; };
               acts.append(mk("⤒", "top", "Move to top"), mk("▲", "up", "Move up"), mk("▼", "down", "Move down"));
@@ -151,22 +178,58 @@
             acts.append(x);
           }
           row.append(acts);
-          if (d.canReorder) { row.classList.add("tl-drag"); row.addEventListener("pointerdown", (e) => { if (e.button !== 0 || e.target.closest("button")) return; beginPress(e, row, sec, gid, r); }); }
+          if (S.reply && S.reply.agent === r.agent && S.reply.id === r.id) row.append(replyBox(r));
+          if (d.canReorder) { row.classList.add("tl-drag"); row.addEventListener("pointerdown", (e) => { if (e.button !== 0 || e.target.closest("button, textarea, .tl-reply")) return; beginPress(e, row, sec, gid, r); }); }
         }
         sec.append(row);
       });
       if (rows.length > lim) { const m = el("button", "tl-btn", "Show " + (rows.length - lim) + " more"); m.type = "button"; m.addEventListener("click", () => { S.show[gid] = true; render(); }); sec.append(m); }
       body.append(sec);
     }
+    if (c.snoozed) body.append(el("p", "tl-note", c.snoozed + (c.snoozed === 1 ? " task is" : " tasks are") + " snoozed and hidden until their day. They come back by themselves."));
+    const rb = S.reply && body.querySelector(".tl-replybox");
+    if (rb && (S.reply.focus || keepSel)) { S.reply.focus = false; try { rb.focus(); if (keepSel && rb.setSelectionRange) rb.setSelectionRange(keepSel[0], keepSel[1]); } catch (e) { /* not focusable yet */ } }
     if (!d.canReorder) body.append(el("p", "tl-note", "To change the order, pick one agent in the list above."));
     if (d.truncated) body.append(el("p", "tl-note", "Only the first rows are shown. Pick one agent to see the rest."));
   }
 
   function say(t) { undoBar.textContent = t; undoBar.classList.remove("hidden"); clearTimeout(S.undoTimer); S.undoTimer = setTimeout(() => undoBar.classList.add("hidden"), 6000); }
-  function showUndo(batch, msg) {
-    undoBar.textContent = msg || "Finished tasks cleared from this list. "; const u = el("button", "tl-btn", "Undo"); u.type = "button";
-    u.addEventListener("click", () => { clearTimeout(S.undoTimer); undoBar.classList.add("hidden"); api.undo(batch).then(refresh).catch(() => {}); });
+  // A toast with an Undo button for 10 s. undoFn() returns a promise; a failed undo says so instead of staying silent.
+  function toast(msg, undoFn) {
+    undoBar.textContent = msg; const u = el("button", "tl-btn", "Undo"); u.type = "button";
+    u.addEventListener("click", () => { clearTimeout(S.undoTimer); undoBar.classList.add("hidden"); Promise.resolve().then(undoFn).then((r) => { if (r && r.ok === false) say(r.reason || "Undo did not work."); refresh(); }).catch(() => { say("Undo did not work."); refresh(); }); });
     undoBar.append(u); undoBar.classList.remove("hidden"); clearTimeout(S.undoTimer); S.undoTimer = setTimeout(() => undoBar.classList.add("hidden"), 10000);
+  }
+  function showUndo(batch, msg) { toast(msg || "Finished tasks cleared from this list. ", () => api.undo(batch)); }
+
+  // Row actions Iddo can press: Reply (inline box), Done, Snooze 1 week, Not needed. Done / Not needed / Snooze have an Undo toast; a sent Reply cannot be taken back.
+  const rowKey = (r) => r.agent + "\n" + r.id;
+  function act(r, call, okMsg, undoFn) {
+    if (S.busy) return; S.busy = true; render();
+    Promise.resolve().then(call).then((res) => {
+      S.busy = false;
+      if (res && res.ok) { S.menu = null; if (S.reply && rowKey(S.reply) === rowKey(r)) S.reply = null; if (undoFn) toast(okMsg(res), () => undoFn(res)); else say(okMsg(res)); }
+      else say((res && res.reason) || "That did not work.");
+      refresh();
+    }).catch(() => { S.busy = false; say("That did not work."); refresh(); });
+  }
+  function actionButtons(r, acts) {
+    const mk = (label, cls, fn) => { const b = el("button", "tl-btn tl-act " + cls, label); b.type = "button"; b.disabled = !!S.busy; b.setAttribute("aria-label", label + ": " + (r.title || "task")); b.addEventListener("click", fn); acts.append(b); return b; };
+    mk("Reply", "tl-a-reply", () => { S.reply = S.reply && rowKey(S.reply) === rowKey(r) ? null : { agent: r.agent, id: r.id, text: "", focus: true }; render(); });
+    mk("Done", "tl-a-done", () => act(r, () => api.done(r.agent, r.id), () => "Marked done. ", (res) => api.reopen(r.agent, r.id, res.was, res.asks)));
+    mk("Snooze 1 week", "tl-a-snooze", () => act(r, () => api.snooze(r.agent, r.id), (res) => "Hidden until " + res.until + ". ", () => api.unsnooze(r.agent, r.id)));
+    mk("Not needed", "tl-a-no", () => act(r, () => api.cancel(r.agent, r.id), () => "Marked not needed. ", (res) => api.undo(res.batch)));
+  }
+  function replyBox(r) {
+    const box = el("div", "tl-reply"), ta = el("textarea", "tl-replybox"); ta.rows = 3; ta.value = S.reply.text; ta.maxLength = 1500; ta.placeholder = "Your answer. It is sent to " + r.agent + " and saved as a note on the task.";
+    ta.setAttribute("aria-label", "Your answer to " + r.agent); ta.dir = "auto";
+    const send = el("button", "tl-btn tl-yes2", "Send reply"); send.type = "button"; send.disabled = !!S.busy || !S.reply.text.trim();
+    const cancel = el("button", "tl-btn", "Cancel"); cancel.type = "button";
+    ta.addEventListener("input", () => { if (S.reply) S.reply.text = ta.value; send.disabled = !!S.busy || !ta.value.trim(); });
+    const go = () => { const text = ta.value.trim(); if (!text || S.busy) return; S.reply.text = ta.value; act(r, () => api.reply(r.agent, r.id, text), (res) => res.noteSaved === false ? "Reply WAS delivered to " + r.agent + " but the note was NOT saved on the task, and it may still show as needing you. " : res.sent ? "Reply sent to " + r.agent + " and saved on the task. " : "Saved on the task as a note only: " + r.agent + " was not messaged. "); };   // no Undo: a sent message cannot be taken back
+    send.addEventListener("click", go); cancel.addEventListener("click", () => { S.reply = null; render(); });
+    ta.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); S.reply = null; render(); } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
+    box.append(ta, send, cancel); return box;
   }
 
   let off = null;
@@ -180,7 +243,7 @@
     off = api.onChanged(refresh);                 // live: the main process tells us when a task file changed
     poll = setInterval(() => { if (!document.hidden) refresh(); }, 15000);   // safety net only
     tick = setInterval(() => { if (S.live) { const a = head.querySelector(".tl-ago"); if (a) a.textContent = "updated " + ago(); } }, 5000);
-    S.data = null; S.agent = "all"; render(); refresh();
+    S.data = null; S.agent = "all"; S.group = null; S.reply = null; S.menu = null; render(); refresh();
   }
   function close() {
     if (!open) return;

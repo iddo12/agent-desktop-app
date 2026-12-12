@@ -21,7 +21,8 @@ function toRow(agent, i) {
   return {
     agent: clip(agent, 120), id: clip(String(i.id || ""), 120), group,
     title: clip(String(i.plain || i.title || ""), 300),
-    line: group === "working" ? clip(String(i.progress || ""), 300) : "",
+    line: group === "working" ? clip(String(i.progress || ""), 300) : (group === "stuck" || group === "needs_you") ? clip(String(i.progress || i.detail || ""), 300) : "",
+    status: i.status === "blocked" ? "blocked" : "open", snoozeUntil: /^\d{4}-\d{2}-\d{2}$/.test(String(i.snoozeUntil || "")) ? i.snoozeUntil : "",
     priority: i.priority === 1 || i.priority === 3 ? i.priority : 2,
     order: typeof i.order === "number" ? i.order : null,
     startedAt: clip(String(i.startedAt || ""), 40), closedAt: clip(String(i.closedAt || ""), 40), updated: clip(String(i.updated || ""), 40),
@@ -43,11 +44,13 @@ const addDays = (day, n) => { const d = new Date(day + "T12:00:00Z"); d.setUTCDa
 // stores: [{agent, items:[], archive?:[]}] -> { rows (sorted, grouped order), counts }
 function summarize(stores, todayIso) {
   const today = dayOf(todayIso), yesterday = addDays(today, -1);
-  const rows = [], counts = { needs_you: 0, stuck: 0, working: 0, not_started: 0, finished: 0, doneToday: 0, doneYesterday: 0 };
+  const rows = [], counts = { needs_you: 0, stuck: 0, working: 0, not_started: 0, finished: 0, doneToday: 0, doneYesterday: 0, snoozed: 0 };
   for (const s of stores) {
     for (const i of Array.isArray(s.items) ? s.items : []) {
       if (!i || typeof i !== "object") continue;
-      const r = toRow(s.agent, i); rows.push(r); counts[r.group]++;
+      const r = toRow(s.agent, i);
+      if (r.group !== "finished" && r.snoozeUntil && r.snoozeUntil > today) { counts.snoozed++; continue; }   // Iddo snoozed it: hidden until that day (tasks.py --snooze)
+      rows.push(r); counts[r.group]++;
     }
     for (const i of [].concat(Array.isArray(s.items) ? s.items : [], Array.isArray(s.archive) ? s.archive : [])) {
       if (!i || i.status !== "done") continue;
@@ -93,4 +96,4 @@ function moveArgs(rowsOfAgent, id, dir, target) {
   return null;
 }
 
-module.exports = { GROUPS, LABEL, AGENT_OK, ID_OK, groupOf, toRow, summarize, moveArgs, clip };
+module.exports = { addDays, dayOf, GROUPS, LABEL, AGENT_OK, ID_OK, groupOf, toRow, summarize, moveArgs, clip };

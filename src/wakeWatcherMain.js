@@ -10,6 +10,7 @@
 const nodeFs = require("fs");
 const nodePath = require("path");
 const WW = require("./wakeWatcher");
+const { isSyncConflictCopy } = require("./syncConflict");
 
 const MAX_MARKER_BYTES = 8 * 1024;
 const MAX_MARKERS_PER_AGENT = 200;
@@ -68,7 +69,7 @@ function create(deps) {
   function readMarkers(dir, nowMs, maxAge) {
     const out = [];
     let names = [];
-    try { names = fs.readdirSync(dir).filter((f) => /\.json$/i.test(f)); } catch (e) { return out; }
+    try { names = fs.readdirSync(dir).filter((f) => /\.json$/i.test(f) && !isSyncConflictCopy(f)); } catch (e) { return out; }
     names.sort(); if (names.length > MAX_MARKERS_PER_AGENT) names = names.slice(-MAX_MARKERS_PER_AGENT);
     for (const f of names) {
       try {

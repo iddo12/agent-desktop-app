@@ -6,6 +6,7 @@
 "use strict";
 const fs = require("fs");
 const LK = require("../legacyKeys");
+const { isSyncConflictCopy } = require("../syncConflict");
 const path = require("path");
 const crypto = require("crypto");
 
@@ -192,7 +193,7 @@ function createService(o) {
     const stats = { findings: 0, high: 0, worth: 0, idea: 0, ran: 0, skipped: 0 };
     if (!prev) return { week: null, spent: out, byAgent, stats: null };
     let names = [];
-    try { names = fs.readdirSync(path.join(dir, prev)).filter((n) => /\.json$/i.test(n) && n[0] !== "_").slice(0, MAX_DIGESTS); } catch (e) { return { week: null, spent: out, byAgent, stats: null }; }
+    try { names = fs.readdirSync(path.join(dir, prev)).filter((n) => /\.json$/i.test(n) && n[0] !== "_" && !isSyncConflictCopy(n)).slice(0, MAX_DIGESTS); } catch (e) { return { week: null, spent: out, byAgent, stats: null }; }
     for (const n of names) {
       const r = readJsonCapped(path.join(dir, prev, n));
       if (!r.ok || !r.value || typeof r.value.agent !== "string") continue;
@@ -210,7 +211,7 @@ function createService(o) {
     if (!want) return { ok: true, weeks: [], week: null, digests: [], top5: { state: "missing", picks: [] }, marked: [] };
     const wdir = path.join(dir, want);
     let names = [];
-    try { names = fs.readdirSync(wdir).filter((n) => /\.json$/i.test(n) && n[0] !== "_").sort((a, b) => a.localeCompare(b)); } catch (e) { return { ok: false, reason: "Couldn't read the week file", weeks, week: want }; }
+    try { names = fs.readdirSync(wdir).filter((n) => /\.json$/i.test(n) && n[0] !== "_" && !isSyncConflictCopy(n)).sort((a, b) => a.localeCompare(b)); } catch (e) { return { ok: false, reason: "Couldn't read the week file", weeks, week: want }; }
     const skippedFiles = Math.max(0, names.length - MAX_DIGESTS);
     let digests = names.slice(0, MAX_DIGESTS).map((n) => digestOf(wdir, n, want));
     // v1.107.0: findings the owner has not read are flagged (copies; the memoised digests stay untouched)
@@ -279,7 +280,7 @@ function createService(o) {
     if (typeof week !== "string" || !WEEK_RE.test(week) || listWeeks().indexOf(week) < 0) return null;
     const wdir = path.join(dir, week);
     let names = [];
-    try { names = fs.readdirSync(wdir).filter((n) => /\.json$/i.test(n) && n[0] !== "_").slice(0, MAX_DIGESTS); } catch (e) { return null; }
+    try { names = fs.readdirSync(wdir).filter((n) => /\.json$/i.test(n) && n[0] !== "_" && !isSyncConflictCopy(n)).slice(0, MAX_DIGESTS); } catch (e) { return null; }
     for (const n of names) {
       const d = digestOf(wdir, n, week);
       if (norm(d.agent) !== norm(agent) || d.state === "too-big" || d.state === "unreadable") continue;
@@ -294,7 +295,7 @@ function createService(o) {
     if (typeof week !== "string" || !WEEK_RE.test(week) || typeof fid !== "string" || !fid || listWeeks().indexOf(week) < 0) return null;
     const wdir = path.join(dir, week);
     let names = [];
-    try { names = fs.readdirSync(wdir).filter((n) => /\.json$/i.test(n) && n[0] !== "_").slice(0, MAX_DIGESTS); } catch (e) { return null; }
+    try { names = fs.readdirSync(wdir).filter((n) => /\.json$/i.test(n) && n[0] !== "_" && !isSyncConflictCopy(n)).slice(0, MAX_DIGESTS); } catch (e) { return null; }
     for (const n of names) {
       const d = digestOf(wdir, n, week);
       if (norm(d.agent) !== norm(agent)) continue;
@@ -310,7 +311,7 @@ function createService(o) {
     for (const week of listWeeks()) {
       const wdir = path.join(dir, week);
       let names = [];
-      try { names = fs.readdirSync(wdir).filter((n) => /\.json$/i.test(n) && n[0] !== "_").sort((a, b) => a.localeCompare(b)).slice(0, MAX_DIGESTS); } catch (e) { continue; }
+      try { names = fs.readdirSync(wdir).filter((n) => /\.json$/i.test(n) && n[0] !== "_" && !isSyncConflictCopy(n)).sort((a, b) => a.localeCompare(b)).slice(0, MAX_DIGESTS); } catch (e) { continue; }
       for (const n of names) {
         const d = digestOf(wdir, n, week);
         if (d.state === "too-big" || d.state === "unreadable" || d.state === "invalid") continue;

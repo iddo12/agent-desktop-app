@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("api", {
   voiceWarm: () => ipcRenderer.invoke("voice-warm"),
   voiceSave: (wavBase64) => ipcRenderer.invoke("voice-save", { wavBase64 }),
   logGuard: (line) => ipcRenderer.send("guard-log", { line }),
+  stallReport: (p) => ipcRenderer.send("stallwatch-renderer", { ms: Number(p && p.ms) || 0 }), // stall watch: the page's own freeze (src/renderer/stall-beat.js)
   sendInput: (agentPath, data, opts) => ipcRenderer.send("terminal-input", { agentPath, data, app: !!(opts && opts.app), auto: !!(opts && opts.auto) }),
   onPhemeRequest: (callback) => { ipcRenderer.on("pheme-request", (event, payload) => callback(payload)); }, // v1.77.4 PHEME delivery
   phemeReply: (id, result) => ipcRenderer.send("pheme-reply", { id, result }),
@@ -296,6 +297,9 @@ contextBridge.exposeInMainWorld("api", {
     improveWrite: (id, agent, text) => ipcRenderer.invoke("improve-write", { id, agent, text }),
     skillsLoad: (week) => ipcRenderer.invoke("skills-load", { week: week || "" }),   // v1.139.0 Skills & Plugins tab (read-only)
     skillsSetRotation: (agents, expected) => ipcRenderer.invoke("skills-rotation-set", { agents, expected }),   // v1.141.0 who looks this week
+    pcAuditLoad: () => ipcRenderer.invoke("pcaudit-load"),   // Monthly PC audit tab (read-only)
+    pcAuditOpen: (month) => ipcRenderer.invoke("pcaudit-open", { month }),
+    pcAuditWrite: (month, id, agent, text) => ipcRenderer.invoke("pcaudit-write", { month, id, agent, text }),   // answer one open item (shared My Research writer)
     // v1.91.0 magazine view: a finding's cached lead image (main fetches it once, safely; never a remote URL) and the owner's sent thread
     image: (week, agent, findingId) => ipcRenderer.invoke("research-image", { week, agent, findingId }),
     thread: (week, agent, findingId) => ipcRenderer.invoke("research-thread", { week, agent, findingId }),
@@ -338,6 +342,11 @@ contextBridge.exposeInMainWorld("api", {
     move: (agent, id, dir, target) => ipcRenderer.invoke("tasklist-move", { agent, id, dir, target }),
     cancel: (agent, id) => ipcRenderer.invoke("tasklist-cancel", { agent, id }),
     clear: (agent) => ipcRenderer.invoke("tasklist-clear", { agent }),
+    done: (agent, id) => ipcRenderer.invoke("tasklist-done", { agent, id }),
+    reopen: (agent, id, was, asks) => ipcRenderer.invoke("tasklist-reopen", { agent, id, was, asks }),
+    snooze: (agent, id) => ipcRenderer.invoke("tasklist-snooze", { agent, id, days: 7 }),
+    unsnooze: (agent, id) => ipcRenderer.invoke("tasklist-unsnooze", { agent, id }),
+    reply: (agent, id, text) => ipcRenderer.invoke("tasklist-reply", { agent, id, text }),
     undo: (batch) => ipcRenderer.invoke("tasklist-undo", { batch }),
     auto: (agent, on) => ipcRenderer.invoke("tasklist-auto", { agent, on: !!on }),   // Iddo switch: continue to the next task after a handoff
     onChanged: (fn) => { const h = () => { try { fn(); } catch (e) { /* view gone */ } }; ipcRenderer.on("tasklist-changed", h); return () => ipcRenderer.removeListener("tasklist-changed", h); },
@@ -382,6 +391,8 @@ contextBridge.exposeInMainWorld("api", {
   },
   // v1.180.0 Job Costs (read only). No argument: main reads job_costs.json from the configured file.
   jobCosts: { load: () => ipcRenderer.invoke("jobcosts-load") },
+  // v1.191.8 How-To library (read only): main runs the shared howto.py json; refresh=true skips the 60 s cache.
+  howto: { load: (refresh) => ipcRenderer.invoke("howto-load", { refresh: refresh === true }) },
   // v1.165.0 Products (read only). No argument: main reads products.json from the configured folder.
   products: {
     load: () => ipcRenderer.invoke("products-load"), model: (id) => ipcRenderer.invoke("products-model", { id }),

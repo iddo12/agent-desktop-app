@@ -167,7 +167,7 @@ function checkInbound(state, peerId, env, now = Date.now(), ctx = null) {
 
   const day = dayKey(now);
   const kind = env.toAgent == null ? "lead" : env.toAgent === "@person" ? "person" : env.toAgent === "@directory" ? "directory" : "agent";
-  let agent = null;
+  let agent = null, reroutedFrom = null;
   let capKey, charKey, cap, charCap;
   if (kind === "lead") {
     cap = Number.isInteger(p.dailyCap) ? p.dailyCap : LIMITS.dailyCapDefault;
@@ -186,8 +186,16 @@ function checkInbound(state, peerId, env, now = Date.now(), ctx = null) {
       if (!agent) return { ok: false, reason: "unknown-agent" };
       if (!directAllows(p.direct, agent, ctx.isSensitive)) return { ok: false, reason: "agent-not-allowed" };
       // a thread is bound to the agent it started with; a later message cannot re-point it at another agent
+      // v1.192.1: a thread that was bound BY ROUTING (the message went to the funnel, e.g. Security, and was re-addressed to Video Editing)
+      // also accepts a later message addressed to that funnel: it goes on to the bound agent, after the same checks (resolve, not sensitive,
+      // directAllows). A message to any THIRD agent stays refused.
       const bound = typeof ctx.threadAgent === "function" && env.thread ? ctx.threadAgent(peerId, env.thread) : null;
-      if (bound && lc(bound) !== lc(agent)) return { ok: false, reason: "thread-agent-mismatch" };
+      if (bound && lc(bound) !== lc(agent)) {
+        const from = typeof ctx.threadRoutedFrom === "function" ? ctx.threadRoutedFrom(peerId, env.thread) : null;
+        const real = from && lc(from) === lc(agent) ? ctx.resolveAgent(bound) : null;
+        if (!real || (typeof ctx.isSensitive === "function" && ctx.isSensitive(real)) || !directAllows(p.direct, real, ctx.isSensitive)) return { ok: false, reason: "thread-agent-mismatch" };
+        agent = real; reroutedFrom = ctx.resolveAgent(env.toAgent);
+      }
     }
     if ((kind === "agent" || kind === "person") && !env.thread) return { ok: false, reason: "no-thread" };
     cap = d.dailyCap;
@@ -206,7 +214,7 @@ function checkInbound(state, peerId, env, now = Date.now(), ctx = null) {
   state.counts[capKey] = (state.counts[capKey] || 0) + 1;
   state.counts[charKey] = (state.counts[charKey] || 0) + env.text.length;
   if (threadKey) state.counts[threadKey] = (state.counts[threadKey] || 0) + 1;
-  return kind === "lead" ? { ok: true, kind, hop, actionAllowed: false } : { ok: true, kind, hop, agent };
+  return kind === "lead" ? { ok: true, kind, hop, actionAllowed: false } : Object.assign({ ok: true, kind, hop, agent }, reroutedFrom ? { reroutedFrom } : {});
 }
 
 // What the SENDER is told when we refuse (the real reason stays in our own audit log). Unknown agent, denied agent, sensitive agent and

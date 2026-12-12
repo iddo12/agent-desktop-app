@@ -16,6 +16,10 @@ const { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard, Notificatio
 // Must wrap ipcMain before any handler below is registered. A no-op without the env var.
 const perfLog = require("./perfLog");
 perfLog.init({ app, ipcMain });
+// Stall watch (src/stallWatch.js): records every main-thread freeze of 500 ms or more with the IPC handler / timer that was running.
+// Must wrap ipcMain and setInterval before any handler or timer below is registered. AD_STALLWATCH=0 turns it off.
+const stallWatch = require("./stallWatch");
+stallWatch.install({ ipcMain });
 const path = require("path");
 const fs = require("fs");
 const { readJsonFile } = require("./jsonfile");
@@ -493,6 +497,15 @@ if (!demo.ON) {
     setInterval(() => { try { const sl = syncGuard.takeSlowest(); if (sl.ms >= 500) logStuckWatchdog(`syncGuard: slowest blocking call in the last 10 s: ${sl.ms} ms - ${sl.label}`); } catch (e) { /* diagnostics only */ } }, 10000).unref();
   } catch (e) { /* the guard is an aid; AD runs without it */ }
 }
+
+// Stall watch, second half: the worker that writes <userData>\stall-watch.jsonl (the sandbox has its own userData, so it logs there too).
+try {
+  stallWatch.start({
+    logPath: path.join(app.getPath("userData"), "stall-watch.jsonl"), syncSlot: syncGuard.slot(), version: app.getVersion(),
+    context: () => ({ ptys: ptySessions.size, rssMB: Math.round(process.memoryUsage.rss() / 1048576), heapMB: Math.round(process.memoryUsage().heapUsed / 1048576) }),
+  });
+  ipcMain.on("stallwatch-renderer", (event, p) => { const ms = Number(p && p.ms); if (ms >= 500 && ms < 3600000) stallWatch.note("renderer", { ms }); });
+} catch (e) { /* diagnostics only; AD runs without it */ }
 
 // v1.121.0: the two edits of ~/.claude/settings.json (usage status line, remote control at startup) used to run on every start without
 // asking. Now they run only when the person turned on "Claude Code integration" in Setup (appConfig consent record, written by the UI only;
@@ -2398,11 +2411,13 @@ function adCopiesOf(sessionCwd, list) {
   return (list || []).filter((a) => a && a.kind === "background" && a.pid && path.resolve(a.cwd || "") === target);
 }
 // synchronous: uses the last agent listing to recognise Agent Desktop's own background copies
-function foreignOwnerNow(sessionCwd, copies) {
+// registryMaxAgeMs (2026-12-11): only the 30 s keep-going sweeps pass it, so one read of the session registry serves all agents of a sweep
+// (was one read of every registry file per agent, twice per sweep, on the main thread). Every decision to start, stop or deliver reads fresh.
+function foreignOwnerNow(sessionCwd, copies, registryMaxAgeMs) {
   try {
     const agentPath = path.dirname(path.resolve(sessionCwd));
     const known = adCopiesOf(sessionCwd, copies || agentListCache.agents);
-    const all = require("./agentChannel").liveForeignOwners(agentPath, { ...ownerDirs(), adCopies: known, adPids: adPtyPids() });
+    const all = require("./agentChannel").liveForeignOwners(agentPath, { ...ownerDirs(), adCopies: known, adPids: adPtyPids(), registryMaxAgeMs: registryMaxAgeMs || 0 });
     const allow = takenOver.get(dispatchKey(sessionCwd));
     return all.find((o) => { const at = allow && allow.get(o.sessionId); return !at || o.humanAt > at; }) || null;
   } catch (e) {
@@ -3594,18 +3609,18 @@ const approvalPending = new Map();      // agentPath -> { needs, since }
 // v1.153.0 APPROVALS POP-UP: shown after 2 s of waiting (the 90 s rule below now only governs the Haiku auto-restart and the log line)
 const APPROVAL_SHOW_MS = 2 * 1000;
 let approvalsLastKey = "";
+const approvalAccept = approvalScan.makeAgentAccept((p) => fs.existsSync(p), (p) => sessionCwdPath(p)); // v1.194.15
 async function checkApprovalBlocked() {
   const now = Date.now();
   // Scans the daemon's job files, NOT ptySessions: an agent whose tab was never opened has no attach client, and the
   // first version (ptySessions only) never saw the two hung agents after an app restart.
   const jobsDir = path.join(require("os").homedir(), ".claude", "jobs");
-  const states = approvalScan.collectAgentJobStates(jobsDir, now, approvalScanCache, (st) => {
-    if (!st.cwd || !/\.claude-session$/i.test(st.cwd)) return null; // only the fleet's agent sessions
-    const ap = path.dirname(st.cwd);
-    if (!fs.existsSync(ap) || sessionCwdPath(ap) !== st.cwd) return null;
-    return ap;
-  });
+  stallWatch.mark("approvalScan jobs");
+  // v1.194.15: one existsSync per agent folder per minute, not one per job file every 3 s (~190 sync checks on
+  // Dropbox paths per tick; stall watch 11 Dec: this timer froze the main thread 0.4-0.9 s, 12 times)
+  const states = approvalScan.collectAgentJobStates(jobsDir, now, approvalScanCache, (st) => approvalAccept(st, now));
   if (!states) return;
+  stallWatch.mark("approvalScan decide");
   // v1.77.3: decide per agent AFTER the whole scan; a stale non-blocked job file must not reset the 90 s waiting timer of a blocked one
   for (const [agentPath, entry] of states) {
     const st = entry.blocked;
@@ -3618,6 +3633,7 @@ async function checkApprovalBlocked() {
     // (newest transcript file by mtime, not listConversations(): that returns [] for a session whose only human turn is a
     // handoff prompt, which is exactly the kind of session that hangs)
     try {
+      stallWatch.mark("approvalScan transcripts");
       const pdir = path.join(require("os").homedir(), ".claude", "projects", encodeProjectPath(st.cwd));
       let best = null, bestT = 0;
       for (const fn of fs.readdirSync(pdir)) { if (!/\.jsonl$/.test(fn)) continue; const t = fs.statSync(path.join(pdir, fn)).mtimeMs; if (t > bestT) { bestT = t; best = fn; } }
@@ -3649,7 +3665,9 @@ async function checkApprovalBlocked() {
       catch (e) { logStuckWatchdog(`approval-blocked: ${agentPath} - restart failed: ${e.message}`); }
     }
   }
+  stallWatch.mark("approvalScan notify");
   notifyApprovalsChanged();
+  stallWatch.mark("approvalScan toasts");
   try { approvalWaitAlerts(now); } catch (e) { logStuckWatchdog("approval-toast: " + (e && e.message)); }
   try { if (phonePush) phonePush.onScan(approvalPending, states, now); } catch (e) { logStuckWatchdog("phone-push: " + (e && e.message)); }   // v1.164.0
 }
@@ -3698,7 +3716,7 @@ function sendLeadNote(lead, waiting, text) {
 setInterval(() => {
   for (const [waiting, n] of heldLeadNotes) {
     if (!approvalPending.has(waiting)) { heldLeadNotes.delete(waiting); continue; }
-    if (foreignOwnerNow(sessionCwdFor(n.lead))) continue;
+    if (foreignOwnerNow(sessionCwdPath(n.lead))) continue;
     heldLeadNotes.delete(waiting);
     sendLeadNote(n.lead, waiting, n.text);
   }
@@ -3718,7 +3736,7 @@ function answerApproval(agentPath, answer, since, via, expectNeeds) {
   const diag = () => approvalScreen.diagnose({ shortLen: (dialogTails.get(agentPath) || "").length, longLen: (dialogLongTails.get(agentPath) || "").length, dialogOpen: dialogOpenFor(agentPath), promptWaiting: deliveryScreen.promptWaiting(dialogTails.get(agentPath) || ""), longOpen: approvalScreen.longPromptOpen(dialogLongTails.get(agentPath)), cmdShort: approvalScreen.commandOnScreen(dialogTails.get(agentPath), pend.needs), cmdLong: approvalScreen.commandOnScreen(dialogLongTails.get(agentPath), pend.needs), needsLen: String(pend.needs).length });
   if (!promptLikelyOpen(agentPath)) { logStuckWatchdog(`approval-answer: ${agentPath} REFUSED prompt-not-on-screen ${diag()}`); return { ok: false, reason: "the prompt is not on the screen; use Session > Restart session" }; }
   // v1.152.3: the start of a long command has scrolled out of the 1500-char text; look in the 8000-char one too
-  if (!approvalScreen.openPromptFor(dialogLongTails.get(agentPath), pend.needs)) { logStuckWatchdog(`approval-answer: ${agentPath} REFUSED not-the-same-prompt ${diag()}`); return { ok: false, reason: "the prompt on the agent's screen is not the one shown here; use Session > Restart session" }; }
+  if (!approvalScreen.openPromptFor(dialogLongTails.get(agentPath), pend.needs)) { logStuckWatchdog(`approval-answer: ${agentPath} REFUSED not-the-same-prompt ${diag()} ${approvalScreen.shape(dialogLongTails.get(agentPath), pend.needs)}`); return { ok: false, reason: "the prompt on the agent's screen is not the one shown here; use Session > Restart session" }; }
   logStuckWatchdog(`approval-answer: ${agentPath} - the owner chose ${answer === "approve" ? "APPROVE" : "DENY"} (${via}) for "${String(pend.needs).slice(0, 160)}"`);
   approvalsLog({ agent: agentPath, answer, via, since, needs: pend.needs, result: "sent" });
   writeToPtyChunked(s.proc, agentPath, answer === "approve" ? "\r" : "\x1b");
@@ -3774,7 +3792,14 @@ const ownerActivity = require("./ownerActivity");
 function ownerActivityDir() { return path.dirname(openQuestionsDir()); }
 function dockAskRows() {
   const map = ownerActivity.read(ownerActivityDir());
-  return dockAsks.buildRows(dockAsks.readAll(openQuestionsDir()), Date.now(), { activityMs: (agent) => ownerActivity.lastOwnerMs(map, agent) });
+  const rows = dockAsks.buildRows(dockAsks.readAll(openQuestionsDir()), Date.now(), { activityMs: (agent) => ownerActivity.lastOwnerMs(map, agent) });
+  // v1.191.10: a card from a watchdog/monitor has no chat agent; a typed reply could only fail with "not in the list". chat=false hides the reply box (same match as answer-once.js matchAgent).
+  try {
+    const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const ags = listAgents({ noAvatar: true }).map((x) => ({ f: norm(x.folderName), d: norm(x.displayName) }));
+    for (const r of rows) { const a = norm(r.agent); r.chat = !!a && ags.some((x) => a === x.f || a === x.d || (x.f && x.f.indexOf(a + " ") === 0) || (x.d && x.d.indexOf(a + " ") === 0)); }
+  } catch (e) { /* unknown: leave chat undefined, the box shows as before */ }
+  return rows;
 }
 let approvalsWin = null, approvalsTray = null, approvalsQuitting = false, approvalsSaveTimer = null;
 // THYRA's own amber bell icons (build/make-thyra-icon.py): plain, and with a red dot while something waits. Not the Agent Desktop logo.
@@ -3808,10 +3833,12 @@ function thyraFgIsCapture() { return THYRA_CAPTURE_FG.has(thyraFg); }
 function startThyraFgWatcher(onChange) {
   if (thyraFgProc) return;
   try {
-    const ps = "Add-Type -Namespace T -Name F -MemberDefinition '[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);';" +
+    // 2026-12-07: user32 type from the precompiled hash-pinned SecNative.dll (Add-Type's random temp DLLs were flagged by Defender); old Add-Type is the fallback
+    const fgp = require("./foregroundProbe");
+    const ps = fgp.withNative("Add-Type -Namespace T -Name F -MemberDefinition '[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);'") + ";" +
       // v1.182.1: Get-Process (which lists all ~940 processes, ~0.1 CPU-s per call) only when the foreground window or its pid changed; it ran every 300 ms and cost 0.3 of a core nonstop (FreezeRecorder/PcMonitor audit 2026-11-30)
       "$l='';$k='';while($true){$h=0;$p=0;try{$h=[T.F]::GetForegroundWindow();[void][T.F]::GetWindowThreadProcessId($h,[ref]$p);$x=[string]$h+':'+$p}catch{$x='?'};if($x -ne $k){$k=$x;try{$n=(Get-Process -Id $p -ErrorAction Stop).ProcessName+'.exe'}catch{$n='?';$k=''};if(($n+$h) -ne $l){$l=$n+$h;[Console]::Out.WriteLine('FG '+$n);[Console]::Out.Flush()}};Start-Sleep -Milliseconds 300}";
-    const cp = require("child_process").spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    const cp = require("child_process").spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"], env: Object.assign({}, process.env, { AD_SECNATIVE: fgp.secNativeDir() }) });
     thyraFgProc = cp; let buf = "";
     cp.stdout.on("data", (d) => { buf += d.toString(); let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line.startsWith("FG ")) { thyraFg = line.slice(3).toLowerCase(); try { onChange(thyraFg); } catch (e) { /* cosmetic */ } } } });
     cp.on("exit", () => { thyraFgProc = null; });
@@ -4297,7 +4324,7 @@ try {
       const out = [];
       for (const [p, s] of ptySessions) if (s && !s.starting && s.proc) out.push(p);
       for (const p of kgTestPaths()) if (!out.includes(p)) out.push(p);
-      return out.filter((p) => !foreignOwnerNow(sessionCwdFor(p))); // v1.190.0
+      return out.filter((p) => !foreignOwnerNow(sessionCwdPath(p), undefined, 1500)); // v1.190.0; no mkdir: this runs for every agent every 30 s
     },
     // M5: stat-only signature (the glue reads the tail only when it changed)
     sig: (agentPath) => { const nt = require("./archive").newestTranscript(sessionCwdPath(agentPath)); return nt ? nt.mtimeMs + ":" + nt.size : null; },
@@ -4420,7 +4447,7 @@ try {
     findAlive: async (p) => {
       const shell = process.platform === "win32" ? resolveClaudeExecutable() : "claude";
       const spawnEnv = { ...process.env, CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: "1", ...CLAUDE_AUTOUPDATER_DISABLE_ENV };
-      if (foreignOwnerNow(sessionCwdFor(p))) return null; // v1.190.0
+      if (foreignOwnerNow(sessionCwdPath(p), undefined, 1500)) return null; // v1.190.0; no mkdir: this runs for every agent every 30 s
       return findAliveBackgroundAgent(shell, spawnEnv, sessionCwdFor(p)); // find only: dispatching is deliberately not reachable from here
     },
     attach: async (p, agentId) => { await startTerminalSession(p, sessionCwdFor(p), 120, 30, agentId, false, false, "keepgoing-attach"); },
@@ -4541,7 +4568,9 @@ ipcMain.handle("close-duplicate-copies", async (_e, req) => {
 if (testMode.TEST_MODE) {
   setInterval(() => {
     if (!readFakeCopies()) return;
-    const { shell, spawnEnv } = dupSpawn();
+    // A sandbox may have no Claude Code: this throw was uncaught and popped Electron's error dialog every 20 s.
+    let shell, spawnEnv;
+    try { ({ shell, spawnEnv } = dupSpawn()); } catch (e) { logStuckWatchdog(`fake-copies sweep skipped: ${e.message}`); return; }
     let agents = []; try { agents = listAgents().filter((a) => !a.paused); } catch (e) { return; }
     stopEmptyDuplicateAgents(shell, spawnEnv, agents).catch((e) => logStuckWatchdog(`fake-copies sweep failed: ${e.message}`));
   }, 20 * 1000).unref();
@@ -4639,6 +4668,7 @@ async function recoverStuckSession(agentPath, session, recoveryCount) {
 
 async function checkForStuckTurns() {
   try { await stuckEsc.tick(); } catch (e) { logStuckWatchdog(`stuckEsc.tick error: ${e.message}`); }
+  stallWatch.mark("checkForStuckTurns loop");
   for (const [agentPath, session] of ptySessions) {
     if (!session || session.starting || !session.proc) continue; // nothing real to check yet
     { const ah = stuckEscalation.approvalHolds(agentPath, approvalPending, Date.now(), promptLikelyOpen(agentPath)); // v1.155.11: waiting on a permission prompt (the Approvals pop-up owns it), not frozen: a restart would only lose the prompt
@@ -5368,7 +5398,7 @@ async function startTerminalSessionInner(agentPath, sessionCwd, cols, rows, know
     flushIdleTimer = setTimeout(flushPendingInput, FLUSH_IDLE_MS);
   }
 
-  proc.onData((data) => {
+  proc.onData(stallWatch.wrap("pty:data", (data) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("terminal-data", { agentPath, data });
     }
@@ -5378,12 +5408,12 @@ async function startTerminalSessionInner(agentPath, sessionCwd, cols, rows, know
       clearTimeout(flushIdleTimer);
       flushIdleTimer = setTimeout(flushPendingInput, FLUSH_IDLE_MS);
     }
-  });
+  }));
 
   // Synced from Claude Code's own structured JSONL transcript, not the raw
   // terminal stream - periodically while the session runs (so long sessions
   // are progressively archived, not lost on a crash) and once more on exit.
-  const archiveTimer = setInterval(() => {
+  const archiveTimer = setInterval(function archiveSync() {
     try {
       syncArchive(agentPath, sessionCwd);
     } catch (e) {}
@@ -5404,6 +5434,7 @@ async function startTerminalSessionInner(agentPath, sessionCwd, cols, rows, know
   logStuckWatchdog(`attach: ${agentPath} path=${pathName} pid=${proc.pid} agentId=${agentId}`);
   ptySessions.set(agentPath, { proc, sessionCwd, archiveTimer, shell, spawnEnv, agentId, cols, rows, attachedAt: Date.now(), dataBytes: peekBytes });
   connHealth.onConnected(agentPath, { delayMs: pendingInput && pendingInput.length ? 5000 : 0 });
+  try { if (irisSvc) irisSvc.refreshDirectory(); } catch (e) { /* IRIS only: never blocks a session */ }
 }
 
 ipcMain.handle("start-terminal", async (event, { agentPath, cols, rows, knownAgentId }) => {
@@ -5584,7 +5615,11 @@ function sealAskAnswer(id, text, via, shown) {
     return r;
   } catch (e) { console.error("[agent-desktop] seal-answer failed: " + (e && e.message)); return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
 }
-ipcMain.handle("seal-answer", (event, id, text, via, shown) => sealAskAnswer(id, text, via, shown));
+// v1.194.4 (review3 LOW-6): its also_to return drives the fan-out, so only the main window may seal (same check as ask-save-elsewhere)
+ipcMain.handle("seal-answer", (event, id, text, via, shown) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return { ok: false, error: "not from the main window" };
+  return sealAskAnswer(id, text, via, shown);
+});
 // v1.190.2 the asking agent is live in another chat (one copy per agent): the owner's answer is saved to its pending notes (src/askElsewhere.js
 // has the rules). Main window only; the note is built from the ask file, nothing is started or typed.
 ipcMain.handle("ask-save-elsewhere", async (event, req) => {
@@ -5595,6 +5630,9 @@ ipcMain.handle("ask-save-elsewhere", async (event, req) => {
     agents: () => listAgents({ noAvatar: true }),
     foreignOwner: (agentPath) => foreignOwnerForCwd(sessionCwdFor(agentPath)),
     seal: sealAskAnswer,
+    // v1.194.3 a seal already in the open file counts only if it verifies against AD's own public key. v1.194.4: checked AS the asker (this saves the
+    // asker's note; a multi-agent card no longer verifies for an anonymous caller); the v2 seal still returns its signed also_to, a v1 seal returns none.
+    checkSeal: (ask) => { try { return require("./sealedAnswers").verify(ask.seal, ask, getSealer().publicInfo(), { as: String(ask.agent == null ? "" : ask.agent) }); } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; } },
     owner: () => require("./appConfig").get("ownerName"),
     log: (line) => logStuckWatchdog(line),   // ids and file names only, never the answer
   }, req);
@@ -5608,9 +5646,23 @@ ipcMain.handle("dock-asks-list", (event) => {
   if (!isApprovalsSender(event)) return { ok: false, rows: [] };
   return { ok: true, rows: dockAskRows(), cleared: dockAsks.listCleared(openQuestionsDir(), Date.now()) };
 });
+// v1.196.0 an IRIS held-reply card (ask file with iris_held) is answered by IRIS itself: approve / discard / raise the cap (src/iris/heldCards.js), never typed into an
+// agent chat; dismiss and free-text reply are refused for it (the reply would stay held, and the card must not be cleared without a decision). null = not such a card.
+function irisHeldGate(req, kind) {
+  try {
+    const cur = req && typeof req.id === "string" ? dockAsks.readOne(openQuestionsDir(), req.id) : null;
+    if (!cur || !cur.iris_held) return null;
+    if (kind !== "answer") return { ok: false, error: "Choose Approve or Discard: this held reply is also in the IRIS Links tab" };
+    if (!irisSvc || !irisSvc.answerHeldCard) return { ok: false, error: "IRIS is not running" };
+    const rr = irisSvc.answerHeldCard({ check: dockAsks.checkAnswer }, { id: req.id, label: req.label, shown: req.shown });
+    if (rr.ok) { try { notifyApprovalsChanged(true); } catch (e) { /* list refreshes by itself */ } try { irisSvc.syncHeldCards(); } catch (e) { /* next sync */ } }
+    return rr;
+  } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
+}
 let dockAskSeq = 0;
 ipcMain.handle("dock-ask-answer", async (event, req) => {
   if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
+  const held = irisHeldGate(req, "answer"); if (held) return held;
   const r = await dockAsks.answerFromDock({
     readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
     deliver: (d) => new Promise((resolve) => {
@@ -5626,6 +5678,7 @@ ipcMain.handle("dock-ask-answer", async (event, req) => {
 });
 ipcMain.handle("dock-ask-reply", async (event, req) => {   // v1.155.0 free-text reply typed in the dock: delivered like an answer, the ask closes unless keep
   if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
+  const held = irisHeldGate(req, "reply"); if (held) return held;
   const r = await dockAsks.replyFromDock({
     readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
     deliver: (d) => new Promise((resolve) => {
@@ -5657,6 +5710,7 @@ ipcMain.handle("owner-activity", (event, agentPath) => {   // v1.155.0 the owner
 });
 ipcMain.handle("dock-ask-dismiss", (event, req) => {
   if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
+  const held = irisHeldGate(req, "dismiss"); if (held) return held;
   const r = dockAsks.dismissFromDock({
     readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
     resolve: (id) => { const dir = openQuestionsDir(); fs.mkdirSync(path.join(dir, "answered"), { recursive: true }); fs.renameSync(path.join(dir, id + ".json"), path.join(dir, "answered", id + ".json")); return true; },   // no seal, nothing typed
@@ -6051,6 +6105,18 @@ try {
 } catch (e) {
   console.error("my designs failed to load:", e && e.code);
 }
+// v1.191.8 How-To library (read only): handler only; runs the shared howto.py json on demand.
+try {
+  require("./howtoMain").init({
+    ipcMain,
+    getMainWindow: () => mainWindow,
+    cfg: require("./appConfig"),
+    disabled: () => demo.ON,
+    log: (line) => console.log("[howto] " + line),
+  });
+} catch (e) {
+  console.error("howto failed to load:", e && e.code);
+}
 // v1.165.0 Products (read only): handler only; the library is read on each open of the page.
 try {
   require("./productsMain").init({
@@ -6273,6 +6339,7 @@ try {
 // v1.121.0: IRIS listens on the local network, so it starts only with a consent record (iris.enabled AND iris.consentAt in app-config.json,
 // written by the Setup UI, the one-time existing-pairing rule, or the deploy tool; src/irisGate.js). Until then its IPC channels answer "off".
 let irisStarted = false;
+let irisSvc = null; // v1.192.0: the IRIS service, so an agent session opening can refresh the peers' agent list (refreshDirectory)
 function startIrisIfAllowed() {
   if (demo.ON || irisStarted) return;
   const cfg = require("./appConfig");
@@ -6280,8 +6347,12 @@ function startIrisIfAllowed() {
   irisStarted = true;
   require("./irisGate").removeStubs(ipcMain);
   try {
-    require("./iris/main-iris").init({
+    irisSvc = require("./iris/main-iris").init({
       ipcMain,
+      // v1.192.0: IRIS never types into an Agent Desktop copy while a session outside Agent Desktop owns the agent (one-copy rule, foreignOwnerNow)
+      // v1.192.1: reads the CURRENT agent list (foreignOwnerForCwd lists the live copies when the registry shows a candidate), not the cached one
+      outsideOwners: async (agentPath) => { const o = await foreignOwnerForCwd(sessionCwdFor(agentPath)); return o ? [o] : []; },
+      adRunning: (agentPath) => { const s = ptySessions.get(agentPath); return !!(s && s.proc); },
       dialog,
       getLang: () => { try { const f = readUiFlags(); return f && f.setupLang ? f.setupLang : (/^he\b/i.test(app.getLocale() || "") ? "he" : "en"); } catch (e) { return "en"; } },
       ownerName: () => { try { return require("./appConfig").get("ownerName") || ""; } catch (e) { return ""; } },
@@ -6291,6 +6362,7 @@ function startIrisIfAllowed() {
       getMainWindow: () => mainWindow,
       log: (line) => logStuckWatchdog(line),
       testMode: testMode.TEST_MODE,
+      openQuestionsDir,   // v1.196.0 held replies get THYRA cards
     });
   } catch (e) {
     console.error("iris failed to load:", e);
@@ -6508,6 +6580,7 @@ try {
     workspaceRoot: AGENTS_ROOT,
     userData: app.getPath("userData"),
     openExternal: (u) => require("electron").shell.openExternal(u),
+    openPath: (p) => (testMode.TEST_MODE ? Promise.resolve("") : require("electron").shell.openPath(p)),   // Monthly PC audit tab: open a report PDF
     testMode: testMode.TEST_MODE,
     log: (line) => logStuckWatchdog(line),   // codes only
     // v1.89.0 "Write to <agent>": the SAME verified delivery and classification as My Daily > Tasks "Write an answer"
@@ -6578,6 +6651,9 @@ if (!demo.ON) {
       getMainWindow: () => mainWindow,
       log: (line) => logStuckWatchdog(line),   // channel names and codes only, never task text
       cfg: (k) => { try { return require("./appConfig").get(k); } catch (e) { return null; } },
+      // v1.191.5: Reply on a row reaches the agent through the same verified delivery as My Daily decisions and Intake comments
+      agentPathFor: (name) => { const n = String(name || ""); return n && !/[\\/:*?"<>|]/.test(n) && n !== "." && n !== ".." && fs.existsSync(path.join(AGENTS_ROOT, n)) ? path.join(AGENTS_ROOT, n) : null; },
+      deliverToAgent: (agentPath, text, label) => deliverToAgentVerified(agentPath, text, typeof label === "string" && label ? label : "a Task List reply", { ttlSec: 600 }),
     });
   } catch (e) {
     console.error("tasklist failed to load:", e && e.code);

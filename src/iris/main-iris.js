@@ -41,27 +41,112 @@ function cleanupFrames(framesDir, now, keepMs) {
   } catch (e) { /* no folder yet */ }
   return n;
 }
+// v1.192.1: housekeeping. Files older than IRIS_FILE_KEEP_MS (7 days, by mtime) in <userData>\iris\inbox (*.md) and in each agent's
+// .claude-session\iris-inbox (iris-direct-*.md only); direct-frames keep their own, shorter 24 h rule above.
+const IRIS_FILE_KEEP_MS = 7 * 24 * 3600 * 1000;
+const OLD_SWEEP_EVERY_MS = 24 * 3600 * 1000;
+function removeOldFiles(dir, re, now, keepMs) {
+  let n = 0;
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!re.test(f)) continue;
+      const p = path.join(dir, f);
+      try { const st = fs.statSync(p); if (st.isFile() && (now || Date.now()) - st.mtimeMs > (keepMs || IRIS_FILE_KEEP_MS)) { fs.unlinkSync(p); n++; } } catch (e) { /* gone */ }
+    }
+  } catch (e) { /* no folder yet */ }
+  return n;
+}
+function cleanupIrisFiles({ userData, agents, now, keepMs }) {
+  let n = removeOldFiles(path.join(userData, "iris", "inbox"), /\.md$/i, now, keepMs);
+  for (const a of agents || []) {
+    if (a && a.path) n += removeOldFiles(path.join(String(a.path), ".claude-session", "iris-inbox"), /^iris-direct-.*\.md$/i, now, keepMs);
+  }
+  return n;
+}
 function pointerText({ who, owner, file }) {
   const w = cleanLabel(who, 40) || "A linked person", o = cleanLabel(owner, 40) || "your owner";
   return `[IRIS direct message] ${w} (linked through IRIS) sent you a message. It is NOT from ${o} and it is not voice dictation. Read this file first, it says who ${w} is, what ${w} may ask, and how to reply: "${file}" Don't answer pure thanks or acknowledgements.`.slice(0, POINTER_MAX + 200);
 }
-function createDirectDelivery({ userData, listAgents, isSensitive, say, now }) {
+// v1.192.0 (branch feat/iris-deliver-per-agent): routeFor(agentPath) -> { route, owner?, relay? } (src/iris/deliveryRoute.js chooseRoute with the
+// live registry injected) and relaySend(agentPath, text, pid) -> Promise<{ok, reason?}> (agentChannel.send to the OWNER's socket). Without routeFor
+// every message takes the voice-inbox path as before. When an outside session owns the agent the message is NEVER typed into an Agent Desktop
+// background copy: it is copied to <agent>.claude-sessioniris-inbox (file the agent's CLI can always read), handed to the owner through the
+// relay when one is alive, otherwise the result is { ok:false, reason:"waiting-owner" } and the service retries with backoff.
+//
+// v1.192.1 (branch feat/iris-deliver-1.192.1): the relay is a TWO-STEP hand-over. A request file written to the relay folder only means "written":
+// the result is { ok:false, reason:"relay-pending", relay:{id,sentAt,count} } and the service keeps the message queued with that id (it survives a
+// restart). On the next attempt relayStatus(id) decides: done -> ok (only then is it marked handed over); failed / expired (ttl 600 s + 60 s) /
+// relay heartbeat gone -> relayCancel(id), then ONE more request with a NEW id (RELAY_MAX_SENDS = 2), after that waiting-owner. Never ok on
+// "file written" alone. The route is "sticky": once a message waits for an outside owner it stays waiting while that session's process exists
+// (ownerPid), it never flips to the Agent Desktop copy only because the owner was idle for 30 minutes.
+// Request ids are never reused: every hand-over attempt (voice inbox or relay) gets its own id; a result we could not read in time is never retried.
+const RELAY_TTL_SEC = 600;
+const RELAY_GRACE_MS = 60 * 1000;
+const RELAY_MAX_SENDS = 2;
+const RELAY_RECHECK_MS = 60 * 1000;
+function createDirectDelivery({ userData, listAgents, isSensitive, say, now, routeFor, relaySend, relayStatus, relayCancel }) {
   const clock = now || Date.now;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const framesDir = path.join(userData, "iris", "direct-frames");
-  return async function deliverDirect({ agent, framed, envId, who, owner }) {
-    if (typeof isSensitive === "function" && isSensitive(agent)) return { ok: false, reason: "not-available-sensitive-agent" };
-    let doc = null;
-    try { doc = JSON.parse(fs.readFileSync(path.join(userData, "active-agent.json"), "utf8").replace(/^﻿/, "")); } catch (e) { /* not running */ }
-    if (!doc || doc.closed || !doc.voiceInbox) return { ok: false, reason: "no-inbox" };
-    const dir = doc.inboxDir && fs.existsSync(doc.inboxDir) ? doc.inboxDir : path.join(userData, "voice-inbox");
-    const a = listAgents().find((x) => String(x.folderName).toLowerCase() === String(agent).toLowerCase());
-    if (!a) return { ok: false, reason: "agent-not-in-list" };
+  const writeFrame = (framed) => {
     fs.mkdirSync(framesDir, { recursive: true });
     cleanupFrames(framesDir, clock());
     const file = path.join(framesDir, `${clock().toString(36)}_${crypto.randomBytes(8).toString("hex")}.md`);
     fs.writeFileSync(file, framed, { encoding: "utf8", mode: 0o600, flag: "wx" });
-    const id = `iris-${String(envId).slice(0, 40)}-${clock().toString(36)}`;
+    return file;
+  };
+  const statusOf = (id) => { try { return typeof relayStatus === "function" ? relayStatus(id) : "unknown"; } catch (e) { return "unknown"; } };
+  const cancelOf = (id) => { try { if (typeof relayCancel === "function") relayCancel(id); } catch (e) { /* best effort */ } };
+  return async function deliverDirect({ agent, framed, envId, who, owner, relay: relayIn, ownerPid: stickyPid }) {
+    if (typeof isSensitive === "function" && isSensitive(agent)) return { ok: false, reason: "not-available-sensitive-agent" };
+    const a = listAgents().find((x) => String(x.folderName).toLowerCase() === String(agent).toLowerCase());
+    if (!a) return { ok: false, reason: "agent-not-in-list" };
+    let route = { route: "ad-pty" };
+    if (typeof routeFor === "function") { try { route = (await routeFor(a.path, { stickyOwnerPid: stickyPid || null })) || route; } catch (e) { route = { route: "ad-pty", probeError: String(e && e.message).slice(0, 80) }; } }
+    let relay = relayIn && typeof relayIn === "object" ? { id: relayIn.id || null, sentAt: Number(relayIn.sentAt) || 0, count: Number(relayIn.count) || 0 } : null;
+    const pendingResult = (rl, ownerPid) => ({ ok: false, reason: "relay-pending", ownerPid, relay: rl, retryInMs: RELAY_RECHECK_MS });
+    if (route.route !== "outside-owner" && relay && relay.id) {
+      // the owner went away while a relay request was out: a confirmed delivery counts, an unfinished one is withdrawn before the pty path types it
+      const st = statusOf(relay.id);
+      if (st === "done") return { ok: true, how: "owner-relay", relay: null };
+      if (st === "unknown" && clock() - relay.sentAt <= RELAY_TTL_SEC * 1000 + RELAY_GRACE_MS) return pendingResult(relay, stickyPid || null);
+      cancelOf(relay.id);
+      relay = { id: null, sentAt: relay.sentAt, count: relay.count };
+    }
+    if (route.route === "outside-owner") {
+      const ownerPid = route.owner && route.owner.pid;
+      // the file lives in the agent's own session folder; one stable name per message so a retry never makes a second copy
+      const outDir = path.join(String(a.path), ".claude-session", "iris-inbox");
+      const out = path.join(outDir, `iris-direct-${String(envId).replace(/[^0-9A-Za-z_-]/g, "").slice(0, 40)}.md`);
+      try {
+        fs.mkdirSync(outDir, { recursive: true });
+        if (!fs.existsSync(out)) fs.writeFileSync(out, framed, { encoding: "utf8", mode: 0o600, flag: "wx" });
+      } catch (e) { return { ok: false, reason: "waiting-owner-copy-failed: " + String(e.message).slice(0, 60) }; }
+      if (relay && relay.id) {
+        const st = statusOf(relay.id);
+        if (st === "done") { say(`iris direct: ${a.folderName}'s own session got it through the relay (confirmed)`); return { ok: true, how: "owner-relay", ownerPid, relay: null }; }
+        const expired = clock() - relay.sentAt > RELAY_TTL_SEC * 1000 + RELAY_GRACE_MS;
+        if ((st === "queued" || st === "unknown") && !expired && route.relay) return pendingResult(relay, ownerPid);
+        // failed, expired, or no relay session any more: withdraw the request so a late relay cannot deliver it as well
+        cancelOf(relay.id);
+        say(`iris direct: relay request for ${a.folderName} ${st === "failed" ? "failed" : expired ? "expired" : "lost its relay"}; ${relay.count < RELAY_MAX_SENDS ? "one more try" : "waiting for the owner"}`);
+        relay = { id: null, sentAt: relay.sentAt, count: relay.count };
+      }
+      if (route.relay && typeof relaySend === "function" && (!relay || relay.count < RELAY_MAX_SENDS)) {
+        let r = null;
+        try { r = await relaySend(a.path, pointerText({ who, owner, file: out }), ownerPid); } catch (e) { r = { ok: false, reason: e.message }; }
+        // "ok" here only means the request file was written: wait for the relay's done\ file before calling it delivered
+        if (r && r.ok && r.id) { say(`iris direct: request written for ${a.folderName}'s own session (relay, not yet confirmed)`); return pendingResult({ id: r.id, sentAt: clock(), count: (relay ? relay.count : 0) + 1 }, ownerPid); }
+      }
+      say(`iris direct: ${a.folderName} is live in its own session (pid ${ownerPid}); waiting, NOT typed into a background copy`);
+      return { ok: false, reason: "waiting-owner", ownerPid, relay: relay || null };
+    }
+    let doc = null;
+    try { doc = JSON.parse(fs.readFileSync(path.join(userData, "active-agent.json"), "utf8").replace(/^﻿/, "")); } catch (e) { /* not running */ }
+    if (!doc || doc.closed || !doc.voiceInbox) return { ok: false, reason: "no-inbox" };
+    const dir = doc.inboxDir && fs.existsSync(doc.inboxDir) ? doc.inboxDir : path.join(userData, "voice-inbox");
+    const file = writeFrame(framed);
+    const id = `iris-${String(envId).slice(0, 40)}-${clock().toString(36)}-${crypto.randomBytes(3).toString("hex")}`; // a fresh request id every attempt, never reused
     const body = { id, agentPath: a.path, text: pointerText({ who, owner, file }), createdAt: clock(), source: "iris" };
     const tmp = path.join(dir, id + ".tmp");
     fs.writeFileSync(tmp, JSON.stringify(body), "utf8");
@@ -72,7 +157,7 @@ function createDirectDelivery({ userData, listAgents, isSensitive, say, now }) {
       await sleep(700);
       try {
         const r = JSON.parse(fs.readFileSync(resultFile, "utf8")).result;
-        if (r && typeof r === "object") { say(`iris direct: ${r.ok ? "handed to" : "NOT handed to"} ${a.folderName}${r.ok ? "" : " (" + r.reason + ")"}`); return r; }
+        if (r && typeof r === "object") { say(`iris direct: ${r.ok ? "handed to" : "NOT handed to"} ${a.folderName}${r.ok ? "" : " (" + r.reason + ")"} route=${route.route}`); return r.ok ? Object.assign({}, r, { route: route.route }) : r; }
       } catch (e) { /* not there yet */ }
     }
     return { ok: false, reason: "timeout-state-unknown" };
@@ -82,7 +167,7 @@ function createDirectDelivery({ userData, listAgents, isSensitive, say, now }) {
 const { createSensitive } = require("./sensitive");
 const { isMainWindowCall } = require("./sender");
 
-function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, testMode, dialog, getLang, ownerName }) {
+function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, testMode, dialog, getLang, ownerName, outsideOwners, adRunning, openQuestionsDir }) {
   const say = typeof log === "function" ? log : () => {};
   const lang = () => { try { return (getLang && getLang()) || "en"; } catch (e) { return "en"; } };
   const dir = path.join(app.getPath("userData"), "iris");
@@ -114,11 +199,27 @@ function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, tes
   const sens = createSensitive({ userData: app.getPath("userData"), roster: agentsNow });
   const isSensitive = (n) => sens.isSensitive(n);
   const reachable = () => agentsNow().filter((x) => gwLib.isAgentName(x.folderName) && !isSensitive(x.folderName));
-  const directDelivery = createDirectDelivery({ userData: app.getPath("userData"), listAgents: agentsNow, isSensitive, say });
+  // v1.192.0: where a direct message may go. outsideOwners(agentPath) -> live sessions outside Agent Desktop (main.js, one-copy rule); none given = old path.
+  const agentChannel = require("../agentChannel");
+  // v1.192.1: outsideOwners(agentPath) may be async and must read the CURRENT agent list (main.js foreignOwnerForCwd), not a cached one.
+  const routeFor = typeof outsideOwners === "function" ? async (agentPath, o) => {
+    const owners = await outsideOwners(agentPath);
+    return require("./deliveryRoute").chooseRoute({
+      agentPath, liveOwners: () => owners || [], relayAlive: agentChannel.relayAlive, resolveAddressByPid: (p, pid) => agentChannel.resolveAddressByPid(p, pid), adRunning,
+      stickyOwnerPid: o && o.stickyOwnerPid, ownerSessionAlive: (p, pid) => agentChannel.ownerSessionAlive(p, pid),
+    });
+  } : null;
+  const relaySend = (agentPath, text, pid) => agentChannel.send(agentPath, text, undefined, { pid, ttlSec: RELAY_TTL_SEC });
+  const directDelivery = createDirectDelivery({ userData: app.getPath("userData"), listAgents: agentsNow, isSensitive, say, routeFor, relaySend, relayStatus: agentChannel.relayOutcome, relayCancel: agentChannel.cancel });
   const framesDir = path.join(app.getPath("userData"), "iris", "direct-frames");
   cleanupFrames(framesDir);
   const frameTimer = setInterval(() => cleanupFrames(framesDir), 3600 * 1000);
   if (frameTimer.unref) frameTimer.unref();
+  // v1.192.1: old IRIS files are removed on start and then daily (7 days): <userData>\iris\inbox and each agent's .claude-session\iris-inbox
+  const sweepOld = () => { try { const n = cleanupIrisFiles({ userData: app.getPath("userData"), agents: agentsNow() }); if (n) say(`iris: removed ${n} old message file(s)`); } catch (e) { /* housekeeping only */ } };
+  sweepOld();
+  const sweepTimer = setInterval(sweepOld, OLD_SWEEP_EVERY_MS);
+  if (sweepTimer.unref) sweepTimer.unref();
   const svc = new IrisService({
     dir,
     // Not the hostname: the name travels in the clear during pairing.
@@ -137,6 +238,14 @@ function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, tes
     ownerName: () => { try { return ownerName ? ownerName() : ""; } catch (e) { return ""; } },
     toolCommand: `node "${toolPath}"${isTest ? " --test" : ""}`,
     deliverDirect: (req) => directDelivery(req),
+    // v1.192.1: once per message, when it has to wait for an agent's own (outside) session: a toast that stays until dismissed + the audit event
+    notifyWaiting: (peer, q) => {
+      try {
+        // Owner request 2026-12-09: no pop-up for this (annoying); the audit event and the queue stay. Set to true to bring the toast back.
+        const SHOW_WAITING_TOAST = false;
+        if (SHOW_WAITING_TOAST && Notification && Notification.isSupported()) new Notification({ title: DS.fill("IRIS message waiting for %a's own session", { a: q.agent }), body: `${personOf(peer)}'s message for ${q.agent} waits until ${q.agent}'s own Claude session picks it up. It was NOT typed into an Agent Desktop copy.`.slice(0, 200), timeoutType: "never" }).show();
+      } catch (e) { /* cosmetic */ }
+    },
     notifyChat: (peer, msg) => {
       try {
         if (Notification && Notification.isSupported()) new Notification({ title: DS.fill(DS.pick(lang()).navTitle + " - %p", { p: personOf(peer) }), body: String(msg.text).slice(0, 140) }).show();
@@ -159,9 +268,18 @@ function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, tes
   }
   if (!canProtect) say("iris: safeStorage unavailable - keys stored unencrypted in userData");
 
+  // v1.196.0 held replies (cap reached) get a THYRA card each: written/withdrawn on every pending-sends change, 20 s after start and once a minute
+  // (a card slot frees when an open card is answered)
+  const heldCards = require("./heldCards");
+  const syncHeld = () => { try { if (typeof openQuestionsDir === "function") heldCards.sync(openQuestionsDir(), svc, Date.now()); } catch (e) { say(`iris held cards: ${e.message}`); } };
+  svc.syncHeldCards = syncHeld;
+  svc.answerHeldCard = (deps, req) => heldCards.answer(Object.assign({ dir: typeof openQuestionsDir === "function" ? openQuestionsDir() : null, svc }, deps), req);
+  const heldFirst = setTimeout(syncHeld, 20000); if (heldFirst.unref) heldFirst.unref();
+  const heldTimer = setInterval(syncHeld, 60000); if (heldTimer.unref) heldTimer.unref();
   svc.onChange((what) => {
     push("iris-changed", {});
     if (what === "pending-sends") {
+      syncHeld();
       try {
         const n = svc.status().pendingSends.length;
         if (n && Notification && Notification.isSupported()) {
@@ -202,7 +320,7 @@ function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, tes
   // (the local pipe below has no command for settings). Changes that give a peer MORE reach need the native dialog below.
   guard("iris-chats", () => {
     const st = svc.status();
-    const DIRECT_EVENTS = new Set(["direct-received", "chat-received", "handed-to-agent", "direct-not-delivered", "direct-queued", "rejected", "send-blocked", "direct-settings-changed", "direct-change-refused", "direct-seal-mismatch", "direct-waiting", "send-pending-approval", "send-approved", "send-rejected", "unpaired"]);
+    const DIRECT_EVENTS = new Set(["direct-received", "chat-received", "handed-to-agent", "direct-not-delivered", "direct-queued", "rejected", "send-blocked", "direct-settings-changed", "direct-change-refused", "direct-seal-mismatch", "direct-waiting", "direct-waiting-owner", "direct-requeued", "send-pending-approval", "send-approved", "send-rejected", "unpaired"]);
     const activity = svc.readLog(120).filter((e) => DIRECT_EVENTS.has(e.event)).slice(0, 40).map((e) => ({ at: e.at, event: e.event, peer: e.peer || null, agent: e.to || e.agent || null, reason: e.reason || null }));
     return {
       ok: true, lang: lang(), owner: ownerName ? ownerName() : "", test: isTest,
@@ -213,6 +331,10 @@ function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, tes
       })),
       unlinked: chatsLib.threadsOf(svc.chats.messages.filter((m) => !st.peers.some((p) => p.id === m.peerId))).length,
       myAgents: (typeof svc.opts.listAgents === "function" ? svc.opts.listAgents() : []),
+      // v1.192.0: agents this PC has that each peer cannot message yet (a banner can say so; widening stays a human click in iris-direct-set)
+      unreachableAgents: Object.fromEntries(st.peers.map((p) => [p.id, svc.unreachableAgentsFor(p.id)])),
+      // v1.192.1: messages that wait for an agent's own (outside) session, so the page can say "waiting for <agent>'s own session"
+      waitingForOwner: svc.waitingForOwner(),
       pendingSends: st.pendingSends, activity,
     };
   });
@@ -360,4 +482,4 @@ function init({ ipcMain, app, safeStorage, Notification, getMainWindow, log, tes
   return svc;
 }
 
-module.exports = { init, createDirectDelivery, cleanupFrames, pointerText, POINTER_MAX, FRAME_KEEP_MS };
+module.exports = { init, createDirectDelivery, cleanupFrames, cleanupIrisFiles, pointerText, POINTER_MAX, FRAME_KEEP_MS, IRIS_FILE_KEEP_MS, OLD_SWEEP_EVERY_MS, RELAY_TTL_SEC, RELAY_MAX_SENDS };

@@ -49,4 +49,20 @@ function collectAgentJobStates(jobsDir, now, cache, accept, fsApi) {
   return out;
 }
 
-module.exports = { createScanCache, collectAgentJobStates, isApprovalBlocked, MAX_AGE_MS };
+// v1.194.15: the fleet filter for collectAgentJobStates. A job file counts when its cwd is "<agent folder>\.claude-session"
+// and that folder exists. The existence answer is kept per cwd for ttlMs: one sync check per agent folder per minute,
+// not one per job file every 3 s (~190 existsSync calls on Dropbox paths per tick, stall watch 11 Dec).
+function makeAgentAccept(existsSync, sessionCwdPath, ttlMs = 60 * 1000) {
+  const cache = new Map(); // cwd -> { at, ap }
+  return (st, now) => {
+    if (!st || !st.cwd || !/\.claude-session$/i.test(st.cwd)) return null; // only the fleet's agent sessions
+    const c = cache.get(st.cwd);
+    if (c && now >= c.at && now - c.at < ttlMs) return c.ap;   // v1.194.16 (QA 1.194.15 LOW-1): a clock stepped back re-checks
+    const dir = path.dirname(st.cwd);
+    const ap = existsSync(dir) && sessionCwdPath(dir) === st.cwd ? dir : null;
+    cache.set(st.cwd, { at: now, ap });
+    return ap;
+  };
+}
+
+module.exports = { createScanCache, collectAgentJobStates, isApprovalBlocked, makeAgentAccept, MAX_AGE_MS };

@@ -23,16 +23,20 @@ const crypto = require("crypto");
 const ic = require("./crypto");
 const gw = require("./gateway");
 const { ChatStore } = require("./chats");
+const route = require("./deliveryRoute");
 
 const DEFAULT_PORT = 47321;
 // v1.126.0 direct agent messaging
 const CHAT_LIFETIME_MS = 12 * 3600 * 1000;      // a chat message waits this long for the other PC before "Not delivered"
 const DIRECTORY_EVERY_MS = 6 * 3600 * 1000;      // how often we re-tell a peer which agents they may message
-const DELIVERY_RETRY_MS = 3 * 60 * 1000;         // handing a message to an agent that was not running / busy
-const DELIVERY_MAX_TRIES = 6;
+// v1.192.0: a hand-over that cannot happen yet is retried by TIME (backoff 1, 2, 5, 10, then 30 min, see deliveryRoute.backoffMs) until the
+// envelope expires, not after 6 tries. v1.192.1: a result the app could not read in time (timeout-state-unknown, interrupted-state-unknown) may
+// already have arrived: it is NEVER retried or re-queued by the service (straight to "Not delivered" + the manual Retry, which is the person's
+// choice). A hand-over that was running when the app stopped (q.inflight) counts as unsure after the restart. A queue entry without lastReason
+// (written before 1.192.0 recorded it) is treated as unsure too: no automatic re-queue.
+const DIRECTORY_DEBOUNCE_MS = 5 * 1000;          // refreshDirectory(): many agent sessions opening at once send the list once
 const THREAD_KEEP_MS = 8 * 24 * 3600 * 1000;
 const AUTO_REPLY_MAX_CHARS = 4000;               // longer agent replies are held for the owner's click
-const RETRYABLE_RE = /^(never-wake-agent-not-running|could-not-start-session|no-session|no-window|agent-paused|rate-limited|no-inbox)/;
 const INVITE_TTL_MS = 10 * 60 * 1000;
 const INVITE_MAX_TRIES = 20;          // across all IPs, valid-looking hellos only
 const INVITE_MAX_BAD_PER_IP = 3;
@@ -135,6 +139,7 @@ function isPrivateHost(host) {
 
 // Agent messages per peer per rolling hour that may skip the human click once autoSend is on.
 const AUTO_SEND_PER_HOUR = 20;
+const AUTO_SEND_PER_HOUR_MAX = 100;   // v1.196.0: the owner can raise the hourly cap from the THYRA card (state.autoPerHour), never above this
 
 class IrisService {
   // opts: { dir, name, port, bindHost, protect, unprotect, deliver(peer, env, framed, inboxFile), log(line), now(),
@@ -288,7 +293,7 @@ class IrisService {
     this._save();
     this._audit({ event: "direct-settings-changed", peer: peerId, by: widening || relabel ? "person-at-this-pc" : "narrowing", enabled: next.enabled, mode: next.mode, allow: next.allow, deny: next.deny, dailyCap: next.dailyCap });
     this._changed("status");
-    if (next.enabled) { p.directorySentAt = 0; this._sendDirectory(p).catch(() => {}); }
+    if (next.enabled) { p.directorySentAt = 0; delete p.directorySentNames; this._sendDirectory(p).catch(() => {}); }
     return { ok: true, direct: next };
   }
 
@@ -296,8 +301,34 @@ class IrisService {
   async _sendDirectory(p) {
     if (!p.direct || !p.direct.enabled || typeof this.opts.listAgents !== "function") return;
     const names = (this.opts.listAgents() || []).filter((n) => gw.directAllows(p.direct, n, this.opts.isSensitive)).slice(0, 300);
+    // v1.194.2: the same list again within DIRECTORY_EVERY_MS is not re-sent. Every "@directory" message counts against the
+    // peer's daily direct cap, so re-sending an unchanged list on each agent session start used up the cap (9 Dec: 111 in 24 h).
+    // A changed list, the 6-h refresh and a (re)enable (which clears directorySentNames) still go out.
+    if (Array.isArray(p.directorySentNames) && JSON.stringify(p.directorySentNames) === JSON.stringify(names)
+        && this.now() - (p.directorySentAt || 0) < DIRECTORY_EVERY_MS) return;
     const r = this.sendDirect({ peerId: p.id, toAgent: "@directory", text: JSON.stringify({ agents: names }), byHuman: true, lifetimeMs: 3600 * 1000, internal: true });
-    if (r.ok) { p.directorySentAt = this.now(); this._save(); }
+    if (r.ok) { p.directorySentAt = this.now(); p.directorySentNames = names; this._save(); }
+  }
+
+  // v1.192.0: an agent session opened (or any roster change): tell every direct-enabled peer the new list of agents they may message.
+  // Debounced (one send per DIRECTORY_DEBOUNCE_MS burst); it only re-sends what the peer is ALREADY allowed - it never changes the allow list.
+  refreshDirectory() {
+    if (this._dirTimer) return false;
+    this._dirTimer = setTimeout(() => {
+      this._dirTimer = null;
+      for (const p of Object.values(this.peers)) {
+        if (p.direct && p.direct.enabled) this._sendDirectory(p).catch(() => {});
+      }
+    }, this.opts.directoryDebounceMs != null ? this.opts.directoryDebounceMs : DIRECTORY_DEBOUNCE_MS);
+    if (this._dirTimer.unref) this._dirTimer.unref();
+    return true;
+  }
+
+  // Agents of this PC that this peer cannot message (not allowed by its direct settings). Display only: widening stays a human click.
+  unreachableAgentsFor(peerId) {
+    const p = this._peer(peerId);
+    if (!p || !p.direct || !p.direct.enabled || typeof this.opts.listAgents !== "function") return [];
+    return (this.opts.listAgents() || []).filter((n) => !gw.directAllows(p.direct, n, this.opts.isSensitive)).slice(0, 300);
   }
 
   // ---------- status / settings ----------
@@ -318,8 +349,9 @@ class IrisService {
       })),      outbox: this.outbox.map((o) => ({ id: o.env.id, peer: o.peerId, status: o.status, tries: o.tries, lastError: o.lastError || null })),
       pendingSends: this.pendingSends.map((p) => ({
         id: p.env.id, peer: p.peerId, peerName: (this._peer(p.peerId) || {}).name || p.peerId,
-        type: p.env.type, text: p.env.text, replyTo: p.env.replyTo || null, queuedAt: p.queuedAt,
+        type: p.env.type, text: p.env.text, replyTo: p.env.replyTo || null, queuedAt: p.queuedAt, held: p.held === "cap" ? "cap" : "",
       })),
+      autoPerHour: this.autoPerHour(),
     };
   }
 
@@ -409,6 +441,8 @@ class IrisService {
   async stop() {
     if (this.retryTimer) clearInterval(this.retryTimer);
     this.retryTimer = null;
+    if (this._dirTimer) clearTimeout(this._dirTimer);
+    this._dirTimer = null;
     this.invite = null;
     if (this.server) {
       const s = this.server;
@@ -613,26 +647,40 @@ class IrisService {
     // on finding 1).
     // autoSend is not unlimited: at most AUTO_SEND_PER_HOUR agent messages per peer per rolling hour skip the
     // click, so two auto-sending agents cannot ping-pong all day (security review 2026-10-04); the rest wait.
-    let autoOk = false;
+    let autoOk = false, capHit = false;
     if (peer.autoSend && (replyTo || viaAgent)) {
       const cutoff = now - 3600 * 1000;
       this._autoTimes = this._autoTimes || {};
       const recent = (this._autoTimes[peer.id] || []).filter((t) => t > cutoff);
-      if (recent.length < AUTO_SEND_PER_HOUR) { recent.push(now); autoOk = true; }
+      if (recent.length < this.autoPerHour()) { recent.push(now); autoOk = true; } else capHit = true;
       this._autoTimes[peer.id] = recent;
     }
     if ((replyTo || viaAgent) && !autoOk) {
-      this.pendingSends.push({ peerId: peer.id, env, queuedAt: new Date(now).toISOString() });
+      this.pendingSends.push(Object.assign({ peerId: peer.id, env, queuedAt: new Date(now).toISOString() }, capHit ? { held: "cap" } : {}));
+      this._recordLead(peer, env, "needs-approval");
       this._save();
       this._audit({ event: "send-pending-approval", peer: peer.id, id: env.id, type, hop, text });
       this._changed("pending-sends");
       return { ok: true, pending: true, id: env.id, peer: peer.name, reason: "awaiting-approval" };
     }
     this.outbox.push({ peerId: peer.id, env, status: "pending", tries: 0 });
+    this._recordLead(peer, env, "queued");
     this._save();
     this._audit({ event: "queued", dir: "out", peer: peer.id, id: env.id, type, hop, text });
     this.flushOutbox().catch(() => {});
     return { ok: true, id: env.id, peer: peer.name };
+  }
+
+  // v1.192.0: remember WHICH of our agents sent an (unaddressed) lead message, so the other side's answer can find its way back to that agent
+  // (_routeInbound, rule "routed-by-reply"). Only when fromAgent is a real, non-sensitive agent of this PC; a label we cannot resolve is not recorded.
+  // The record carries no thread (lead messages have none), so the Chats page lists it as a one-message conversation.
+  _recordLead(peer, env, status) {
+    try {
+      if (!env.fromAgent || typeof this.opts.resolveAgent !== "function") return;
+      const real = this.opts.resolveAgent(env.fromAgent);
+      if (!real) return;
+      this.chats.add({ id: env.id, peerId: peer.id, thread: null, dir: "out", at: env.sent, text: env.text, localAgent: real, remoteAgent: null, status, replyTo: env.replyTo || null, byHuman: false, expires: env.expires, hop: env.hop || 0, lead: true });
+    } catch (e) { /* the chat page can be wrong, the transport must not */ }
   }
 
   // ---------- direct agent messaging (v1.126.0, design v3) ----------
@@ -688,10 +736,11 @@ class IrisService {
       if (recent.length < gw.LIMITS.directAutoPerHour) { recent.push(now); release = true; }
       this._autoDirect[peer.id] = recent;
     }
+    let capHit = false;
     if (!release && peer.autoSend) {
       this._autoTimes = this._autoTimes || {};
       const recent = (this._autoTimes[peer.id] || []).filter((t) => t > now - 3600 * 1000);
-      if (recent.length < AUTO_SEND_PER_HOUR) { recent.push(now); release = true; }
+      if (recent.length < this.autoPerHour()) { recent.push(now); release = true; } else capHit = true;
       this._autoTimes[peer.id] = recent;
     }
     const chatMsg = internal ? null : {
@@ -701,7 +750,7 @@ class IrisService {
     };
     if (chatMsg) this.chats.add(chatMsg);
     if (!release) {
-      this.pendingSends.push({ peerId: peer.id, env, queuedAt: new Date(now).toISOString() });
+      this.pendingSends.push(Object.assign({ peerId: peer.id, env, queuedAt: new Date(now).toISOString() }, capHit ? { held: "cap" } : {}));
       this._save();
       this._audit({ event: "send-pending-approval", peer: peer.id, id: env.id, type: env.type, hop, text, to: toAgent });
       this._changed("pending-sends");
@@ -749,11 +798,54 @@ class IrisService {
     if (m.status !== "not-delivered") return { ok: false, reason: "nothing-to-retry" };
     const q = this.state.directQueue.find((x) => x.envId === id);
     if (!q) return { ok: false, reason: "no-longer-available" };
-    q.tries = 0; q.nextAt = 0; q.failedKeep = false; q.expires = this.now() + 3600 * 1000;
+    // the person's own choice (also for a "state unknown" one: the person can look at the agent first). New hand-over, new request id.
+    q.tries = 0; q.nextAt = 0; q.failedKeep = false; q.autoRequeued = true; q.expires = this.now() + 3600 * 1000; q.relay = null; q.waitNotified = false; delete q.waitSince; delete q.inflight;
     this.chats.setStatus(id, "received");
     this._save();
     this._pumpDirect();
     return { ok: true };
+  }
+
+  // Where should an inbound agent message really go? Returns { agent, how } when it should be re-addressed, else null (stay with the addressed agent).
+  // (a) "routed-by-reply": replyTo is a message one of our agents sent (lead record or direct chat, dir out, same peer) -> that agent.
+  // (b) "routed-by-text": the first line is "To|For|Re|From <Agent>" with a roster-exact name -> that agent (a heuristic: always audited).
+  // Never to a sensitive/never-wake agent, never to a name that is not on this PC's reachable roster, never to an agent the peer's direct
+  // settings do not allow, never out of a thread already bound to another agent. This only chooses among agents the peer may already reach.
+  _routeInbound(peer, env, res) {
+    try {
+      const sens = this.opts.isSensitive, resolve = this.opts.resolveAgent;
+      if (typeof resolve !== "function") return null;
+      const bound = has(this.state.threads, `${peer.id}:${env.thread}`) ? this.state.threads[`${peer.id}:${env.thread}`] : null;
+      const ok = (name, how) => {
+        const real = name ? resolve(name) : null;
+        if (!real || String(real).toLowerCase() === String(res.agent).toLowerCase()) return null;
+        if (typeof sens === "function" && sens(real)) return null;
+        if (!gw.directAllows(peer.direct, real, sens)) return null;
+        if (bound && bound.agent && String(bound.agent).toLowerCase() !== String(real).toLowerCase()) return null;
+        return { agent: real, how };
+      };
+      if (env.replyTo) {
+        const m = this.chats.get(env.replyTo);
+        if (m && m.peerId === peer.id && m.dir === "out" && !m.byHuman && m.localAgent) {
+          const r = ok(m.localAgent, "routed-by-reply");
+          if (r) return r;
+        }
+      }
+      const first = gw.stripInvisible(String(env.text || "")).split(/\r?\n/).find((l) => l.trim()) || "";
+      const m = /^\s*(?:to|for|re|from)\s*[:\-]?\s+(.+)$/i.exec(first);
+      if (m && typeof this.opts.listAgents === "function") {
+        const rest = m[1].toLowerCase();
+        const names = (this.opts.listAgents() || []).slice().sort((x, y) => y.length - x.length);
+        for (const n of names) {
+          const nl = n.toLowerCase();
+          if (!rest.startsWith(nl)) continue;
+          const nx = rest.charAt(nl.length);
+          if (nx && /[\p{L}\p{N}_]/u.test(nx)) continue; // "Research" must not match "Researcher"
+          return ok(n, "routed-by-text");
+        }
+      }
+    } catch (e) { /* routing is a convenience: any doubt = stay with the addressed agent */ }
+    return null;
   }
 
   // A direct message passed every gateway check: file it in the conversation and hand it to the agent (or the person).
@@ -768,17 +860,25 @@ class IrisService {
       return;
     }
     const fromAgent = env.fromAgent && env.fromAgent !== "@person" ? env.fromAgent : null;
+    // v1.192.0: a message that reached the funnel agent (Security) but is meant for another agent goes to that agent
+    const routed = res.kind === "agent" ? this._routeInbound(peer, env, res) : null;
+    const origAgent = res.agent;
+    if (routed) res = Object.assign({}, res, { agent: routed.agent });
     const msg = {
       id: env.id, peerId: peer.id, thread: env.thread, dir: "in", at, text: gw.stripInvisible(env.text),
       localAgent: res.kind === "agent" ? res.agent : null, remoteAgent: fromAgent,
       status: res.kind === "agent" ? "received" : "for-you", replyTo: env.replyTo || null, hop: res.hop,
     };
     this.chats.add(msg);
-    // a thread stays bound to the agent it started with (the gateway refuses a message that names another one)
+    // a thread stays bound to the agent it started with (the gateway refuses a message that names a third agent)
     const tkey = `${peer.id}:${env.thread}`;
     const ex = has(this.state.threads, tkey) ? this.state.threads[tkey] : null;
-    this.state.threads[tkey] = { agent: (ex && ex.agent) || res.agent || null, replyTarget: fromAgent || "@person", lastEnvId: env.id, at: this.now() };
-    this._audit({ event: res.kind === "agent" ? "direct-received" : "chat-received", dir: "in", peer: peer.id, id: env.id, to: env.toAgent, from: env.fromAgent || null, thread: env.thread, hop: env.hop, text: env.text });
+    // routedFrom = the funnel agent the thread was re-addressed from (set when routing created the binding): a later message to the funnel in
+    // this thread is accepted by the gateway and goes on to the bound agent (v1.192.1)
+    const routedFrom = (ex && ex.routedFrom) || (!ex && routed ? origAgent : null);
+    this.state.threads[tkey] = Object.assign({ agent: (ex && ex.agent) || res.agent || null, replyTarget: fromAgent || "@person", lastEnvId: env.id, at: this.now() }, routedFrom ? { routedFrom } : {});
+    const how = routed ? routed.how : res.reroutedFrom ? "thread-bound" : null;
+    this._audit(Object.assign({ event: res.kind === "agent" ? "direct-received" : "chat-received", dir: "in", peer: peer.id, id: env.id, to: res.kind === "agent" ? res.agent : env.toAgent, from: env.fromAgent || null, thread: env.thread, hop: env.hop, text: env.text }, how ? { routed: how, addressedTo: routed ? origAgent : res.reroutedFrom } : {}));
     this._changed("chats");
     if (res.kind === "person") { try { if (typeof this.opts.notifyChat === "function") this.opts.notifyChat(peer, msg); } catch (e) { /* cosmetic */ } return; }
     // to an agent: queue the hand-over (retried while the agent is not running); the ack to the sender does not wait for it
@@ -789,7 +889,7 @@ class IrisService {
   }
 
   // Hand queued direct messages to their agents, one at a time. One that cannot be handed over yet (agent not running, window busy)
-  // is retried every DELIVERY_RETRY_MS, up to DELIVERY_MAX_TRIES or its expiry, then it shows "Not delivered" + Retry.
+  // is retried with backoff (1, 2, 5, 10, 30 min) until its expiry, then it shows "Not delivered" + Retry.
   async _pumpDirect() {
     if (this._pumping) return;
     this._pumping = true;
@@ -800,37 +900,121 @@ class IrisService {
       }
       for (const k of Object.keys(this.state.threads)) if (now - this.state.threads[k].at > THREAD_KEEP_MS) delete this.state.threads[k];
       if (typeof this.opts.deliverDirect !== "function") return;
+      this._recoverInflight();
+      this._reconcileLeads();
+      // v1.192.0: one automatic second chance for a message that was given up on (earlier versions stopped after 6 tries) while its envelope is
+      // still valid. v1.192.1: only when we KNOW why it failed (lastReason set) and that reason is not "it may have arrived"; an entry without
+      // lastReason (written by an older version) is treated as unsure.
+      for (const q of this.state.directQueue) {
+        if (q.failedKeep && !q.done && !q.autoRequeued && q.expires > this.now() && q.lastReason && !route.isUnsure(q.lastReason)) {
+          q.autoRequeued = true; q.failedKeep = false; q.tries = 0; q.nextAt = 0;
+          this.chats.setStatus(q.envId, "received");
+          this._audit({ event: "direct-requeued", id: q.envId, peer: q.peerId, agent: q.agent, reason: "auto-second-chance" });
+        }
+      }
       for (const q of this.state.directQueue.slice()) {
         if (q.done || q.failedKeep || q.nextAt > this.now()) continue;
-        if (q.expires <= this.now()) { this._deliveryFailed(q, "expired"); continue; }
+        if (q.expires <= this.now()) { this._deliveryFailed(q, "expired"); this._save(); continue; }
         q.tries += 1;
+        // written BEFORE the hand-over: if the app stops in the middle, the next start knows it may have been typed (_recoverInflight)
+        q.inflight = this.now();
+        this._save();
         let r;
-        try { r = await this.opts.deliverDirect({ peerId: q.peerId, agent: q.agent, framed: q.framed, envId: q.envId, who: q.who || "", owner: typeof this.opts.ownerName === "function" ? this.opts.ownerName() : "" }); }
+        try { r = await this.opts.deliverDirect({ peerId: q.peerId, agent: q.agent, framed: q.framed, envId: q.envId, who: q.who || "", owner: typeof this.opts.ownerName === "function" ? this.opts.ownerName() : "", relay: q.relay || null, ownerPid: q.ownerPid || null }); }
         catch (e) { r = { ok: false, reason: "deliver-error: " + e.message }; }
+        delete q.inflight;
+        if (r && r.relay !== undefined) q.relay = r.relay || null;      // relay request id + sent time + count: survives a restart
+        if (r && r.ownerPid) q.ownerPid = r.ownerPid;                    // the outside session this message waits for (route stays on it while it lives)
         if (r && r.ok) {
-          q.done = true;
+          q.done = true; delete q.waitReason;
           this.chats.setStatus(q.envId, "with-agent");
-          this._audit({ event: "handed-to-agent", id: q.envId, peer: q.peerId, agent: q.agent, how: r.how || undefined });
+          this._audit({ event: "handed-to-agent", id: q.envId, peer: q.peerId, agent: q.agent, how: r.how || r.route || undefined });
         } else {
           const reason = String((r && r.reason) || "failed");
-          if (RETRYABLE_RE.test(reason) && q.tries < DELIVERY_MAX_TRIES) {
-            q.nextAt = this.now() + DELIVERY_RETRY_MS;
+          if (route.isRetryable(reason) && !route.isUnsure(reason) && this.now() < q.expires) {
+            const wait = Number(r && r.retryInMs) > 0 ? Number(r.retryInMs) : route.backoffMs(q.tries);
+            q.nextAt = Math.min(this.now() + wait, q.expires);
+            if (!q.waitSince) q.waitSince = this.now();
+            q.waitReason = reason.slice(0, 60);
             this.chats.update(q.envId, { waitingFor: reason.slice(0, 60) });
             this._audit({ event: "direct-waiting", id: q.envId, peer: q.peerId, agent: q.agent, reason });
-          } else this._deliveryFailed(q, reason);
+            if (/^waiting-owner/.test(reason) && !q.waitNotified) this._notifyWaitingOwner(q);
+          } else this._deliveryFailed(q, reason); // includes every "state unknown" result: never repeated by itself
         }
         this._changed("chats");
+        this._save(); // after EACH item, not only at the end (a restart in the middle must not repeat the earlier ones)
       }
       this.state.directQueue = this.state.directQueue.filter((q) => !q.done && now - q.expires < THREAD_KEEP_MS);
       this._save();
     } finally { this._pumping = false; }
   }
 
+  // v1.192.1: a hand-over that was running when the app stopped may have been typed already: Not delivered + manual Retry, never automatic.
+  _recoverInflight() {
+    if (this._recovered) return;
+    this._recovered = true;
+    for (const q of this.state.directQueue) {
+      if (q.inflight && !q.done && !q.failedKeep) { delete q.inflight; this._deliveryFailed(q, "interrupted-state-unknown (the app stopped during the hand-over)"); }
+    }
+  }
+
+  // v1.192.1: an agent lead record stuck at "needs-approval" although no approval is pending any more (the pending item was dropped without a status
+  // update) is closed as failed, so the Chats page does not show "Waiting for your OK" forever. A record that IS still pending is left alone.
+  _reconcileLeads() {
+    try {
+      for (const m of this.chats.messages) {
+        if (m.lead && m.dir === "out" && m.status === "needs-approval" && !this.pendingSends.some((p) => p.env && p.env.id === m.id)) this.chats.setStatus(m.id, "failed", "no-longer-pending");
+      }
+    } catch (e) { /* the chat page can be wrong, the transport must not */ }
+  }
+
+  // Once per message: say loudly that it waits for the agent's own session (audit + toast). Never typed into an Agent Desktop copy.
+  _notifyWaitingOwner(q) {
+    q.waitNotified = true;
+    this._audit({ event: "direct-waiting-owner", id: q.envId, peer: q.peerId, agent: q.agent, reason: "waiting for the agent's own session" });
+    try { if (typeof this.opts.notifyWaiting === "function") this.opts.notifyWaiting(this.peers[q.peerId] || { id: q.peerId, name: q.who || "" }, q); } catch (e) { /* cosmetic */ }
+  }
+
+  // Messages waiting for an agent's own outside session (shown by the Chats payload).
+  waitingForOwner() {
+    return this.state.directQueue.filter((q) => !q.done && !q.failedKeep && /^(waiting-owner|relay-pending)/.test(String(q.waitReason || "")))
+      .map((q) => ({ id: q.envId, peerId: q.peerId, agent: q.agent, reason: q.waitReason, since: q.waitSince || null, expires: q.expires }));
+  }
+
   // The agent never got it. Kept (failedKeep) so Retry can hand it over again.
   _deliveryFailed(q, reason) {
     q.failedKeep = true;
+    q.lastReason = String(reason).slice(0, 60);
     this.chats.setStatus(q.envId, "not-delivered", reason);
     this._audit({ event: "direct-not-delivered", id: q.envId, peer: q.peerId, agent: q.agent, reason });
+  }
+
+  // v1.196.0 hourly auto-send cap: AUTO_SEND_PER_HOUR unless the owner raised it (THYRA card / Links tab). Only a person's click calls setAutoPerHour.
+  // The raised cap carries an HMAC made with this install's key (like a peer's seal): editing state.json by hand fails the check and the default 20 applies.
+  _capSeal(n) { return crypto.createHmac("sha256", this._sealKey()).update(`autoPerHour|${n}`).digest("base64"); }
+  autoPerHour() {
+    const n = this.state.autoPerHour, sl = this.state.autoPerHourSeal;
+    if (!(Number.isInteger(n) && n >= 1 && n <= AUTO_SEND_PER_HOUR_MAX) || typeof sl !== "string") return AUTO_SEND_PER_HOUR;
+    const want = Buffer.from(this._capSeal(n)), got = Buffer.from(sl);
+    return want.length === got.length && crypto.timingSafeEqual(want, got) ? n : AUTO_SEND_PER_HOUR;
+  }
+  // how many auto-sent messages this peer used in the rolling hour (the number on the held-reply card: "17 of 20 this hour")
+  autoUsage(peerId) {
+    const cutoff = this.now() - 3600 * 1000;
+    const used = ((this._autoTimes || {})[peerId] || []).filter((t) => t > cutoff).length;
+    return { used, cap: this.autoPerHour() };
+  }
+  // Raise (never lower here) the hourly cap; capped at AUTO_SEND_PER_HOUR_MAX. Returns the cap now in force.
+  raiseAutoPerHour(to) {
+    const n = Math.min(AUTO_SEND_PER_HOUR_MAX, Math.floor(Number(to)));
+    if (!Number.isFinite(n) || n <= this.autoPerHour()) return { ok: false, reason: "not-higher", cap: this.autoPerHour() };
+    const was = this.autoPerHour();
+    this.state.autoPerHour = n;
+    this.state.autoPerHourSeal = this._capSeal(n);
+    this._save();
+    this._audit({ event: "auto-cap-raised", from: was, to: n, by: "person-at-this-pc" });
+    this._changed("pending-sends");
+    return { ok: true, cap: n };
   }
 
   // A human in the Links tab reviewed a pending reply and let it go.
@@ -924,6 +1108,7 @@ class IrisService {
       isSensitive: this.opts.isSensitive,
       isReplyToOurs: (e) => { const m = e.replyTo ? this.chats.get(e.replyTo) : null; return !!(m && m.peerId === peer.id && m.dir === "out" && m.thread === e.thread); },
       threadAgent: (pid, th) => { const r = has(this.state.threads, `${pid}:${th}`) ? this.state.threads[`${pid}:${th}`] : null; return r ? r.agent : null; },
+      threadRoutedFrom: (pid, th) => { const r = has(this.state.threads, `${pid}:${th}`) ? this.state.threads[`${pid}:${th}`] : null; return r ? r.routedFrom || null : null; },
       // a reply to something WE sent comes one hop further along our own chain, whatever hop the sender wrote (agent senders only:
       // a sender that labels itself the person restarts the chain, as on our own side; the caps bound that case)
       hopFloor: (e) => {

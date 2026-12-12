@@ -16,7 +16,11 @@
     { type: "project", label: "Projects", empty: "No projects registered yet." },
     { type: "document", label: "Documents", short: "Docs", empty: "No documents registered yet." },
     { type: "image", label: "Images", empty: "No images registered yet." },
+    { type: "howto", label: "How-To", empty: "No how-to entries yet." },
   ];
+  // v1.191.8: the How-To tab is not a registry list: library-howto.js draws it and owns its data (count = null until loaded).
+  const HT = () => window.HowToView || null;
+  const tabCount = (type) => (type === "howto" ? (HT() && HT().count() != null ? HT().count() : 0) : type === "project" ? STAGES.reduce((a, s) => a + stageItems(s.stage).length, 0) : visible(type).length);
   const POLL_MS = 30000;
   // v1.60.0: the Projects tab is a pipeline. Ideas and Researched can be projects
   // OR the research papers behind them; Active is real projects only.
@@ -180,6 +184,7 @@
   view.appendChild(stageBar);
   document.getElementById("main-panel").appendChild(view);
 
+  if (HT()) HT().setOnChange(() => { if (document.body.classList.contains("library-open") && tab === "howto" && !viewing) render(); else updateCounts(); });
   function openLibrary(type) {
     tab = type;
     document.body.classList.add("library-open");
@@ -750,8 +755,8 @@
     });
     TABS.forEach((t) => {
       const b = navBtns.get(t.type);
-      const n = t.type === "project" ? STAGES.reduce((a, s) => a + stageItems(s.stage).length, 0) : visible(t.type).length;
-      b.querySelector(".library-nav-count").textContent = countText(n, entriesLoaded);
+      const n = tabCount(t.type);
+      b.querySelector(".library-nav-count").textContent = t.type === "howto" ? countText(n, !!(HT() && HT().count() != null)) : countText(n, entriesLoaded);
     });
   }
 
@@ -761,7 +766,7 @@
     navBtns.forEach((b, type) => b.classList.toggle("active", libOpen && type === tab));
     tabBtns.forEach((b, type) => {
       b.classList.toggle("active", type === tab);
-      const n = type === "project" ? STAGES.reduce((a, s) => a + stageItems(s.stage).length, 0) : visible(type).length;
+      const n = tabCount(type);
       b.textContent = `${TABS.find((t) => t.type === type).label} (${n})`;
     });
     stageBar.classList.toggle("hidden", tab !== "project");
@@ -769,7 +774,9 @@
     // It no longer filters anything on this tab (see visible() above), so
     // showing it here would just be a checkbox that lies about doing
     // something - the owner: "the archive should be removed."
-    archLabel.classList.toggle("hidden", tab === "image");
+    archLabel.classList.toggle("hidden", tab === "image" || tab === "howto");
+    const isHow = tab === "howto"; // How-To brings its own search, topic buttons and Refresh: the registry filters are hidden
+    [search, agentSel, filterBar].forEach((x) => x.classList.toggle("hidden", isHow));
     stageBtns.forEach((b, st) => {
       b.classList.toggle("active", st === stage);
       b.textContent = `${STAGES.find((x) => x.stage === st).label} (${stageItems(st).length})`;
@@ -794,6 +801,7 @@
 
     body.textContent = "";
     body.className = "library-body" + (tab === "image" ? " library-grid" : "");
+    if (isHow) { if (HT()) HT().draw(body); else body.appendChild(el("p", "library-empty", "How-To library unavailable")); return; }
     const ws = LF.words(query);
     hlWords = ws;
     const filtered = pool.filter((e) =>

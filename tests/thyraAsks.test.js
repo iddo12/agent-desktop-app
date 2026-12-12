@@ -91,7 +91,7 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   eq(order, [], "label not in quick: nothing typed"); ok(!win._result.ok);
 
   // ---- the dock renderer (thyra-asks.js) with a tiny fake DOM ----
-  const E = (tag, cls, text) => { const e = { tag, className: cls || "", textContent: text == null ? "" : text, children: [], listeners: {}, disabled: false, title: "", append(...k) { this.children.push(...k); }, addEventListener(t, f) { this.listeners[t] = f; } }; return e; };
+  const E = (tag, cls, text) => { const e = { tag, className: cls || "", textContent: text == null ? "" : text, children: [], listeners: {}, dataset: {}, disabled: false, title: "", setAttribute(k, v) { this.attrs = this.attrs || {}; this.attrs[k] = v; }, append(...k) { this.children.push(...k.map((x) => (typeof x === "string" ? E("#text", "", x) : x))); }, addEventListener(t, f) { this.listeners[t] = f; } }; return e; };
   const walk = (e, f) => { f(e); e.children.forEach((c) => walk(c, f)); };
   const find = (e, pred) => { const out = []; walk(e, (x) => { if (pred(x)) out.push(x); }); return out; };
   let clock = NOW, timers = [];
@@ -111,7 +111,7 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   const older = find(p, (x) => x.className === "ap-older")[0]; eq(older.textContent, "Show older (1)");
   eq(find(p, (x) => x.className === "ap-qbtn").length, 4, "one button per quick answer (2 + 2 + 0)");
   ok(find(p, (x) => /answer in the agent's chat/.test(x.textContent)).length === 1, "no-quick ask: note, no buttons");
-  ok(find(p, (x) => x.className === "ap-q").every((x) => x.title.length > 0), "full text on hover");
+  ok(find(p, (x) => x.className === "ap-q").length === 3 && find(p, (x) => x.className === "ap-q").every((x) => x.textContent.length > 0), "the full question is drawn as text (1.195.0: no clamp, no click-to-expand)");
   ok(find(p, (x) => x.className === "ap-qbtn").every((b) => b.disabled), "buttons are disabled for 1 s after the list changed");
   // settle
   clock += 1100; ({ p } = paint());
@@ -157,7 +157,7 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   // ---- wiring ----
   const rd = (f) => fs.readFileSync(path.join(__dirname, "..", "src", f), "utf8");
   ok(/dock-asks-list/.test(rd("main.js")) && /dock-ask-answer/.test(rd("main.js")) && /dock-ask-deliver/.test(rd("main.js")), "main has the narrow IPC");
-  ok(/isApprovalsSender\(event\)\) return \{ ok: false, error: "not from the main window" \};\s*\r?\n\s*const r = await dockAsks/.test(rd("main.js")), "the answer IPC refuses other senders");
+  ok(/isApprovalsSender\(event\)\) return \{ ok: false, error: "not from the main window" \};\s*\r?\n\s*(?:const held = irisHeldGate[^\n]*\r?\n\s*)?const r = await dockAsks/.test(rd("main.js")), "the answer IPC refuses other senders");
   ok(/dockAsksList/.test(rd("approvals-window-preload.js")) && /dockAskAnswer/.test(rd("approvals-window-preload.js")) && !/queueSend|listOpenQuestions|resolveOpenQuestion|sealAnswer/.test(rd("approvals-window-preload.js")), "dock preload: only the narrow calls");
   ok(/onDockAskDeliver/.test(rd("preload.js")) && /dockAskAnswer/.test(rd("preload.js")));
   ok(/thyra-asks\.js[\s\S]*approvals-popup\.js/.test(rd("renderer/approvals-window.html")) && /thyra-asks\.js[\s\S]*approvals-popup\.js/.test(rd("renderer/index.html")), "both pages load thyra-asks.js before the popup script");
@@ -208,11 +208,21 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
   ok(/\.ap-head \{[^}]*flex: 0 0 auto/.test(css) && /\.ap-head \{[^}]*flex-wrap: wrap/.test(css), "header buttons wrap and stay above the list");
   // main: narrow IPC for dismiss, top level that holds
   ok(/dock-ask-dismiss/.test(rd("main.js")) && /dockAskDismiss/.test(rd("approvals-window-preload.js")) && /dockAskDismiss/.test(rd("preload.js")));
-  ok(/isApprovalsSender\(event\)\) return \{ ok: false, error: "not from the main window" \};\s*const r = dockAsks\.dismissFromDock/.test(rd("main.js").replace(/\r/g, "")), "dismiss IPC refuses other senders");
+  ok(/isApprovalsSender\(event\)\) return \{ ok: false, error: "not from the main window" \};\s*(?:const held = irisHeldGate[^\n]*\s*)?const r = dockAsks\.dismissFromDock/.test(rd("main.js").replace(/\r/g, "")), "dismiss IPC refuses other senders");
   ok(!/getSealer|sealAnswer|sealIntoFile|seal-answer/.test(rd("main.js").split('ipcMain.handle("dock-ask-dismiss"')[1].split("v1.152.0 ANSWER ONCE")[0]), "dismiss path never touches the sealer");
   const mj = rd("main.js");
   ok(/setAlwaysOnTop\(true, "screen-saver"\)/.test(mj) && /moveTop\(\)/.test(mj) && /setInterval\(\(\) => \{ if \(w\.isDestroyed\(\)\) clearInterval\(topTimer\); else reassert\(\); \}, 1000\)/.test(mj) && /w\.on\("blur"/.test(mj), "always-on-top re-asserted on blur and every 1 s");
   ok(!/parent:/.test(mj.split("function openApprovalsWindow()")[1].split("w.loadFile")[0]), "dock window has no parent/owner");
+  // v1.191.10: rows from a non-chat agent (chat:false, e.g. a watchdog) get buttons but no reply box; chat:true or unknown keeps it
+  { const rr = [Object.assign({}, rows[0], { id: "20261105-100000-c001", agent: "Watchdog", chat: false }), Object.assign({}, rows[0], { id: "20261105-100000-c002", agent: "Security", chat: true }), Object.assign({}, rows[0], { id: "20261105-100000-c003", agent: "Other" })];
+    const api4 = { dockAsksList: async () => ({ ok: true, rows: rr }), dockAskAnswer: async () => ({ ok: true }), dockAskReply: async () => ({ ok: true }) };
+    const A4 = ctx2.window.ThyraAsks.create({ api: api4, el: E, fmt: String, onChange() {}, now: () => NOW, later() {} }); await A4.refresh();
+    const pp = E("div"); A4.render(pp);
+    eq(find(pp, (x) => x.className === "ap-qbtn").length, 2 * rows[0].quick.length, "answer buttons only on the two chat/unknown asks"); ok(find(pp, (x) => /has no chat/.test(x.textContent)).length === 1, "no-chat ask says why");
+    eq(find(pp, (x) => x.className === "ap-reply").length, 2, "reply box on chat agents and unknown, none on chat:false");
+    ok(find(pp, (x) => x.className === "ap-reply-in").every((x) => x.dataset.rid !== "20261105-100000-c001"), "no reply box for the watchdog ask");
+ }
+  ok(/r\.chat = !!a/.test(rd("main.js")), "main marks each ask row chat true/false");
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("thyraAsks: " + n + " checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });

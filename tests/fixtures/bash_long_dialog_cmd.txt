@@ -1,0 +1,1 @@
+S="E:/Claude work/Security/ad-approval-longcmd/src"; P="D:/Dropbox/Claude stuff/Product Development Agent/concepts/"; mkdir -p "$S/out"; cp -r "$P" "$S/out/"; for d in alpha beta gamma delta; do cp "$S/out/$d.txt" "$S/out/$d.bak"; done; grep -n "TODO" "$S/out/alpha.txt"

@@ -14,7 +14,7 @@
   // v1.154.0 "Questions for you": the open asks under the permission prompts (src/renderer/thyra-asks.js); absent when that script or its IPC is missing
   const asks = window.ThyraAsks && window.api.dockAsksList && window.api.dockAskAnswer ? window.ThyraAsks.create({ api: window.api, el, fmt, onChange: () => draw() }) : null;
   // v1.156.0 THYRA tabs: Approvals (this list) | Task list | Ideas, in the dock window only; the two new tabs read their data when first opened (src/renderer/thyra-tabs.js)
-  let tab = "approvals", lastCounts = "", tabs = null;
+  let tab = "approvals", lastCounts = "", tabs = null, listScroll = 0;
   if (WIN && window.ThyraTabs && window.api.thyraTasksLoad && window.api.thyraIdeasLoad) tabs = window.ThyraTabs.create({ api: window.api, el, onChange: () => { const c = tabs.counts(), k = c.tasks + "|" + c.ideas; if (k !== lastCounts) { lastCounts = k; lastDraw = ""; draw(); } } });
   const waiting = () => items.length + (asks ? asks.recentCount() : 0);   // what the chip and the collapsed tab count: prompts + recent asks
   function ensure() {
@@ -36,6 +36,9 @@
     const settling = Date.now() - changedAt < 1000;
     const ae = document.activeElement, keepRid = ae && ae.classList && ae.classList.contains("ap-reply-in") && ae.dataset ? ae.dataset.rid : "", keepSel = keepRid ? [ae.selectionStart, ae.selectionEnd] : null;   // typing must survive a repaint (critic S6)
     const aeTab = ae && ae.closest && ae.closest(".tt-pane") ? ae : null;   // v1.156.0 typing in a tab's search box survives a repaint of the frame around it
+    // v1.195.2: the list is rebuilt on every repaint, so remember where the owner was (scroll offset + focused answer button) and put both back after
+    const oldList = b.querySelector(".ap-list"); if (oldList) listScroll = oldList.scrollTop;
+    const focus = window.ThyraAsks ? window.ThyraAsks.captureFocus(b) : null;
     b.textContent = "";
     const act = items.filter((i) => i.answerable);
     if (WIN) document.body.dataset.collapsed = collapsed ? "1" : "";
@@ -82,6 +85,7 @@
     if (WIN && !list.children.length) list.append(el("div", "ap-empty", "Nothing waiting"));
     if (WIN && tabs) b.append(list, foot, el("div", "ap-note", STR.note)); else b.append(head, list, foot, el("div", "ap-note", STR.note));
     b.classList.remove("hidden");
+    if (window.ThyraAsks) window.ThyraAsks.restore(b.querySelector(".ap-list"), listScroll, b, focus);
     if (keepRid) { const again = Array.from(b.querySelectorAll(".ap-reply-in")).find((x) => x.dataset.rid === keepRid); if (again && !again.disabled) { again.focus(); try { again.setSelectionRange(keepSel[0], keepSel[1]); } catch (e) { /* not selectable */ } } }
   }
   async function decide(list, answer, via) {

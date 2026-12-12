@@ -30,7 +30,6 @@ const api = require("../src/tasklist/main-tasklist").init({
   ipcMain: { handle: (c, f) => { h[c] = f; } }, getMainWindow: () => win,
   cfg: (k) => (k === "sharedReports" ? reports : k === "pythonExe" ? py : k === "tasksTool" ? tool : null),
   run: async (args) => { const r = sh(args); return r.status === 0 ? { ok: true, out: r.stdout } : { ok: false, reason: "failed" }; },
-  now: () => new Date().toISOString(),
   watch: (d, o, cb) => { watchCb = cb; return { close() {}, on() {} }; },
 });
 

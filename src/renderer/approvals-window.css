@@ -20,8 +20,6 @@ html, body { margin: 0; height: 100%; background: #fff8f4; color: #3b1c10; font:
 #approvals-popup .ap-note { display: none; }
 #approvals-popup .ap-empty { padding: 18px 8px; text-align: center; opacity: .7; font-size: 14px; }
 #approvals-popup .ap-sec { font-weight: 700; margin: 8px 0 2px; padding-top: 6px; border-top: 2px solid #c96442; }
-#approvals-popup .ap-q { font-size: 12px; margin: 2px 0 3px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; cursor: pointer; }
-#approvals-popup .ap-q.ap-open { display: block; -webkit-line-clamp: unset; }
 #approvals-popup .ap-qbtn { background: #fff; color: #3b1c10; border-color: #c96442; }
 #approvals-popup .ap-done { font-size: 11px; color: #2e7d32; padding: 3px 0; }
 #approvals-popup .ap-older { margin: 6px 0; background: none; color: inherit; border-color: #d9b8a8; font-size: 11px; }
@@ -118,4 +116,41 @@ body[data-collapsed="1"] .ap-head { border-bottom: 0; padding: 3px 6px; flex-wra
 #approvals-popup, #approvals-popup * { user-select: text; -webkit-user-select: text; }
 #approvals-popup button, #approvals-popup .ap-head { user-select: none; -webkit-user-select: none; }
 
-#approvals-popup .ap-ask .ap-num { font-size: 11px; opacity: .8; margin-inline-start: 6px; font-variant-numeric: tabular-nums; user-select: all; flex: 0 0 auto; }
+#approvals-popup .ap-ask .ap-num { font-size: 17px; opacity: 1; margin-inline-start: 6px; font-variant-numeric: tabular-nums; user-select: all; flex: 0 0 auto; }
+
+/* v1.195.0 THYRA redesign (spec v3, look A): full question text, option bands, green recommended button, card number, agent filter */
+#approvals-popup .ap-q { font-size: 14px; line-height: 1.4; margin: 6px 0 4px; overflow: visible; display: block; white-space: pre-line; word-break: normal; overflow-wrap: anywhere; cursor: text; }
+#approvals-popup .ap-q .ap-intro, #approvals-popup .ap-q .ap-tail { margin: 0 0 8px; white-space: pre-line; }
+#approvals-popup .ap-q .ap-tail { margin: 8px 0 0; }
+#approvals-popup .ap-items { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+#approvals-popup .ap-it { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; min-width: 0; background: #fff1ea; border-left: 4px solid #c96442; border-radius: 8px; padding: 6px 10px; font-size: 14px; line-height: 1.35; }
+#approvals-popup .ap-it .ap-k { flex: none; min-width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; background: #8f3d22; color: #fff; }
+#approvals-popup .ap-it .ap-t { min-width: 0; overflow-wrap: anywhere; }
+#approvals-popup .ap-ctx { font-size: 13px; color: #6b4a3d; margin: 0 0 8px; overflow-wrap: anywhere; white-space: pre-line; }
+#approvals-popup .ap-ask .ap-top { flex-wrap: wrap; gap: 8px; }
+#approvals-popup .ap-ask button.ap-num { font: 700 17px/1 ui-monospace, Consolas, monospace; letter-spacing: .02em; color: #8f3d22; background: #fff1ea; border: 1px solid #c96442; border-radius: 8px; padding: 6px 8px; cursor: pointer; opacity: 1; margin: 0; user-select: none; }
+#approvals-popup .ap-ask .ap-name { overflow: visible; white-space: normal; overflow-wrap: anywhere; flex: 0 1 auto; }
+#approvals-popup .ap-blocks { font-size: 13px; font-weight: 700; color: #9a3412; border: 1px solid currentColor; border-radius: 6px; padding: 1px 6px; }
+#approvals-popup .ap-answers { display: flex; flex-direction: column; gap: 5px; width: 100%; margin-top: 2px; }
+#approvals-popup .ap-answers .ap-qbtn { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-height: 36px; padding: 3px 10px; border-radius: 8px; border: 1px solid #c96442; background: #fff; color: #3b1c10; font-size: 13px; line-height: 1.3; font-weight: 600; text-align: start; }
+#approvals-popup .ap-answers .ap-qbtn .ap-ql { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#approvals-popup .ap-answers .ap-qbtn.ap-rec { background: #17703f; border-color: #17703f; color: #fff; }
+#approvals-popup .ap-recword { flex: none; font-size: 11px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; border: 1px solid currentColor; border-radius: 6px; padding: 1px 6px; }
+#approvals-popup .ap-sec2 { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 5px; }
+#approvals-popup .ap-sec2 .ap-talk { min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1px solid #d9b8a8; background: #f3e3da; color: #3b1c10; font-size: 13px; }
+#approvals-popup .ap-sec2 .ap-dismiss { min-height: 36px; margin-left: auto; font-size: 12px; padding: 4px 10px; border-radius: 8px; }
+#approvals-popup .ap-send { min-height: 36px; padding: 4px 14px; font-size: 13px; font-weight: 700; background: #a94f30; border-color: #a94f30; color: #fff; }
+#approvals-popup .ap-keep { min-height: 36px; font-size: 12px; }
+#approvals-popup .ap-reply-in { font-size: 14px; padding: 7px 10px; }
+#approvals-popup .ap-filter { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; margin: 6px 0 4px; padding-bottom: 4px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+#approvals-popup .ap-filter .ap-chip { flex: none; scroll-snap-align: start; white-space: nowrap; }
+@media (min-width: 900px) { #approvals-popup .ap-filter { flex-wrap: wrap; max-height: 92px; overflow-y: auto; -webkit-mask-image: none; mask-image: none; } }
+#approvals-popup button.ap-chip { font-size: 13px; font-weight: 600; color: #3b1c10; background: #f3e3da; border: 1px solid #d9b8a8; border-radius: 999px; padding: 7px 12px; min-height: 36px; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+#approvals-popup button.ap-chip .ap-chip-c { font-weight: 400; color: #6b4a3d; }
+#approvals-popup button.ap-chip[aria-pressed="true"] { background: #3b1c10; color: #fff; border-color: #3b1c10; }
+#approvals-popup button.ap-chip[aria-pressed="true"] .ap-chip-c { color: inherit; opacity: .85; }
+#approvals-popup button.ap-chip[aria-pressed="true"]::before { content: "\2713"; font-weight: 700; }
+#approvals-popup button:focus-visible { outline: 3px solid #c96442; outline-offset: 2px; }
+@media (min-width: 900px) { #approvals-popup .ap-answers { flex-direction: row; flex-wrap: wrap; } #approvals-popup .ap-answers .ap-qbtn { flex: 1 1 180px; } }
+#approvals-popup .ap-deftag { display: inline-block; font-size: 11px; font-weight: 700; color: #6b4a3d; border: 1px solid #6b4a3d; border-radius: 6px; padding: 0 6px; margin-inline-start: 4px; vertical-align: middle; }
+@media (max-width: 480px) { #approvals-popup .ap-it { gap: 7px; padding: 6px 8px; } #approvals-popup .ap-it .ap-k { min-width: 22px; width: 22px; } }

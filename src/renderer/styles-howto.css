@@ -1,0 +1,11 @@
+.howto-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.howto-count { opacity: .8; font-size: 12px; }
+.howto-search { flex: 1; min-width: 180px; }
+.howto-topics { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.howto-card { display: block; }
+.howto-title { all: unset; cursor: pointer; font-weight: 600; display: block; }
+.howto-title:focus-visible { outline: 2px solid currentColor; }
+.howto-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; margin-top: 4px; }
+.howto-label { font-size: 11px; opacity: .7; margin-top: 8px; text-transform: uppercase; }
+.howto-text { white-space: pre-wrap; }
+.howto-steps { white-space: pre-wrap; word-break: break-word; margin: 2px 0 0; font: inherit; }

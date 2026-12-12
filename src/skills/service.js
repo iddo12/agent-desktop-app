@@ -10,6 +10,7 @@
 "use strict";
 const fsp = require("fs").promises;
 const path = require("path");
+const { isSyncConflictCopy } = require("../syncConflict");
 
 const WEEK_RE = /^\d{4}-W\d{2}$/;
 const MAX_FILE_BYTES = 512 * 1024, MAX_AGENT_FILES = 60, MAX_ITEMS = 60, MAX_SOURCES = 400, MAX_ADOPTED = 40, MAX_WEEKS = 26;
@@ -120,7 +121,7 @@ function createService(o) {
   async function loadFound(week) {
     const dir = path.join(researchDir, week);
     const hr = await readJson(path.join(researchDir, "dispatch.json")), handoffs = hr.json && typeof hr.json === "object" ? hr.json : {};
-    const names = (await listDir(dir)).filter((e) => e.isFile() && /^skills_.+\.json$/i.test(e.name) && !/\.bak/i.test(e.name)).map((e) => e.name).sort();
+    const names = (await listDir(dir)).filter((e) => e.isFile() && /^skills_.+\.json$/i.test(e.name) && !/\.bak/i.test(e.name) && !isSyncConflictCopy(e.name)).map((e) => e.name).sort();
     let skipped = 0;
     const agents = [];
     for (const n of names.slice(0, MAX_AGENT_FILES)) {
