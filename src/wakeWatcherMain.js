@@ -207,4 +207,4 @@ function create(deps) {
   return { start, stop, tick, mem, _isRunning: () => running };
 }
 
-module.exports = { create, MAX_MARKER_BYTES };
+module.exports = { create, MAX_MARKER_BYTES, SWEEP_MS };
