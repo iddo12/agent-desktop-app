@@ -4666,10 +4666,13 @@ async function recoverStuckSession(agentPath, session, recoveryCount) {
   }
 }
 
+const yieldToUi = () => new Promise((r) => setImmediate(r));
 async function checkForStuckTurns() {
   try { await stuckEsc.tick(); } catch (e) { logStuckWatchdog(`stuckEsc.tick error: ${e.message}`); }
   stallWatch.mark("checkForStuckTurns loop");
   for (const [agentPath, session] of ptySessions) {
+    await yieldToUi(); // v1.197.3: each agent reads its files synchronously; let the window answer in between
+    if (session && ptySessions.get(agentPath) !== session) continue; // replaced while we waited
     if (!session || session.starting || !session.proc) continue; // nothing real to check yet
     { const ah = stuckEscalation.approvalHolds(agentPath, approvalPending, Date.now(), promptLikelyOpen(agentPath)); // v1.155.11: waiting on a permission prompt (the Approvals pop-up owns it), not frozen: a restart would only lose the prompt
       if (ah.hold) { session.stuckWatch = null; continue; }
@@ -4957,6 +4960,8 @@ function resumeHeldElsewhere(agentPath, session, tracking) {
 
 async function checkForHaltedTurns() {
   for (const [agentPath, session] of ptySessions) {
+    await yieldToUi(); // v1.197.3: each agent reads its files synchronously; let the window answer in between
+    if (session && ptySessions.get(agentPath) !== session) continue; // replaced while we waited
     if (!session || session.starting || !session.proc) continue;
 
     let activity;
@@ -5939,7 +5944,7 @@ ipcMain.handle("terminal-blank-check", async (event, { agentPath, blank }) => {
   } catch (e) { return "error"; }
 });
 ipcMain.handle("agent-dialog-open", (event, { agentPath }) => promptLikelyOpen(agentPath)); // v1.65.0: mid-turn send must not type into a permission prompt
-ipcMain.handle("get-agent-overview", () => overview.getAgentOverview(require("./hiddenAgents").mark(listAgents({ noAvatar: true }), hiddenAgentsValue()), sessionCwdPath, dialogOpenFor));   // v1.140.0 hidden flag
+ipcMain.handle("get-agent-overview", () => overview.getAgentOverviewYielding(require("./hiddenAgents").mark(listAgents({ noAvatar: true }), hiddenAgentsValue()), sessionCwdPath, dialogOpenFor));   // v1.140.0 hidden flag
 // ARGUS / the Bridge (v1.39.0) - see argus-data.js. The workspace root, not
 // AGENTS_ROOT: in the sandbox the agents are fixtures but the report files are
 // real, and they are only ever read here.

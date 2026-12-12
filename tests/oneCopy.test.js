@@ -290,7 +290,7 @@ t("an automatic resume waits while the agent is live elsewhere and is neither ma
     serverRetryBudget: new Map(), logStuckWatchdog: () => {}, notifyHalt: () => {}, SERVER_ERROR_MAX_HALT_AGE_MS: 7200000, SERVER_ERROR_RETRY_DELAY_MS: 0,
     SERVER_ERROR_MAX_RETRIES: 3, SERVER_ERROR_RETRY_WINDOW_MS: 1800000, RATE_LIMIT_AUTO_CONTINUE_BUFFER_MS: 0, mainWindow: null,
     takeServerRetryBudget: () => { budget.push(1); return budget.length; }, retryAfterServerError: () => retried.push(1), autoContinueSession: () => resumed.push(1),
-    foreignOwnerNow: () => (elsewhere ? { pid: 1 } : null),
+    foreignOwnerNow: () => (elsewhere ? { pid: 1 } : null), yieldToUi: async () => {},
   }, "checkForHaltedTurns");
   for (const h of [{ kind: "server_error", timestamp: new Date().toISOString() }, { kind: "rate_limit", timestamp: new Date().toISOString(), resetsAt: Date.now() - 1000 }]) {
     halt = h; elsewhere = true;
