@@ -145,19 +145,20 @@ function breakInWord(card, p, maxRow, prefix, prevLen) {
   if (prefix && e === card.length) return true;
   return e - s > maxRow;
 }
-function rowsFit(rows, card, prefix) {
+function rowsFit(rows, card, prefix, why) {
+  const no = (r, p) => { if (why) { why.row = r; why.at = p; } return false; };
   let p = 0;
   const maxRow = Math.max(0, ...rows.map((x) => x.length));
   for (let r = 0; r < rows.length; r++) {
     if (r > 0 && card[p] === " ") p++;                   // a row break may stand for the one space the card has there
-    else if (r > 0 && rows.extra && rows.extra[r] && !(prefix && p >= card.length)) return false;   // the screen drew a space at the start of this row; the card has none (a cut card that ended at the break has nothing left to check: QA LOW-4)
-    else if (r > 0 && p > 0 && p < card.length && !breakInWord(card, p, maxRow, prefix, rows[r - 1].length)) return false;
+    else if (r > 0 && rows.extra && rows.extra[r] && !(prefix && p >= card.length)) return no(r, p);   // the screen drew a space at the start of this row; the card has none (a cut card that ended at the break has nothing left to check: QA LOW-4)
+    else if (r > 0 && p > 0 && p < card.length && !breakInWord(card, p, maxRow, prefix, rows[r - 1].length)) return no(r, p);
     if (prefix && p >= card.length) return true;
     const row = rows[r];
     if (card.startsWith(row, p)) { p += row.length; continue; }
-    return prefix && row.startsWith(card.slice(p));      // a cut card may end inside a row
+    return (prefix && row.startsWith(card.slice(p))) || no(r, p);   // a cut card may end inside a row
   }
-  return p === card.length;
+  return p === card.length || no(rows.length, p);
 }
 function exactFit(l, i, needs, longText) {
   // only "approve Tool: argument" cards carry the whole argument; a name-only card ("approve Agent", "approve Entering worktree") is a prefix by design
@@ -172,6 +173,23 @@ function exactFit(l, i, needs, longText) {
   const rows = frameRows(longText, l, i);
   return rows !== null && rowsFit(rows, ws1(wantedText(needs)), cut);
 }
+// v1.197.1: WHY a framed card did not fit, numbers and yes/no only (never prompt text): is it the text compare (blockEq, first
+// differing position) or the row-break rule (failing row, card position, row widths)? Added after two unexplained exactFit=false refusals.
+function fitWhy(l, i, needs, longText) {
+  const block = i >= 0 ? frameAround(l, i) : null;
+  if (block === null) return "";
+  const card = norm(wantedText(needs)).toLowerCase(), cut = String(needs || "").length >= CLIP;
+  let d = 0;
+  while (d < card.length && d < block.length && card[d] === block[d]) d++;
+  const eq = cut ? block.startsWith(card) : block === card;
+  let out = " cardLen=" + card.length + " blockLen=" + block.length + " blockEq=" + eq + " diffAt=" + (eq ? -1 : d);
+  const rows = frameRows(longText, l, i);
+  if (rows === null) return out + " rows=none";
+  const why = { row: -1, at: -1 };
+  rowsFit(rows, ws1(wantedText(needs)), cut, why);
+  return out + " failRow=" + why.row + " failAt=" + why.at + " rowWidths=" + rows.slice(0, 12).map((x) => x.length).join(",") + " indented=" + rows.extra.slice(0, 12).map(Number).join("");
+}
+
 // the whole promptLikelyOpen decision, pure so it is testable: o = { dialogOpen, shortWaiting, pending, long }
 function likelyOpen(o) {
   if (o.dialogOpen || o.shortWaiting) return true;
@@ -183,7 +201,7 @@ function shape(longText, needs) {
   const want = norm(wantedText(needs)).slice(0, 120).toLowerCase(), l = screenNorm(longText).toLowerCase();
   const i = want.length >= 3 ? l.lastIndexOf(want) : -1, w = l.lastIndexOf("esctointerrupt");
   const seg = i < 0 ? "" : l.slice(i + want.length), c = (m) => seg.split(m).length - 1;
-  return "nameAt=" + i + " lastInterruptAt=" + w + " nameAfterInterrupt=" + (i > w) + " footersAfterName=" + c("esctocancel") + " dialogsAfterName=" + (c("doyouwanttoproceed") + c("entertoconfirm")) + " onlyRepaints=" + (i >= 0 && onlyRepaints(seg)) + " framed=" + (i >= 0 && frameAround(l, i) !== null) + " exactFit=" + (i >= 0 && exactFit(l, i, needs, longText));
+  return "nameAt=" + i + " lastInterruptAt=" + w + " nameAfterInterrupt=" + (i > w) + " footersAfterName=" + c("esctocancel") + " dialogsAfterName=" + (c("doyouwanttoproceed") + c("entertoconfirm")) + " onlyRepaints=" + (i >= 0 && onlyRepaints(seg)) + " framed=" + (i >= 0 && frameAround(l, i) !== null) + " exactFit=" + (i >= 0 && exactFit(l, i, needs, longText)) + fitWhy(l, i, needs, longText);
 }
 
 module.exports = { shape, wantedText, appendLong, longPromptOpen, commandOnScreen, openPromptFor, likelyOpen, diagnose, LONG_KEEP, squash };
