@@ -313,3 +313,15 @@ console.log("approvalScreen: v1.194.10 leading break-space (CLI 2.1.341) cases o
   assert.ok(forged > 0);
 }
 console.log("approvalScreen: v1.194.10 cut card ending at a row break (QA LOW-4) cases ok");
+// v1.197.1: the refusal log says WHY a framed card did not fit (text compare or row break), numbers only
+{
+  const R = "╌".repeat(40), dlg = (rows) => A.appendLong("", "\r\n Bash command\r\n" + R + "\r\n" + rows.map((x) => " │ " + x).join("\r\n") + "\r\n" + R + "\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n Esc to cancel\r\n");
+  const L = dlg(["cd /tmp && mv alpha.png beta.old"]);
+  assert.ok(/blockEq=true diffAt=-1 failRow=-1/.test(A.shape(L, "approve Bash: cd /tmp && mv alpha.png beta.old")), "a fitting card");
+  assert.ok(/blockEq=false diffAt=\d+/.test(A.shape(L, "approve Bash: cd /tmp && mv alpha.png")), "text differs: says where");
+  const W = dlg(["rm -rf .", "/build"]), why = A.shape(W, "approve Bash: rm -rf ./build");
+  assert.strictEqual(A.openPromptFor(W, "approve Bash: rm -rf ./build"), false);
+  assert.ok(/blockEq=true diffAt=-1 failRow=1 failAt=8 rowWidths=8,6 indented=00/.test(why), "row break: says which row: " + why);
+  assert.ok(!/build|alpha|tmp/.test(why + A.shape(L, "approve Bash: cd /tmp && mv alpha.png")), "no prompt text in the log line");
+}
+console.log("approvalScreen: v1.197.1 refusal-reason numbers ok");
