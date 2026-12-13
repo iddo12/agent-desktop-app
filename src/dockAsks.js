@@ -215,7 +215,11 @@ function undoClearedOnce(dir, id, now) {
 // v1.197.5: the hidden launcher's arguments for "open a PowerShell window with this command typed, not run" (command already passed cleanCommand).
 function shellLauncherArgs(command, admin) {
   const b64cmd = Buffer.from(command, "utf8").toString("base64");
-  const inner = "Import-Module PSReadLine; Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action { [Microsoft.PowerShell.PSConsoleReadLine]::Insert([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64cmd + "'))) } | Out-Null";
+  // v1.197.8: Windows' screen-reader flag (registry Blind Access\On, the same switch as SPI_GETSCREENREADER) makes PowerShell start with PSReadLine OFF; importing it by hand does not hook the prompt and Insert does NOT throw: it just types ^@ (seen 13 Dec). So the flag is checked first.
+  // Fallback = command on the clipboard + one line telling him to paste; the command is never run either way.
+  const fb = (v) => "Set-Clipboard -Value " + v + "; Write-Host 'Command copied. Press Ctrl+V, then Enter.'";   // the OnIdle action runs in its own scope: it gets the command as $Event.MessageData
+  const inner = "$c = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64cmd + "')); $sr = $false; try { $sr = ((Get-ItemProperty -Path 'HKCU:\\Control Panel\\Accessibility\\Blind Access' -Name On -ErrorAction Stop).On -eq 1) } catch { $sr = $false }; $m = $null; if (-not $sr) { try { Import-Module PSReadLine -ErrorAction Stop; $m = Get-Module PSReadLine } catch { $m = $null } }; " +
+    "if ($m) { Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -MessageData $c -Action { try { [Microsoft.PowerShell.PSConsoleReadLine]::Insert($Event.MessageData) } catch { " + fb("$Event.MessageData") + " } } | Out-Null } else { " + fb("$c") + " }";
   const enc = Buffer.from(inner, "utf16le").toString("base64");
   const launcher = "try { Start-Process powershell -ArgumentList '-NoExit','-NoProfile','-EncodedCommand','" + enc + "'" + (admin ? " -Verb RunAs" : "") + " -ErrorAction Stop } catch { exit 1 }";   // exit 1 = UAC refused / window not opened
   return ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(launcher, "utf16le").toString("base64")];

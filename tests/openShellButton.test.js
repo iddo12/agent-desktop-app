@@ -14,6 +14,12 @@ for (const admin of [false, true]) {
   ok(Buffer.from(b64, "base64").toString("utf8") === cmd, "command round-trips exactly");
   ok(inner.indexOf("Get-Date") < 0 && launcher.indexOf("Get-Date") < 0 && a.join(" ").indexOf("Get-Date") < 0, "the command text never appears in clear in any argument");
   ok(/PSConsoleReadLine\]::Insert\(/.test(inner) && !/Invoke-Expression|\biex\b|AcceptLine/i.test(inner), "inserts only, never executes");
+  // 1.197.8: screen-reader PC (PSReadLine off): clipboard fallback, the command still never runs
+  ok(inner.includes("Get-Module PSReadLine") && /catch \{ Set-Clipboard/.test(inner), "checks PSReadLine is usable; Insert failure falls back to the clipboard");
+  ok((inner.match(/Command copied\. Press Ctrl\+V, then Enter\./g) || []).length === 2, "fallback line printed on both fallback paths (no module / Insert fails)");
+  ok(/if \(\$m\) \{ Register-EngineEvent/.test(inner) && /\} else \{ Set-Clipboard -Value \$c;/.test(inner), "no PSReadLine -> clipboard at once");
+  ok(/Blind Access/.test(inner) && /if \(-not \$sr\) \{ try \{ Import-Module PSReadLine/.test(inner), "screen-reader flag is read first; PSReadLine is not even imported when it is on (Insert would type ^@ and not throw)");
+  ok(!/Start-Process|Invoke-Command|&\s*\$c|\.\s*\$c|Invoke-Expression|\biex\b/.test(inner), "fallback never executes the command");
 }
 const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
 const h = main.slice(main.indexOf('ipcMain.handle("dock-ask-open-shell"'), main.indexOf("function saveApprovalsState"));
