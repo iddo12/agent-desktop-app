@@ -3835,6 +3835,7 @@ ipcMain.handle("dock-ask-open-shell", (event, req) => new Promise((resolve) => {
     const admin = cur.shell === "admin";
     // QA 13 Dec: what he SEES must be what opens: the renderer sends the command and shell it shows; the card changed since = refuse (never open a different one).
     if (!req || req.command !== c.command || (req.shell === "admin") !== admin) return done({ ok: false, error: "the card changed: look at it again" });
+    if (!dockAsks.typedCommand(c.command)) return done({ ok: false, error: "several lines: use Copy" });
     lastShellOpenMs = now;
     const child = spawn("powershell.exe", dockAsks.shellLauncherArgs(c.command, admin), { stdio: "ignore", windowsHide: true });   // NOT detached: a detached (no-console) launcher never opened the window (tested 13 Dec)
     const timer = setTimeout(() => done({ ok: true, admin, pending: true }), 120000);

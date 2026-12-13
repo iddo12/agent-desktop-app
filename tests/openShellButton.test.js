@@ -18,8 +18,8 @@ for (const admin of [false, true]) {
   ok(!/PSConsoleReadLine|Import-Module PSReadLine|Blind Access/.test(inner), "independent of PSReadLine and of the screen-reader flag");
   ok(/\.D = 1;/.test(inner) && /\.D = 0;/.test(inner) && /\.C = s\[i\]/.test(inner) && /s\.Length \* 2/.test(inner), "one key-down and one key-up record per character, unicode char field");
   ok(!/\.K = |\.S = |\.L = |0x0D|0x0d|VK_RETURN|\\r|\\n|AcceptLine|SendKeys|SendWait/.test(inner.replace(/-split '\\r\?\\n'/, "")), "no Enter / virtual-key / newline is ever injected");
-  const inner2 = decode(decode(da.shellLauncherArgs("a\nb", admin).slice(-1)[0]).match(/'-EncodedCommand','([^']+)'/)[1]);
-  ok(da.flattenCommand("a\nb").text === "a; b" && /2 lines joined with ;/.test(inner2), "multi-line command is joined with '; ' (a newline would run it) and the window says so");
+  let refused = false; try { da.shellLauncherArgs("a\nb", admin); } catch (e) { refused = /use Copy/.test(e.message); }
+  ok(refused && da.typedCommand("a\nb") === "", "a multi-line command is refused, never rewritten");
   ok(inner.indexOf('$c -replace \'[\\x00-\\x1F\\x7F-\\x9F\\u2028\\u2029]\',\' \'') >= 0 || inner.indexOf("$c -replace '[\\x00-\\x1F\\x7F-\\x9F\\u2028\\u2029]',' '") >= 0, "layer 2: the inner script re-sanitises the decoded text");
   ok(/char\.IsControl\(c\)/.test(inner) && /0x2028/.test(inner) && /0x2029/.test(inner) && /throw new ArgumentException/.test(inner), "layer 3: the C# Type() throws on a control char");
   ok(/finally \{ Remove-Variable AdTypedCmd, c -Scope Global/.test(inner), "the typed-text variables are removed after typing or fallback");
@@ -43,20 +43,21 @@ ok([css, css2].every((c) => /.ap-cmd-head { flex-wrap: wrap/.test(c) && /.ap-cmd
 const innerOf = (cmd, admin) => { const a = da.shellLauncherArgs(cmd, !!admin); const l = decode(a[a.length - 1]); return decode(l.match(/'-EncodedCommand','([^']+)'/)[1]); };
 const typedOf = (cmd) => { const i = innerOf(cmd); return Buffer.from(i.match(/FromBase64String\('([^']*)'\)/)[1], "base64").toString("utf8"); };
 const BAD = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/;
-for (const [name, ch] of [["CR", "\r"], ["LF", "\n"], ["CRLF", "\r\n"], ["Ctrl-C", "\x03"], ["ESC", "\x1b"], ["NUL", "\x00"], ["NEL", "\x85"], ["LS", "\u2028"], ["PS", "\u2029"], ["TAB", "\t"], ["DEL", "\x7f"], ["BEL", "\x07"], ["Ctrl-Z", "\x1a"]]) {
+for (const [name, ch] of [["CR", "\r"], ["LF", "\n"], ["CRLF", "\r\n"], ["NEL", "\x85"], ["LS", "\u2028"], ["PS", "\u2029"]]) {
+  const cmd = "Write-Output safe-1" + ch + "Write-Output CANARY-RUN";
+  ok(da.typedCommand(cmd) === "", name + ": a second line is refused");
+}
+for (const [name, ch] of [["Ctrl-C", "\x03"], ["ESC", "\x1b"], ["NUL", "\x00"], ["TAB", "\t"], ["DEL", "\x7f"], ["BEL", "\x07"], ["Ctrl-Z", "\x1a"]]) {
   const cmd = "Write-Output safe-1" + ch + "Write-Output CANARY-RUN";
   const t = typedOf(cmd);
   ok(!BAD.test(t), name + ": no control character reaches the typed text");
-  ok(t.indexOf("safe-1") >= 0 && t.indexOf("CANARY-RUN") >= 0, name + ": the visible text is still there");
-  ok(da.flattenCommand(cmd).text === t, name + ": base64 payload equals the flattened text");
+  ok(da.typedCommand(cmd) === t, name + ": base64 payload equals the typed text");
   ok(innerOf(cmd).indexOf("CANARY-RUN") < 0, name + ": still no clear text in the script");
 }
-ok(typedOf("a\x03b\x1bc\x00d\x85e\u2028f\tg") === "a b c d e f g", "every control char becomes exactly one space");
-ok(typedOf("one\r\ntwo\rthree\nfour") === "one; two; three; four", "CRLF, lone CR and LF all join with '; '");
-ok(typedOf("Get-Date\n# a comment\nGet-Item x") === "Get-Date; Get-Item x", "pure-comment lines are dropped from the join");
-ok(typedOf("# only a comment") === "", "only comments -> empty (the typer falls back / types nothing)");
-ok(typedOf("Get-ChildItem `\n  -Recurse `\n  -Force") === "Get-ChildItem -Recurse -Force", "a trailing backtick is removed and the next line continues with a space, no backtick-semicolon");
-ok(typedOf("Get-Date # trailing comment\nGet-Item x") === "Get-Date # trailing comment; Get-Item x", "a trailing comment on a code line is left alone (the user sees it)");
-ok(!/`; /.test(typedOf("a `\nb")), "no backtick-semicolon is ever produced");
+ok(typedOf("a\x03b\x1bc\x00d\tg") === "a b c d g", "every control char becomes exactly one space");
+ok(typedOf("Get-Date\n") === "Get-Date" && typedOf("Get-Date\r\n  ") === "Get-Date", "a trailing newline is dropped, not treated as a second line");
+ok(da.typedCommand("Get-Date\n# a comment\nGet-Item x") === "" && da.typedCommand("Get-ChildItem `\n  -Force") === "", "comment lines and backtick continuations are not rewritten: refused");
+ok(typedOf("# only a comment") === "# only a comment", "a single comment line is typed exactly as shown");
 ok(typedOf("echo hi") === "echo hi" && typedOf("Get-Date; Write-Host 'a \"b\"'") === "Get-Date; Write-Host 'a \"b\"'", "clean single-line commands are unchanged");
+ok(h.includes("dockAsks.typedCommand(c.command)"), "handler refuses a multi-line command before launching anything");
 console.log("openShellButton: " + n + " checks passed");
