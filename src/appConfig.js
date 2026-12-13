@@ -36,6 +36,8 @@ const KEYS = {
   workDir: { kind: "folder", autoCreate: true, label: "Big and throwaway files folder", derive: (c) => c.userSub("work") },
   exchangeDir: { kind: "folder", label: "Fleet mailbox (Exchange) folder", derive: () => null },
   usageNowFile: { kind: "file", label: "Usage file (usage_now.json)", derive: () => null },
+  // My Secrets pane: the vault's command line tool. Agent Desktop only asks it for the list of names, the lock state, and to open its own window.
+  secretsTool: { kind: "file", exec: true, exts: [".py"], label: "My Secrets tool (kleis.py)", derive: (c) => { const r = c.get("roleSecurity"); return r && !r.endsWith("*") ? c.sub("agentsRoot", r, "Tools", "KLEIS", "kleis.py") : null; } },
   tasksTool: { kind: "file", exec: true, exts: [".py"], label: "tasks.py", derive: (c) => c.sub("sharedTools", "tasks", "tasks.py") },
   registryTool: { kind: "file", exec: true, exts: [".py"], label: "registry.py", derive: (c) => c.sub("sharedTools", "registry.py") },
   pcHealthScript: { kind: "file", exec: true, exts: [".py"], label: "pc_health.py", derive: (c) => c.sub("sharedTools", "pc_health", "pc_health.py") },
