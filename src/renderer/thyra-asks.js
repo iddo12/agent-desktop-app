@@ -77,7 +77,7 @@
     var api = opts.api, el = opts.el, fmt = opts.fmt, onChange = opts.onChange || function () {}, clock = opts.now || Date.now, later = opts.later || setTimeout;
     var rows = [], showOlder = false, changedAt = 0, lastKey = "", busy = {}, done = [], filterAgent = "", errors = {}, drafts = {}, cleared = [], showMaybe = false, showCleared = false;
 
-    function keyOf() { return rows.map(function (r) { return r.id + "|" + (r.seq || 0) + "|" + (r.recommend || "") + "|" + (r.blocks ? 1 : 0) + (r.blocksAgent || "") + "|" + (r.older ? 1 : 0) + "|" + (r.maybeAnswered ? 1 : 0) + "|" + (r.kind || "ask") + "|" + (r.quick || []).join("\u0001"); }).join("\n") + "#" + cleared.map(function (c) { return c.id; }).join(","); }
+    function keyOf() { return rows.map(function (r) { return r.id + "|" + (r.seq || 0) + "|" + (r.recommend || "") + "|" + (r.blocks ? 1 : 0) + (r.blocksAgent || "") + "|" + (r.command || "") + (r.shell || "") + (r.commandBad ? 1 : 0) + "|" + (r.older ? 1 : 0) + "|" + (r.maybeAnswered ? 1 : 0) + "|" + (r.kind || "ask") + "|" + (r.quick || []).join("\u0001"); }).join("\n") + "#" + cleared.map(function (c) { return c.id; }).join(","); }
     function recent() { return rows.filter(function (r) { return !r.older; }); }
     function older() { return rows.filter(function (r) { return r.older; }); }
     function maybe() { return []; }   // hint only: such rows stay in the main list

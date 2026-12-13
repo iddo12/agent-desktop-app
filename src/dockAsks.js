@@ -64,7 +64,7 @@ function readOne(dir, id) {
 // Anything else (bidi controls, zero-width, C0/C1 controls, non-ASCII look-alikes) => no box, and the card says why (security review 2026-12-13).
 function cleanCommand(cmd, shell) {
   if (typeof cmd !== "string" || !cmd.trim() || (shell !== "ps" && shell !== "admin")) return { command: "", bad: false };
-  const t = cmd.replace(/\r\n/g, "\n");
+  const t = cmd.replace(/\r\n/g, "\n").replace(/\s+$/, "");   // a trailing newline would run the command the moment it is pasted (QA low 3)
   if (t.length > 2000 || /[^\x20-\x7E\n\t]/.test(t)) return { command: "", bad: true };
   return { command: t, bad: false };
 }
@@ -82,7 +82,7 @@ function buildRows(asks, now, opts) {
 }
 function recentCount(rows) { return rows.filter((r) => !r.older).length; }   // maybeAnswered is only a hint on the row (critic B2): it stays in the list and the count
 // repaint key: asks, their wording and which are older (age does not count)
-function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), r.seq, r.recommend, r.blocks ? 1 : 0, r.blocksAgent || "", (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
+function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), r.seq, r.recommend, r.blocks ? 1 : 0, r.blocksAgent || "", r.command || "", r.shell || "", r.commandBad ? 1 : 0, (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
 
 // request = { id, label, shown } as the dock drew it; current = the ask file as read just now (or null).
 function checkAnswer(request, current) {
