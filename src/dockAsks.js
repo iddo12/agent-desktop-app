@@ -60,20 +60,29 @@ function readOne(dir, id) {
 // The rows the dock draws, newest first. older = created more than 3 days ago (hidden until the owner asks for them).
 // opts.activityMs(agent) -> ms of the owner's last message to that agent (0 = none). maybeAnswered = he wrote to the agent after the ask was filed and has not said
 // "still waiting" since (ask.still_waiting): such a row leaves the main list and the count, and the sweep archives it 24 h later. stale14 = no deadline and 14+ days old.
+// A command the owner pastes into a (maybe elevated) shell must be exactly what he sees: printable ASCII plus newline/tab only, max 2000 chars.
+// Anything else (bidi controls, zero-width, C0/C1 controls, non-ASCII look-alikes) => no box, and the card says why (security review 2026-12-13).
+function cleanCommand(cmd, shell) {
+  if (typeof cmd !== "string" || !cmd.trim() || (shell !== "ps" && shell !== "admin")) return { command: "", bad: false };
+  const t = cmd.replace(/\r\n/g, "\n").replace(/\s+$/, "");   // a trailing newline would run the command the moment it is pasted (QA low 3)
+  if (t.length > 2000 || /[^\x20-\x7E\n\t]/.test(t)) return { command: "", bad: true };
+  return { command: t, bad: false };
+}
+
 function buildRows(asks, now, opts) {
   const o = opts || {};
   const rows = (asks || []).map((a) => {
     const t = createdMs(a), s = shownOf(a);
     const act = typeof o.activityMs === "function" ? (o.activityMs(s.agent) || 0) : 0, sw = Date.parse(String(a.still_waiting || "")) || 0;
     return { id: String(a.id), agent: s.agent, question: s.question, context: s.context, quick: s.quick, merav: s.merav, created: s.created, attachments: s.attachments || [], ageMs: t ? Math.max(0, now - t) : 0, older: !t || now - t > RECENT_MS, _t: t,
-      kind: "ask", seq: Number.isInteger(a.seq) && a.seq > 0 ? a.seq : 0, recommend: typeof a.recommend === "string" && s.quick.indexOf(a.recommend) >= 0 ? a.recommend : "", blocks: a.blocks === true, alsoTo: s.also_to || [], maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
+      kind: "ask", seq: Number.isInteger(a.seq) && a.seq > 0 ? a.seq : 0, recommend: typeof a.recommend === "string" && s.quick.indexOf(a.recommend) >= 0 ? a.recommend : "", blocks: a.blocks === true, blocksAgent: a.blocks === true && typeof a.blocks_agent === "string" ? a.blocks_agent.replace(/\s+/g, " ").trim().slice(0, 60) : "", command: cleanCommand(a.command, a.shell).command, commandBad: cleanCommand(a.command, a.shell).bad, shell: a.shell === "admin" ? "admin" : "ps", alsoTo: s.also_to || [], maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
   });
   rows.sort((a, b) => b._t - a._t || (a.id < b.id ? 1 : -1));
   return rows.map((r) => { delete r._t; return r; });
 }
 function recentCount(rows) { return rows.filter((r) => !r.older).length; }   // maybeAnswered is only a hint on the row (critic B2): it stays in the list and the count
 // repaint key: asks, their wording and which are older (age does not count)
-function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), r.seq, r.recommend, r.blocks ? 1 : 0, (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
+function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), r.seq, r.recommend, r.blocks ? 1 : 0, r.blocksAgent || "", r.command || "", r.shell || "", r.commandBad ? 1 : 0, (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
 
 // request = { id, label, shown } as the dock drew it; current = the ask file as read just now (or null).
 function checkAnswer(request, current) {
@@ -203,4 +212,12 @@ function undoClearedOnce(dir, id, now) {
   return { ok: true };
 }
 
-module.exports = { keepWaiting, listCleared, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };
+// v1.197.5: the hidden launcher's arguments for "open a PowerShell window with this command typed, not run" (command already passed cleanCommand).
+function shellLauncherArgs(command, admin) {
+  const b64cmd = Buffer.from(command, "utf8").toString("base64");
+  const inner = "Import-Module PSReadLine; Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action { [Microsoft.PowerShell.PSConsoleReadLine]::Insert([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64cmd + "'))) } | Out-Null";
+  const enc = Buffer.from(inner, "utf16le").toString("base64");
+  const launcher = "try { Start-Process powershell -ArgumentList '-NoExit','-NoProfile','-EncodedCommand','" + enc + "'" + (admin ? " -Verb RunAs" : "") + " -ErrorAction Stop } catch { exit 1 }";   // exit 1 = UAC refused / window not opened
+  return ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(launcher, "utf16le").toString("base64")];
+}
+module.exports = { shellLauncherArgs, cleanCommand, keepWaiting, listCleared, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };
