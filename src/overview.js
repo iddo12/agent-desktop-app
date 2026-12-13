@@ -184,10 +184,13 @@ function readTelegramTasks() {
   return out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
 }
 
-function getAgentOverview(agents, sessionCwdFor, dialogOpenFor) {
+// v1.197.3: one step per agent. The IPC handler yields between steps so the window keeps answering (stall watch 12 Dec:
+// 30 freezes, worst 2.8 s); getAgentOverview() runs the same steps in one go.
+function* overviewSteps(agents, sessionCwdFor, dialogOpenFor) {
   const telegram = readTelegramTasks();
   const now = Date.now();
-  const result = agents.map((a) => {
+  const result = [];
+  for (const a of agents) {
     const cwd = sessionCwdFor(a.path);
     let activity = { working: false, sinceMs: 0 };
     try { activity = getSessionActivity(cwd); } catch (e) { /* treat as not working */ }
@@ -216,7 +219,7 @@ function getAgentOverview(agents, sessionCwdFor, dialogOpenFor) {
     }
 
     const open = readOpenItems(a.path);
-    return {
+    result.push({
       path: a.path,
       folderName: a.folderName,
       displayName: a.displayName,
@@ -233,9 +236,24 @@ function getAgentOverview(agents, sessionCwdFor, dialogOpenFor) {
       openFile: open.file,
       openItems: open.items,
       telegram: telegram.filter((t) => t.agent === a.folderName),
-    };
-  });
+    });
+    yield;
+  }
   return { agents: result, unassigned: telegram.filter((t) => t.agent === UNASSIGNED && t.status === "pending") };
+}
+
+function getAgentOverview(agents, sessionCwdFor, dialogOpenFor) {
+  const steps = overviewSteps(agents, sessionCwdFor, dialogOpenFor);
+  let s = steps.next();
+  while (!s.done) s = steps.next();
+  return s.value;
+}
+
+async function getAgentOverviewYielding(agents, sessionCwdFor, dialogOpenFor) {
+  const steps = overviewSteps(agents, sessionCwdFor, dialogOpenFor);
+  let s = steps.next();
+  while (!s.done) { await new Promise((r) => setImmediate(r)); s = steps.next(); }
+  return s.value;
 }
 
 // Only ever called from a click on the panel's Approve buttons.
@@ -262,4 +280,4 @@ function approveTelegramTasks(ids, telegramDir, deps) {
   });
 }
 
-module.exports = { getAgentOverview, approveTelegramTasks, parseOpenNow, readOpenItems, readOpenItemsUncached };
+module.exports = { getAgentOverview, getAgentOverviewYielding, approveTelegramTasks, parseOpenNow, readOpenItems, readOpenItemsUncached };

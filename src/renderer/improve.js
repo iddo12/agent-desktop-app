@@ -174,6 +174,7 @@
     const hd = el("div", "hi-headline");
     hd.appendChild(el("p", "hi-sum", (d.generated ? "Generated " + (dt(d.generated, true) || d.generated) : "Generation time unknown") + (d.windowDays ? " · last " + d.windowDays + " days" : "") + (d.humanMessages ? " · " + d.humanMessages + " of your messages read" : "")));
     hd.appendChild(el("p", "hi-counts", n.new + " to decide · " + n.approved + " approved · " + n.applied + " applied · " + n.rejected + " rejected"));
+    hd.appendChild(el("p", "hi-counts", "A new weekly analysis is ready every Sunday at 09:00."));
     if (d.decisionsBad) hd.appendChild(el("p", "hi-bad", "The decisions file cannot be read, so earlier answers are not shown and new ones cannot be saved until it is fixed."));
     bodyEl.appendChild(hd);
     const bar = el("div", "hi-bar"); bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Filter");
