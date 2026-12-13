@@ -77,7 +77,7 @@
     var api = opts.api, el = opts.el, fmt = opts.fmt, onChange = opts.onChange || function () {}, clock = opts.now || Date.now, later = opts.later || setTimeout;
     var rows = [], showOlder = false, changedAt = 0, lastKey = "", busy = {}, done = [], filterAgent = "", errors = {}, drafts = {}, cleared = [], showMaybe = false, showCleared = false;
 
-    function keyOf() { return rows.map(function (r) { return r.id + "|" + (r.seq || 0) + "|" + (r.recommend || "") + "|" + (r.blocks ? 1 : 0) + "|" + (r.older ? 1 : 0) + "|" + (r.maybeAnswered ? 1 : 0) + "|" + (r.kind || "ask") + "|" + (r.quick || []).join("\u0001"); }).join("\n") + "#" + cleared.map(function (c) { return c.id; }).join(","); }
+    function keyOf() { return rows.map(function (r) { return r.id + "|" + (r.seq || 0) + "|" + (r.recommend || "") + "|" + (r.blocks ? 1 : 0) + (r.blocksAgent || "") + "|" + (r.older ? 1 : 0) + "|" + (r.maybeAnswered ? 1 : 0) + "|" + (r.kind || "ask") + "|" + (r.quick || []).join("\u0001"); }).join("\n") + "#" + cleared.map(function (c) { return c.id; }).join(","); }
     function recent() { return rows.filter(function (r) { return !r.older; }); }
     function older() { return rows.filter(function (r) { return r.older; }); }
     function maybe() { return []; }   // hint only: such rows stay in the main list
@@ -216,9 +216,15 @@
         var num = el("button", "ap-num", shownNo); num.type = "button"; num.title = "Card number: tap to copy, then say it in chat (" + r.id + ")";
         num.setAttribute("aria-label", "Question number " + shownNo + ", tap to copy");
         num.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { navigator.clipboard.writeText(shownNo); } catch (e) { /* no clipboard */ } });
-        top.append(num, el("span", "ap-name", r.agent)); if (r.blocks) top.append(el("span", "ap-blocks", "Blocks work")); top.append(el("span", "ap-wait", ageText(r.ageMs)));
+        top.append(num, el("span", "ap-name", r.agent)); if (r.blocks) top.append(el("span", "ap-blocks", r.blocksAgent ? "Blocking: " + r.blocksAgent : "Blocks work")); top.append(el("span", "ap-wait", ageText(r.ageMs)));
         var vw = bandView(r), q = drawQuestion(r, vw.sp); item.append(top, q);
         if (r.context) item.append(el("div", "ap-ctx", r.context));
+        if (r.command) {   // a command Iddo runs himself: code box + Copy button labelled with the shell to open (2026-12-13)
+          var cb = el("div", "ap-cmd"), cl = el("div", "ap-cmd-head"), cc = el("pre", "ap-cmd-code", r.command), cbtn = el("button", "ap-cmd-copy", "Copy");
+          cl.append(el("span", "ap-cmd-shell", r.shell === "admin" ? "Run in Administrator PowerShell" : "Run in PowerShell"), cbtn); cbtn.type = "button";
+          cbtn.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { navigator.clipboard.writeText(r.command); cbtn.textContent = "Copied"; setTimeout(function () { cbtn.textContent = "Copy"; }, 1500); } catch (e) { cbtn.textContent = "Select and copy by hand"; } });
+          cb.append(cl, cc); item.append(cb);
+        }
         if (r.alsoTo && r.alsoTo.length) item.append(el("div", "ap-wait", "Your answer goes to " + [r.agent].concat(r.alsoTo).join(", ") + "."));   // v1.193.0 multi-agent card
         if (root.AskAttach && r.attachments && r.attachments.length) item.append(root.AskAttach.render({ api: api, askId: r.id, attachments: r.attachments, el: el }));   // v1.156.0 links / thumbnails
         var btns = el("div", "ap-btns"), noChat = r.chat === false;   // v1.191.10: no chat agent = a click would go nowhere

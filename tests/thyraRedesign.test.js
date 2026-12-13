@@ -75,6 +75,20 @@ const mk = (id, over) => Object.assign({ id, agent: "Security", question: "Merge
   const calls = []; api.dockAskAnswer = async (req) => { calls.push(req.label); return { ok: true }; };
   b1[0].listeners.click({ isTrusted: true }); await new Promise((r) => setTimeout(r, 10)); eq(calls, ["Yes"]);
 
+  // ---- 13 Dec: "Blocking: <agent>" tag and a command box with a Copy button labelled with the shell ----
+  const r2 = da.buildRows([mk("20261213-100000-dddd", { seq: 286, blocks: true, blocks_agent: "  Legal   Agent ", command: "Get-Date", shell: "admin" }), mk("20261213-110000-eeee", { blocks_agent: "X", command: "Get-Date", shell: "cmd" })], NOW);
+  const by2 = (id) => r2.filter((r) => r.id.endsWith(id))[0];
+  eq([by2("dddd").blocksAgent, by2("dddd").command, by2("dddd").shell], ["Legal Agent", "Get-Date", "admin"]);
+  eq([by2("eeee").blocksAgent, by2("eeee").command], ["", ""], "no blocks flag = no tag; unknown shell = no command box");
+  ok(da.listKey([by2("dddd")]) !== da.listKey([Object.assign({}, by2("dddd"), { blocksAgent: "Other" })]), "a changed blocked agent repaints");
+  const apiC = { dockAsksList: async () => ({ ok: true, rows: [mkRow("20261213-100000-dddd", { seq: 286, blocks: true, blocksAgent: "Legal Agent", command: "Get-Date; hostname", shell: "admin" }), mkRow("20261213-110000-ffff", { command: "dir", shell: "ps" })] }), dockAskAnswer: async () => ({ ok: true }), dockAskDismiss: async () => ({ ok: true }) };
+  let clk2 = NOW; const AC = T.create({ api: apiC, el: E, fmt: String, onChange() {}, now: () => clk2, later() {} });
+  await AC.refresh(); clk2 += 2000; const pc = E("div"); AC.render(pc);
+  eq(find(pc, cls("ap-blocks"))[0].textContent, "Blocking: Legal Agent");
+  eq(find(pc, cls("ap-cmd-shell")).map((x) => x.textContent), ["Run in Administrator PowerShell", "Run in PowerShell"]);
+  eq(find(pc, cls("ap-cmd-code")).map((x) => x.textContent), ["Get-Date; hostname", "dir"]);
+  eq(find(pc, cls("ap-cmd-copy")).length, 2);
+
   // ---- filter: one chip at a time, counts, heading "(1 of 3)", survives a refresh ----
   await A.refresh(); clock += 2000; p = E("div"); A.render(p);
   const chips = find(p, cls("ap-chip")); eq(chips.map((c) => c.children[0].textContent.trim()), ["All", "Security", "SEO Agent"], "All, then agents by count");
