@@ -217,7 +217,7 @@ function shellLauncherArgs(command, admin) {
   const b64cmd = Buffer.from(command, "utf8").toString("base64");
   const inner = "Import-Module PSReadLine; Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action { [Microsoft.PowerShell.PSConsoleReadLine]::Insert([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64cmd + "'))) } | Out-Null";
   const enc = Buffer.from(inner, "utf16le").toString("base64");
-  const launcher = "Start-Process powershell -ArgumentList '-NoExit','-NoProfile','-EncodedCommand','" + enc + "'" + (admin ? " -Verb RunAs" : "");
+  const launcher = "try { Start-Process powershell -ArgumentList '-NoExit','-NoProfile','-EncodedCommand','" + enc + "'" + (admin ? " -Verb RunAs" : "") + " -ErrorAction Stop } catch { exit 1 }";   // exit 1 = UAC refused / window not opened
   return ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(launcher, "utf16le").toString("base64")];
 }
 module.exports = { shellLauncherArgs, cleanCommand, keepWaiting, listCleared, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };

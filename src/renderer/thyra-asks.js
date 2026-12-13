@@ -226,7 +226,7 @@
           cbtn.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { navigator.clipboard.writeText(r.command); cbtn.textContent = "Copied"; setTimeout(function () { cbtn.textContent = "Copy"; }, 1500); } catch (e) { cbtn.textContent = "Select and copy by hand"; } });
           if (api.dockAskOpenShell) {   // v1.197.5 opens a new window with the command typed, NOT run: he reads it and presses Enter
             var obtn = el("button", "ap-cmd-copy", r.shell === "admin" ? "Open Administrator PowerShell" : "Open PowerShell"); obtn.type = "button";
-            obtn.addEventListener("click", function (ev) { if (!ev.isTrusted) return; obtn.disabled = true; Promise.resolve(api.dockAskOpenShell(r.id)).then(function (res) { obtn.textContent = res && res.ok ? "Opened: press Enter there" : "Could not open: use Copy"; }, function () { obtn.textContent = "Could not open: use Copy"; }); setTimeout(function () { obtn.disabled = false; obtn.textContent = r.shell === "admin" ? "Open Administrator PowerShell" : "Open PowerShell"; }, 4000); });
+            obtn.addEventListener("click", function (ev) { if (!ev.isTrusted) return; obtn.disabled = true; Promise.resolve(api.dockAskOpenShell(r.id, r.command, r.shell)).then(function (res) { obtn.textContent = res && res.ok ? "Opened: press Enter there" : (res && res.error ? res.error : "Could not open: use Copy"); }, function () { obtn.textContent = "Could not open: use Copy"; }); setTimeout(function () { obtn.disabled = false; obtn.textContent = r.shell === "admin" ? "Open Administrator PowerShell" : "Open PowerShell"; }, 4000); });
             cl.append(obtn);
           }
           cb.append(cl, cc); item.append(cb);

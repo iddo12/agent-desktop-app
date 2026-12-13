@@ -7,8 +7,8 @@ for (const admin of [false, true]) {
   const a = da.shellLauncherArgs(cmd, admin);
   ok(a[a.length - 2] === "-EncodedCommand" && a.includes("Hidden"), "outer launcher is hidden and encoded");
   const launcher = decode(a[a.length - 1]);
-  ok(/^Start-Process powershell -ArgumentList '-NoExit','-NoProfile','-EncodedCommand','[A-Za-z0-9+\/=]+'( -Verb RunAs)?$/.test(launcher), "launcher has the expected shape (" + admin + ")");
-  ok(/ -Verb RunAs$/.test(launcher) === admin, "RunAs only for admin");
+  ok(/^try { Start-Process powershell -ArgumentList '-NoExit','-NoProfile','-EncodedCommand','[A-Za-z0-9+/=]+'( -Verb RunAs)? -ErrorAction Stop } catch { exit 1 }$/.test(launcher), "launcher has the expected shape, exits 1 on failure (" + admin + ")");
+  ok(/ -Verb RunAs -ErrorAction/.test(launcher) === admin, "RunAs only for admin");
   const inner = decode(launcher.match(/'-EncodedCommand','([^']+)'/)[1]);
   const b64 = inner.match(/FromBase64String\('([^']+)'\)/)[1];
   ok(Buffer.from(b64, "base64").toString("utf8") === cmd, "command round-trips exactly");
@@ -18,7 +18,11 @@ for (const admin of [false, true]) {
 const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
 const h = main.slice(main.indexOf('ipcMain.handle("dock-ask-open-shell"'), main.indexOf("function saveApprovalsState"));
 ok(h.includes("isApprovalsSender(event)") && h.includes("senderFrame") && h.includes("dockAsks.readOne") && h.includes("dockAsks.cleanCommand"), "handler checks sender, re-reads the ask file, cleans the command");
-ok(!/req\.command|req\.shell/.test(h), "handler never trusts a command from the renderer");
+ok(h.includes("shellLauncherArgs(c.command, admin)") && !/shellLauncherArgs\(\s*req/.test(h) && /const admin = cur\.shell/.test(h), "what is launched comes from the ask file (c.command, cur.shell), never from the renderer");
 ok(fs.readFileSync(path.join(__dirname, "../src/preload.js"), "utf8").includes('"dock-ask-open-shell"'), "preload exposes it");
 ok(fs.readFileSync(path.join(__dirname, "../src/renderer/thyra-asks.js"), "utf8").includes("dockAskOpenShell"), "card has the button");
+ok(h.includes("req.command !== c.command") && h.includes("req.shell"), "handler refuses when the shown command/shell differ from the card file now");
+ok(h.includes("child.on(\"exit\"") && h.includes("code === 0"), "result follows the launcher exit code (UAC refused is not reported as opened)");
+const css = fs.readFileSync(path.join(__dirname, "../src/renderer/styles.css"), "utf8"), css2 = fs.readFileSync(path.join(__dirname, "../src/renderer/approvals-window.css"), "utf8");
+ok([css, css2].every((c) => /.ap-cmd-head { flex-wrap: wrap/.test(c) && /.ap-cmd-shell { flex: 1 1 100%/.test(c) && /.ap-cmd-head button { max-width: 100%; white-space: normal/.test(c)), "narrow-card layout rules in both CSS files");
 console.log("openShellButton: " + n + " checks passed");
