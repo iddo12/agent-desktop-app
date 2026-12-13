@@ -14,7 +14,7 @@
   function btn(label, cls, onClick) { const b = el("button", cls || "dg-btn", label); b.type = "button"; b.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); onClick(ev); }); return b; }
   const fileUrl = (p) => { const q = String(p).replace(/\\/g, "/"); const enc = (x) => x.split("/").map(encodeURIComponent).join("/").replace(/^([A-Za-z])%3A/, "$1:"); return q.startsWith("//") ? "file://" + enc(q.slice(2)) : "file:///" + enc(q); };   // UNC host/share/x -> file://host/share/x
   const labelOf = (e) => e.label || "#" + e.id;
-  const typeLabel = (t) => (t === "still" ? "Still" : t === "transition" ? "Transition" : t === "effect" ? "Effect" : "Motion");
+  const typeLabel = (t) => (t === "still" ? "Still" : t === "transition" ? "Transition" : t === "effect" ? "Effect" : t === "carousel" ? "Carousel" : "Motion");
   // A transition's kind says how many clips it needs: "two-clip" goes between two clips, "one-clip" is a head or tail of one clip. Shown as a big badge.
   const clipBadge = (e) => (e.type === "transition" ? (e.kind === "two-clip" ? "TWO CLIPS" : e.kind === "one-clip" ? "ONE CLIP" : "") : "");
 
@@ -59,11 +59,33 @@
     return box;
   }
 
+  // Carousel slide viewer (v1.198.0): one big slide, Prev / Next buttons, "Slide 3 of 8", Left / Right keys (wired in onDocKey via S.viewer.step).
+  function renderSlides(e, S) {
+    const box = el("div", "dg-slides");
+    const total = e.slides.length;
+    let i = S.slideIdx >= 0 && S.slideIdx < total ? S.slideIdx : 0;
+    const frame = el("div", "dg-prev dg-prev-big dg-slide-frame");
+    const im = el("img"); im.alt = e.name; im.decoding = "async"; frame.appendChild(im);
+    const count = el("span", "dg-slide-count"); count.setAttribute("role", "status"); count.setAttribute("aria-live", "polite");
+    const prev = btn("Previous", "dg-btn dg-slide-prev", () => step(-1)), next = btn("Next", "dg-btn dg-slide-next", () => step(1));
+    prev.setAttribute("aria-label", "Previous slide"); next.setAttribute("aria-label", "Next slide");
+    function show() {
+      im.src = fileUrl(e.slides[i]); im.alt = e.name + ", " + F.slideLabel(i, total);
+      count.textContent = F.slideLabel(i, total); S.slideIdx = i;
+      prev.disabled = i <= 0; next.disabled = i >= total - 1;
+    }
+    function step(d) { const n = i + d; if (n < 0 || n >= total) return; i = n; show(); }
+    const nav = el("div", "dg-slide-nav"); nav.append(prev, count, next);
+    box.append(frame, nav); show();
+    S.viewer = { step };
+    return box;
+  }
+
   function renderCard(e, S) {
     const c = el("button", "dg-card" + (S.openId === e.id ? " dg-sel" : "")); c.type = "button"; c.dataset.id = String(e.id);
     c.setAttribute("aria-label", "Design " + labelOf(e) + ", " + e.name);
     const top = el("div", "dg-card-top");
-    top.append(renderPreview(e, false), el("span", "dg-num", labelOf(e)), el("span", "dg-type dg-type-" + e.type, typeLabel(e.type)));
+    top.append(renderPreview(e, false), el("span", "dg-num", labelOf(e)), el("span", "dg-type dg-type-" + e.type, typeLabel(e.type) + (e.type === "carousel" && e.slides && e.slides.length ? " - " + e.slides.length + " slides" : "")));
     const cb = clipBadge(e); if (cb) top.appendChild(el("span", "dg-clip dg-clip-" + e.kind, cb));
     const body = el("div", "dg-card-body");
     const line = el("div", "dg-card-line");
@@ -111,7 +133,7 @@
     if (e.origin === "collection") facts.appendChild(row("Collection", val(e.collection + (e.creator ? " by " + e.creator : "") + (e.licence ? " (" + e.licence + " licence)" : ""))));
     if (e.addedBy || e.added) facts.appendChild(row("Added", val([e.addedBy, (e.added || "").slice(0, 10)].filter(Boolean).join(", "))));
     const pcb = clipBadge(e); if (pcb) head.insertBefore(el("span", "dg-clip dg-clip-" + e.kind + " dg-clip-inline", pcb), head.children[2]);
-    p.append(head, renderPreview(e, true), actions, facts);
+    p.append(head, e.type === "carousel" && e.slides && e.slides.length ? renderSlides(e, S) : renderPreview(e, true), actions, facts);
     return p;
   }
 
@@ -143,7 +165,7 @@
   function renderFilters(S) {
     const bar = el("div", "dg-filters");
     const seg = el("div", "dg-seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Type");
-    [["all", "All"], ["motion", "Motion"], ["still", "Still"], ["transition", "Transitions"], ["effect", "Effects"]].forEach(([k, l]) => {
+    [["all", "All"], ["motion", "Motion"], ["still", "Still"], ["transition", "Transitions"], ["effect", "Effects"], ["carousel", "Carousels"]].forEach(([k, l]) => {
       const on = (S.f.type || "all") === k;
       const b = btn(l, "dg-seg-b" + (on ? " dg-on" : ""), () => { S.f.type = k; S.onFilter(false); }); b.setAttribute("aria-pressed", on ? "true" : "false"); seg.appendChild(b);
     });
@@ -191,7 +213,7 @@
   view.append(headHost, split, toast);
   document.getElementById("main-panel").appendChild(view);
 
-  const S = { items: null, shown: null, reason: "", loading: false, canSync: false, partner: "", syncing: false, syncMsg: "", syncOk: false, openId: null, f: { src: "mine", type: "all", group: "", tag: "", status: "", q: "" } };
+  const S = { items: null, shown: null, reason: "", loading: false, canSync: false, partner: "", syncing: false, syncMsg: "", syncOk: false, openId: null, slideIdx: 0, viewer: null, f: { src: "mine", type: "all", group: "", tag: "", status: "", q: "" } };
   let open = false, navEl = null, toastTimer = null, qTimer = null;
 
   function say(msg) { toast.textContent = msg; toast.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.add("hidden"), 2600); }
@@ -208,7 +230,7 @@
     grid.appendChild(frag); bodyHost.appendChild(grid);
   }
   function paintPanel() {
-    panelHost.textContent = "";
+    panelHost.textContent = ""; S.viewer = null;
     const e = S.items && S.openId != null ? S.items.find((x) => x.id === S.openId) : null;
     if (!e) { S.openId = null; panelHost.classList.add("hidden"); return; }
     panelHost.appendChild(renderPanel(e, S)); panelHost.classList.remove("hidden");
@@ -224,7 +246,7 @@
     render();
   };
   S.onClear = () => { S.f = { src: "mine", type: "all", group: "", tag: "", status: "", q: "" }; render(); };
-  S.onOpen = (id) => { S.openId = S.openId === id ? null : id; markSel(); paintPanel(); };
+  S.onOpen = (id) => { S.openId = S.openId === id ? null : id; S.slideIdx = 0; markSel(); paintPanel(); };
   S.onClosePanel = () => { S.openId = null; markSel(); paintPanel(); };
   S.onCopy = (text) => {
     const done = () => say("Copied: " + text);
@@ -252,7 +274,12 @@
     }).catch(() => { S.syncOk = false; S.syncMsg = "Sync failed."; }).then(() => { S.syncing = false; if (open) paintHead(); });
   };
 
-  const onDocKey = (e) => { if (e.key === "Escape") { if (S.openId != null) S.onClosePanel(); else close(); } };
+  const onDocKey = (e) => {
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && S.viewer && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      const t = e.target, tag = t && t.tagName; if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;   // arrows keep working inside the search box / dropdowns
+      e.preventDefault(); S.viewer.step(e.key === "ArrowLeft" ? -1 : 1); return;
+    }
+    if (e.key === "Escape") { if (S.openId != null) S.onClosePanel(); else close(); } };
   function openView() {
     if (open) return;
     open = true;
@@ -270,7 +297,7 @@
     view.classList.add("hidden");
     if (navEl) navEl.classList.remove("active");
     if (io) { io.disconnect(); io = null; }
-    S.items = null; S.shown = null; S.openId = null; S.reason = ""; S.syncMsg = "";    // nothing from the library stays in the page
+    S.items = null; S.shown = null; S.openId = null; S.viewer = null; S.slideIdx = 0; S.reason = ""; S.syncMsg = "";    // nothing from the library stays in the page
     headHost.textContent = ""; filterHost.textContent = ""; bodyHost.textContent = ""; panelHost.textContent = ""; toast.textContent = ""; toast.classList.add("hidden");
   }
   window.designsView = { toggle(nav) { if (nav) navEl = nav; open ? close() : openView(); }, close };

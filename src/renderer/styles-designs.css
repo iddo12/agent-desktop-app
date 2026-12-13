@@ -90,6 +90,14 @@
 /* Transitions / Effects (v1.155.8): the kind of a transition shows as a big badge, bottom-left of the preview and in the side panel */
 .dg-type-transition { background: rgba(124,58,237,.85); }
 .dg-type-effect { background: rgba(2,132,199,.85); }
+.dg-type-carousel { background: rgba(219,39,119,.85); }
+/* carousel slide viewer (v1.198.0) */
+.dg-slides { display: flex; flex-direction: column; gap: 8px; }
+.dg-slide-frame { max-height: 60vh; }
+.dg-slide-frame img { max-height: 60vh; width: 100%; object-fit: contain; }
+.dg-slide-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dg-slide-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.dg-slide-nav .dg-btn:disabled { opacity: .4; cursor: default; }
 .dg-clip { position: absolute; left: 8px; bottom: 8px; font-weight: 800; font-size: 14px; line-height: 1; padding: 6px 10px; border-radius: 8px; letter-spacing: .04em; color: #fff; pointer-events: none; }
 .dg-clip-two-clip { background: #c2410c; }
 .dg-clip-one-clip { background: #0f766e; }

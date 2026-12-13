@@ -5,6 +5,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const { cleanSlideNames } = require("./designsFilter");
 
 const MAX_FILE = 8 * 1024 * 1024;     // styles.json larger than this is refused
 const MAX_ITEMS = 5000;
@@ -33,9 +34,22 @@ function resolvePreview(dir, rel, realDir) {
 }
 
 function inferType(s, kind) {
-  if (s.type === "motion" || s.type === "still" || s.type === "transition" || s.type === "effect") return s.type;
+  if (s.type === "motion" || s.type === "still" || s.type === "transition" || s.type === "effect" || s.type === "carousel") return s.type;
   const ext = path.extname(String(s.preview || "")).toLowerCase();
   return kind === "video" || ext === ".gif" ? "motion" : "still";
+}
+
+// Carousel slides: bare safe image names (see designsFilter.cleanSlideNames), each resolved inside slidesDir and checked like a preview.
+// -> list of absolute real paths (unreadable / escaping / non-image names are dropped).
+const MAX_SLIDE_BYTES = 3 * 1024 * 1024;   // same cap as the partner pull
+const fileSize = (f) => { try { return fs.statSync(f).size; } catch (e) { return Infinity; } };
+function resolveSlides(slidesDir, names, realDir) {
+  const out = [];
+  for (const n of cleanSlideNames(names)) {
+    const r = resolvePreview(slidesDir, n, realDir);
+    if (r && r.kind === "image" && fileSize(r.file) <= MAX_SLIDE_BYTES) out.push(r.file);
+  }
+  return out;
 }
 
 // opt = { id, label, origin } overrides the id for the partner list (already validated by the caller)
@@ -43,13 +57,15 @@ function cleanEntry(s, dir, realDir, opt) {
   if (!s || typeof s !== "object") return null;
   if (!opt && (!Number.isInteger(s.id) || s.id < 1)) return null;
   const id = opt ? opt.id : s.id;
-  const pv = resolvePreview(dir, s.preview, realDir);
+  let pv = resolvePreview(dir, s.preview, realDir);
+  const slides = resolveSlides(path.join(dir, opt && opt.origin === PARTNER_KEY ? PARTNER_KEY : "", "previews"), s.slides, realDir);
+  if (!pv && slides.length) pv = { file: slides[0], kind: "image" };   // a carousel with no contact sheet shows slide 1 as its card thumbnail
   const palette = (Array.isArray(s.palette) ? s.palette : []).map((c) => String(c).trim()).filter((c) => HEX.test(c)).slice(0, 12);
   const ref = clip(s.reference, 500).trim();
   return {
     id, label: opt ? opt.label : "#" + id, origin: opt ? opt.origin : "",
     name: clip(s.name, 200) || ("Design " + (opt ? opt.label : id)), group: clip(s.group, 120),
-    type: inferType(s, pv && pv.kind), kind: clip(s.kind, 40),
+    type: inferType(s, pv && pv.kind), slides, kind: clip(s.kind, 40),
     tags: (Array.isArray(s.tags) ? s.tags : []).map((t) => clip(t, 40).trim()).filter(Boolean).slice(0, 30),
     status: s.status === "approved" ? "approved" : "draft",
     previewFile: pv ? pv.file : "", previewKind: pv ? pv.kind : "none",
@@ -135,8 +151,8 @@ function load(dir, collectionsDir) {
 }
 
 // What the renderer gets: no filesystem facts beyond the preview path; the source path is shown as text only.
-const publicItem = (e) => ({ id: e.id, label: e.label, origin: e.origin, name: e.name, group: e.group, type: e.type, kind: e.kind, tags: e.tags, status: e.status, preview: e.previewFile, previewKind: e.previewKind, source: e.source, reference: e.reference, referenceIsUrl: e.referenceIsUrl, palette: e.palette, notes: e.notes, addedBy: e.addedBy, added: e.added, durationS: e.durationS, collection: e.collection || "", creator: e.creator || "", licence: e.licence || "" });
+const publicItem = (e) => ({ id: e.id, label: e.label, origin: e.origin, name: e.name, group: e.group, type: e.type, kind: e.kind, tags: e.tags, status: e.status, slides: e.slides || [], preview: e.previewFile, previewKind: e.previewKind, source: e.source, reference: e.reference, referenceIsUrl: e.referenceIsUrl, palette: e.palette, notes: e.notes, addedBy: e.addedBy, added: e.added, durationS: e.durationS, collection: e.collection || "", creator: e.creator || "", licence: e.licence || "" });
 
 function findById(dir, id, collectionsDir) { const r = load(dir, collectionsDir); if (!r.ok) return null; return r.items.find((e) => e.id === id) || null; }
 
-module.exports = { load, loadCollections, publicItem, findById, resolvePreview, isInside, HEX };
+module.exports = { resolveSlides, load, loadCollections, publicItem, findById, resolvePreview, isInside, HEX };
