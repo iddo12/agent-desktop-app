@@ -213,13 +213,18 @@ function undoClearedOnce(dir, id, now) {
 }
 
 // v1.197.5: the hidden launcher's arguments for "open a PowerShell window with this command typed, not run" (command already passed cleanCommand).
+// v1.197.9: the command is TYPED onto the new window's own prompt: key events written into that console's input buffer (kernel32 WriteConsoleInputW, key-down + key-up per character, NO Enter).
+// Works with PSReadLine on or off (a screen-reader PC starts with it off and PSReadLine Insert only types ^@) and in the elevated window (same process, no UIPI). Runs on the first idle prompt.
+// A multi-line command is joined with "; " (a newline event would run it). Only if the injection throws: command on the clipboard + one line telling him to paste (1.197.8 behaviour). Never executed on any path.
+const TYPER_CS = "using System; using System.Runtime.InteropServices; namespace AdTyped1197 { [StructLayout(LayoutKind.Explicit, Size = 20)] public struct IR { [FieldOffset(0)] public short T; [FieldOffset(4)] public int D; [FieldOffset(8)] public short R; [FieldOffset(10)] public short K; [FieldOffset(12)] public short S; [FieldOffset(14)] public char C; [FieldOffset(16)] public int L; } " +
+  "public static class W { [DllImport(\"kernel32.dll\", SetLastError = true)] static extern IntPtr GetStdHandle(int n); [DllImport(\"kernel32.dll\", SetLastError = true)] static extern bool WriteConsoleInputW(IntPtr h, IR[] b, int n, out int w); " +
+  "public static int Type(string s) { IntPtr h = GetStdHandle(-10); IR[] b = new IR[s.Length * 2]; for (int i = 0; i < s.Length; i++) { b[2*i].T = 1; b[2*i].D = 1; b[2*i].R = 1; b[2*i].C = s[i]; b[2*i+1] = b[2*i]; b[2*i+1].D = 0; } int w; if (!WriteConsoleInputW(h, b, b.Length, out w)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()); return w; } } }";
 function shellLauncherArgs(command, admin) {
   const b64cmd = Buffer.from(command, "utf8").toString("base64");
-  // v1.197.8: Windows' screen-reader flag (registry Blind Access\On, the same switch as SPI_GETSCREENREADER) makes PowerShell start with PSReadLine OFF; importing it by hand does not hook the prompt and Insert does NOT throw: it just types ^@ (seen 13 Dec). So the flag is checked first.
-  // Fallback = command on the clipboard + one line telling him to paste; the command is never run either way.
-  const fb = (v) => "Set-Clipboard -Value " + v + "; Write-Host 'Command copied. Press Ctrl+V, then Enter.'";   // the OnIdle action runs in its own scope: it gets the command as $Event.MessageData
-  const inner = "$c = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64cmd + "')); $sr = $false; try { $sr = ((Get-ItemProperty -Path 'HKCU:\\Control Panel\\Accessibility\\Blind Access' -Name On -ErrorAction Stop).On -eq 1) } catch { $sr = $false }; $m = $null; if (-not $sr) { try { Import-Module PSReadLine -ErrorAction Stop; $m = Get-Module PSReadLine } catch { $m = $null } }; " +
-    "if ($m) { Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -MessageData $c -Action { try { [Microsoft.PowerShell.PSConsoleReadLine]::Insert($Event.MessageData) } catch { " + fb("$Event.MessageData") + " } } | Out-Null } else { " + fb("$c") + " }";
+  const fb = "Set-Clipboard -Value $global:AdTypedCmd; Write-Host 'Command copied. Press Ctrl+V, then Enter.'";   // the OnIdle action runs in its own scope: it gets the command as $global:AdTypedCmd
+  const act = "try { $t = [string]$global:AdTypedCmd; if ($t.Length -lt 1) { throw 'empty' }; Add-Type -TypeDefinition '" + TYPER_CS + "'; $w = [AdTyped1197.W]::Type($t); if ($w -ne $t.Length * 2) { throw 'short write' } } catch { " + fb + " }";
+  const inner = "$c = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64cmd + "')); $l = @($c -split '\\r?\\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }); $c = $l -join '; '; if ($l.Count -gt 1) { Write-Host ('(' + $l.Count + ' lines joined with ; so Enter runs them together)') }; " +
+    "$global:AdTypedCmd = $c; Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action { " + act + " } | Out-Null";
   const enc = Buffer.from(inner, "utf16le").toString("base64");
   const launcher = "try { Start-Process powershell -ArgumentList '-NoExit','-NoProfile','-EncodedCommand','" + enc + "'" + (admin ? " -Verb RunAs" : "") + " -ErrorAction Stop } catch { exit 1 }";   // exit 1 = UAC refused / window not opened
   return ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(launcher, "utf16le").toString("base64")];

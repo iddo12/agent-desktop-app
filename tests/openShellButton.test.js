@@ -13,13 +13,16 @@ for (const admin of [false, true]) {
   const b64 = inner.match(/FromBase64String\('([^']+)'\)/)[1];
   ok(Buffer.from(b64, "base64").toString("utf8") === cmd, "command round-trips exactly");
   ok(inner.indexOf("Get-Date") < 0 && launcher.indexOf("Get-Date") < 0 && a.join(" ").indexOf("Get-Date") < 0, "the command text never appears in clear in any argument");
-  ok(/PSConsoleReadLine\]::Insert\(/.test(inner) && !/Invoke-Expression|\biex\b|AcceptLine/i.test(inner), "inserts only, never executes");
-  // 1.197.8: screen-reader PC (PSReadLine off): clipboard fallback, the command still never runs
-  ok(inner.includes("Get-Module PSReadLine") && /catch \{ Set-Clipboard/.test(inner), "checks PSReadLine is usable; Insert failure falls back to the clipboard");
-  ok((inner.match(/Command copied\. Press Ctrl\+V, then Enter\./g) || []).length === 2, "fallback line printed on both fallback paths (no module / Insert fails)");
-  ok(/if \(\$m\) \{ Register-EngineEvent/.test(inner) && /\} else \{ Set-Clipboard -Value \$c;/.test(inner), "no PSReadLine -> clipboard at once");
-  ok(/Blind Access/.test(inner) && /if \(-not \$sr\) \{ try \{ Import-Module PSReadLine/.test(inner), "screen-reader flag is read first; PSReadLine is not even imported when it is on (Insert would type ^@ and not throw)");
-  ok(!/Start-Process|Invoke-Command|&\s*\$c|\.\s*\$c|Invoke-Expression|\biex\b/.test(inner), "fallback never executes the command");
+  // 1.197.9: typed onto the new window's own prompt with WriteConsoleInputW; no Enter, never executed, clipboard only if the injection throws
+  ok(/WriteConsoleInputW/.test(inner) && /GetStdHandle\(-10\)/.test(inner) && /Register-EngineEvent -SourceIdentifier PowerShell\.OnIdle/.test(inner), "injects key events into the window's own STD_INPUT_HANDLE on the first idle prompt");
+  ok(!/PSConsoleReadLine|Import-Module PSReadLine|Blind Access/.test(inner), "independent of PSReadLine and of the screen-reader flag");
+  ok(/\.D = 1;/.test(inner) && /\.D = 0;/.test(inner) && /\.C = s\[i\]/.test(inner) && /s\.Length \* 2/.test(inner), "one key-down and one key-up record per character, unicode char field");
+  ok(!/\.K = |\.S = |\.L = |0x0D|0x0d|VK_RETURN|\\r|\\n|AcceptLine|SendKeys|SendWait/.test(inner.replace(/-split '\\r\?\\n'/, "")), "no Enter / virtual-key / newline is ever injected");
+  ok(/\$c -split '\\r\?\\n'/.test(inner) && /\$l -join '; '/.test(inner) && /lines joined with ;/.test(inner), "multi-line command is joined with '; ' (a newline would run it) and the window says so");
+  ok(/\$w -ne \$t\.Length \* 2/.test(inner) && /if \(!WriteConsoleInputW\(/.test(inner) && /throw new System\.ComponentModel\.Win32Exception/.test(inner), "a failed or short write throws");
+  ok(/catch \{ Set-Clipboard -Value \$global:AdTypedCmd; Write-Host 'Command copied\. Press Ctrl\+V, then Enter\.'/.test(inner), "clipboard fallback present, last resort in the catch only");
+  ok((inner.match(/Set-Clipboard/g) || []).length === 1 && !/Start-Process|Invoke-Command|&\s*\$c|\.\s*\$c|Invoke-Expression|\biex\b/.test(inner), "the command is never executed on any path");
+  ok(/\$global:AdTypedCmd = \$c; Register-EngineEvent/.test(inner) && !/-MessageData/.test(inner), "command handed to the idle action through a global ($Event.MessageData arrived empty in the live test)");
 }
 const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
 const h = main.slice(main.indexOf('ipcMain.handle("dock-ask-open-shell"'), main.indexOf("function saveApprovalsState"));
