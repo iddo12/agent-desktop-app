@@ -85,7 +85,14 @@ const mk = (id, over) => Object.assign({ id, agent: "Security", question: "Merge
   let clk2 = NOW; const AC = T.create({ api: apiC, el: E, fmt: String, onChange() {}, now: () => clk2, later() {} });
   await AC.refresh(); clk2 += 2000; const pc = E("div"); AC.render(pc);
   eq(find(pc, cls("ap-blocks"))[0].textContent, "Blocking: Legal Agent");
-  eq(find(pc, cls("ap-cmd-shell")).map((x) => x.textContent), ["Run in Administrator PowerShell", "Run in PowerShell"]);
+  eq(find(pc, cls("ap-cmd-shell")).map((x) => x.textContent), ["Run in Administrator PowerShell (1 line, 18 characters)", "Run in PowerShell (1 line, 3 characters)"]);
+  // security review 13 Dec: a command with bidi / zero-width / control / non-ASCII characters is hidden, never copied
+  const evil = ["del a‮b", "dir​", "dir\u0007", "dіr", "x".repeat(2001)].map((c, i) => da.buildRows([mk("20261213-12000" + i + "-gggg", { command: c, shell: "admin" })], NOW)[0]);
+  ok(evil.every((r) => r.command === "" && r.commandBad === true), "hostile or odd command text never becomes a command box");
+  eq(da.buildRows([mk("20261213-130000-hhhh", { command: "a\r\nb\tc", shell: "ps" })], NOW)[0].command, "a\nb\tc", "newline and tab are fine");
+  const pe = E("div"); const apiE = { dockAsksList: async () => ({ ok: true, rows: [mkRow("20261213-120000-gggg", { commandBad: true })] }), dockAskAnswer: async () => ({ ok: true }), dockAskDismiss: async () => ({ ok: true }) };
+  const AE = T.create({ api: apiE, el: E, fmt: String, onChange() {}, now: () => NOW + 2000, later() {} }); await AE.refresh(); AE.render(pe);
+  eq(find(pe, cls("ap-cmd")).length, 0); ok(find(pe, cls("ap-msg")).some((x) => /hidden/.test(x.textContent)), "the card says why the command is hidden");
   eq(find(pc, cls("ap-cmd-code")).map((x) => x.textContent), ["Get-Date; hostname", "dir"]);
   eq(find(pc, cls("ap-cmd-copy")).length, 2);
 

@@ -219,9 +219,10 @@
         top.append(num, el("span", "ap-name", r.agent)); if (r.blocks) top.append(el("span", "ap-blocks", r.blocksAgent ? "Blocking: " + r.blocksAgent : "Blocks work")); top.append(el("span", "ap-wait", ageText(r.ageMs)));
         var vw = bandView(r), q = drawQuestion(r, vw.sp); item.append(top, q);
         if (r.context) item.append(el("div", "ap-ctx", r.context));
+        if (r.commandBad) item.append(el("div", "ap-msg", "The command on this card was hidden: it has characters that are not plain ASCII, so what you would paste might differ from what you see. Ask the agent to resend it."));
         if (r.command) {   // a command Iddo runs himself: code box + Copy button labelled with the shell to open (2026-12-13)
           var cb = el("div", "ap-cmd"), cl = el("div", "ap-cmd-head"), cc = el("pre", "ap-cmd-code", r.command), cbtn = el("button", "ap-cmd-copy", "Copy");
-          cl.append(el("span", "ap-cmd-shell", r.shell === "admin" ? "Run in Administrator PowerShell" : "Run in PowerShell"), cbtn); cbtn.type = "button";
+          cl.append(el("span", "ap-cmd-shell", (r.shell === "admin" ? "Run in Administrator PowerShell" : "Run in PowerShell") + " (" + r.command.split("\n").length + " line" + (r.command.split("\n").length === 1 ? "" : "s") + ", " + r.command.length + " characters)"), cbtn); cbtn.type = "button";
           cbtn.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { navigator.clipboard.writeText(r.command); cbtn.textContent = "Copied"; setTimeout(function () { cbtn.textContent = "Copy"; }, 1500); } catch (e) { cbtn.textContent = "Select and copy by hand"; } });
           cb.append(cl, cc); item.append(cb);
         }
