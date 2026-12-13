@@ -212,4 +212,12 @@ function undoClearedOnce(dir, id, now) {
   return { ok: true };
 }
 
-module.exports = { keepWaiting, listCleared, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };
+// v1.197.5: the hidden launcher's arguments for "open a PowerShell window with this command typed, not run" (command already passed cleanCommand).
+function shellLauncherArgs(command, admin) {
+  const b64cmd = Buffer.from(command, "utf8").toString("base64");
+  const inner = "Import-Module PSReadLine; Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action { [Microsoft.PowerShell.PSConsoleReadLine]::Insert([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64cmd + "'))) } | Out-Null";
+  const enc = Buffer.from(inner, "utf16le").toString("base64");
+  const launcher = "Start-Process powershell -ArgumentList '-NoExit','-NoProfile','-EncodedCommand','" + enc + "'" + (admin ? " -Verb RunAs" : "");
+  return ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(launcher, "utf16le").toString("base64")];
+}
+module.exports = { shellLauncherArgs, cleanCommand, keepWaiting, listCleared, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };

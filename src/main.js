@@ -3818,6 +3818,27 @@ function isApprovalsSender(event) {
     return !!(approvalsWin && !approvalsWin.isDestroyed() && event.sender === approvalsWin.webContents);
   } catch (e) { return false; }
 }
+// v1.197.5 (2026-12-13) "Open in PowerShell" on a card with a command: opens a NEW PowerShell window with the command typed at the prompt but NOT run;
+// Iddo reads it and presses Enter. The command is re-read from the ask file here (never taken from the renderer), must pass dockAsks.cleanCommand
+// (printable ASCII, <=2000 chars), travels base64 and is only inserted into the line editor. Admin = Start-Process -Verb RunAs (he clicks the UAC prompt).
+let lastShellOpenMs = 0;
+ipcMain.handle("dock-ask-open-shell", (event, req) => {
+  try {
+    if (!isApprovalsSender(event) || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) return { ok: false, error: "not allowed from here" };
+    const now = Date.now();
+    if (now - lastShellOpenMs < 1500) return { ok: false, error: "wait a moment" };
+    const cur = req && typeof req.id === "string" ? dockAsks.readOne(openQuestionsDir(), req.id) : null;
+    if (!cur) return { ok: false, error: "card not found" };
+    const c = dockAsks.cleanCommand(cur.command, cur.shell);
+    if (!c.command) return { ok: false, error: "no safe command on this card" };
+    const admin = cur.shell === "admin";
+    lastShellOpenMs = now;
+    const child = spawn("powershell.exe", dockAsks.shellLauncherArgs(c.command, admin), { stdio: "ignore", windowsHide: true });   // NOT detached: a detached (no-console) launcher never opened the window (tested 13 Dec)
+    child.on("error", () => { /* the Copy button still works */ });
+    child.unref();
+    return { ok: true, admin };
+  } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
+});
 function saveApprovalsState(open) {
   const cur = approvalsWindowLib.readState(approvalsStateFile());
   let bounds = cur.bounds, full = cur.full, collapsed = cur.collapsed;
