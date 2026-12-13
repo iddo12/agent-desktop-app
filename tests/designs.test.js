@@ -182,6 +182,11 @@ ta("sync: handler refuses when unavailable, runs execFile without a shell, ignor
   assert.deepStrictEqual(await second, { ok: false, reason: "Sync timed out." });
   const third = handlers["designs-sync"](ev); done(Object.assign(new Error("x"), { code: 1 }), "");
   assert.deepStrictEqual(await third, { ok: false, reason: "Sync failed." }, "busy flag released after failure");
+  const fourth = handlers["designs-sync"](ev); done(Object.assign(new Error("x"), { code: 1 }), "push: 0 file(s) updated in X\npull: 1 design(s) from Y (0 new); problems: bad.json: slide a.png not found next to the json\n");
+  const pr = await fourth;
+  assert.ok(pr.ok && pr.partial === true && pr.summary.startsWith("Synced: 0 pushed, 0 new") && pr.summary.includes("problems: bad.json"), "exit 1 with a pull line = partial success, problem text kept");
+  const fifth = handlers["designs-sync"](ev); done(Object.assign(new Error("x"), { code: 2 }), "pull: 1 design(s) from Y (0 new)\n");
+  assert.deepStrictEqual(await fifth, { ok: false, reason: "Sync failed." }, "other exit codes still fail");
   assert.deepStrictEqual(await handlers["designs-sync"]({ sender: {} }), { ok: false, reason: "Not allowed." }, "other senders refused");
 });
 t("wiring: nav lazy-loads, no polling, view manager + preload + html know My Designs", () => {

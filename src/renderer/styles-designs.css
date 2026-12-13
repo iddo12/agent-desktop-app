@@ -26,8 +26,8 @@
 .dg-split { flex: 1; display: flex; min-height: 0; min-width: 0; position: relative; }
 .dg-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .dg-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; border-bottom: 1px solid var(--dg-line); }
-.dg-seg { display: inline-flex; border: 1px solid var(--dg-line); border-radius: 8px; overflow: hidden; }
-.dg-seg-b { font: inherit; color: var(--dg-text); background: transparent; border: 0; padding: 0 12px; height: 30px; cursor: pointer; }
+.dg-seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--dg-line); border-radius: 8px; overflow: hidden; }
+.dg-seg-b { flex: none; white-space: nowrap; font: inherit; color: var(--dg-text); background: transparent; border: 0; padding: 0 12px; height: 30px; cursor: pointer; }
 .dg-seg-b.dg-on { background: var(--bg-active); font-weight: 700; box-shadow: inset 0 -2px 0 var(--dg-accent); }
 .dg-f { display: inline-flex; align-items: center; gap: 6px; }
 .dg-f-l { color: var(--dg-muted); font-size: 12px; }

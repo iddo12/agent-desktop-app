@@ -26,7 +26,8 @@
   // Carousel slides (v1.198.0): an entry may list up to MAX_SLIDES image file names. Only bare, safe names with a png/jpg/webp extension count;
   // anything with a path separator, "..", a drive colon or another extension is dropped. Returns the clean list (never throws).
   const MAX_SLIDES = 12;
-  const SLIDE_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,119}\.(png|jpe?g|webp)$/i;
+  // Allowed: letters/digits of any language (Hebrew too) and underscore; after the first character also marks, space . , & ( ) - . Mirrors sync_designs_with_partner.py.
+  const SLIDE_NAME = /^[\p{L}\p{N}_][\p{L}\p{N}\p{M}_ .,&()-]{0,119}\.(png|jpe?g|webp)$/iu;
   const isSafeSlideName = (n) => typeof n === "string" && SLIDE_NAME.test(n) && !n.includes("..");
   const cleanSlideNames = (list) => (Array.isArray(list) ? list : []).filter(isSafeSlideName).slice(0, MAX_SLIDES);
   const slideLabel = (i, total) => "Slide " + (i + 1) + " of " + total;

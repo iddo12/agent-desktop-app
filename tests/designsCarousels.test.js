@@ -68,6 +68,15 @@ t("renderer wiring: Carousels button, slide viewer, Left/Right keys, 'Slide N of
   assert.ok(js.includes('["carousel", "Carousels"]')); assert.ok(js.includes("renderSlides")); assert.ok(js.includes("ArrowLeft") && js.includes("ArrowRight")); assert.ok(js.includes("F.slideLabel"));
 });
 
+t("isSafeSlideName: Hebrew, leading underscore, comma, ampersand allowed; separators, control chars, colon, odd marks refused", () => {
+  for (const ok of ["שקף 1.png", "קרוסלה_שבוע-12.JPG", "_cover.png", "a, b & c.webp", "שלום (2).jpeg", "x.y.png", "é1.png"]) assert.ok(F.isSafeSlideName(ok), ok);
+  for (const bad of ["a/b.png", "a\\b.png", "C:\\a.png", "a:b.png", "a\u0000b.png", "a\nb.png", "a\tb.png", "a\u202eb.png", "a<b>.png", "a|b.png", "a?b.png", "a*b.png", "a\"b.png", ",a.png", "&a.png", ".a.png", "-a.png", "שקף.gif", "שקף", ".png", "a\u2028b.png", "א".repeat(130) + ".png"]) assert.ok(!F.isSafeSlideName(bad), JSON.stringify(bad));
+});
+t("README states the allowed slide-name characters and has no form-feed", () => {
+  const rd = process.env.DESIGNS_README; if (!rd || !fs.existsSync(rd)) return;   // optional: point DESIGNS_README at the shared style_library README
+  const s = fs.readFileSync(rd, "utf8"); assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s), "no control characters"); assert.ok(/Hebrew/.test(s) && /underscore/.test(s));
+});
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${n - fails}/${n} passed`);
 process.exit(fails ? 1 : 0);

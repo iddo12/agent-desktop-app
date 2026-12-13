@@ -269,7 +269,7 @@
     if (S.syncing || !api.sync) return;
     S.syncing = true; S.syncMsg = ""; S.syncOk = false; paintHead();
     api.sync().then((r) => {
-      if (r && r.ok) { const d = new Date(); S.syncOk = true; S.syncMsg = (r.summary || "Synced.") + " at " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); return refresh(); }
+      if (r && r.ok) { const d = new Date(); S.syncOk = !r.partial; S.syncMsg = (r.summary || "Synced.") + " at " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); return refresh(); }
       if (r && r.reason === "not-available") { S.canSync = false; S.syncMsg = ""; } else { S.syncOk = false; S.syncMsg = (r && r.reason) || "Sync failed."; }
     }).catch(() => { S.syncOk = false; S.syncMsg = "Sync failed."; }).then(() => { S.syncing = false; if (open) paintHead(); });
   };

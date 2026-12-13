@@ -73,6 +73,9 @@ function init({ ipcMain, getMainWindow, cfg, openFolder, openExternal, disabled,
     return new Promise((resolve) => {
       run(plan.python, [plan.script, "sync"], { timeout: SYNC_TIMEOUT_MS, windowsHide: true, maxBuffer: SYNC_MAX_BUFFER, env, encoding: "utf8", shell: false }, (err, stdout) => {
         syncing = false;
+        // The script exits 1 when some entries were only skipped (it still printed "pull: N design(s) ...; problems: ..."): that is a partial success, so show the problem line and let the page reload.
+        const partial = !!err && err.code === 1 && !err.killed && /^\s*pull:\s*\d+\s+design/im.test(String(stdout || ""));
+        if (partial) { const p = parseSync(stdout, partnerName()); resolve({ ok: true, partial: true, lines: p.lines, summary: p.summary }); return; }
         if (err) { say("designs-sync failed: code=" + (err.code != null ? err.code : err.killed ? "timeout" : "unknown")); resolve({ ok: false, reason: err.killed ? "Sync timed out." : "Sync failed." }); return; }
         const p = parseSync(stdout, partnerName());
         resolve({ ok: true, lines: p.lines, summary: p.summary });
