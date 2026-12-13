@@ -20,6 +20,7 @@ const h = main.slice(main.indexOf('ipcMain.handle("dock-ask-open-shell"'), main.
 ok(h.includes("isApprovalsSender(event)") && h.includes("senderFrame") && h.includes("dockAsks.readOne") && h.includes("dockAsks.cleanCommand"), "handler checks sender, re-reads the ask file, cleans the command");
 ok(h.includes("shellLauncherArgs(c.command, admin)") && !/shellLauncherArgs\(\s*req/.test(h) && /const admin = cur\.shell/.test(h), "what is launched comes from the ask file (c.command, cur.shell), never from the renderer");
 ok(fs.readFileSync(path.join(__dirname, "../src/preload.js"), "utf8").includes('"dock-ask-open-shell"'), "preload exposes it");
+ok(fs.readFileSync(path.join(__dirname, "../src/approvals-window-preload.js"), "utf8").includes('"dock-ask-open-shell"'), "the THYRA window's own preload exposes it too (1.197.6: it was missing, so the button never showed there)");
 ok(fs.readFileSync(path.join(__dirname, "../src/renderer/thyra-asks.js"), "utf8").includes("dockAskOpenShell"), "card has the button");
 ok(h.includes("req.command !== c.command") && h.includes("req.shell"), "handler refuses when the shown command/shell differ from the card file now");
 ok(h.includes("child.on(\"exit\"") && h.includes("code === 0"), "result follows the launcher exit code (UAC refused is not reported as opened)");
