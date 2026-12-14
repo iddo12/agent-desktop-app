@@ -73,7 +73,7 @@ function verify(req, o) {
 function createService(o) {
   const dir = o.dir, qdir = o.questionsDir, now = o.now || Date.now, log = o.log || (() => {});
   const inbox = path.join(dir, "inbox"), done = path.join(dir, "done"), rejected = path.join(dir, "rejected"), results = path.join(dir, "results"), used = path.join(dir, "used");
-  let timer = null, busy = false;
+  let timer = null, busy = false, keyMade = false;
   const audit = (line) => { try { fs.appendFileSync(path.join(dir, "audit.log"), new Date(now()).toISOString() + " " + line + "\n"); } catch (e) { /* cosmetic */ } };
   const move = (name, to) => { try { fs.mkdirSync(to, { recursive: true }); fs.renameSync(path.join(inbox, name), path.join(to, name)); } catch (e) { try { fs.unlinkSync(path.join(inbox, name)); } catch (e2) { /* gone */ } } };
   const result = (nonce, r) => { try { fs.mkdirSync(results, { recursive: true }); fs.writeFileSync(path.join(results, nonce + ".json"), JSON.stringify(Object.assign({ at: new Date(now()).toISOString() }, r))); } catch (e) { /* the window just times out */ } };
@@ -83,9 +83,12 @@ function createService(o) {
     if (busy) return 0; busy = true; let handled = 0;
     try {
       fs.mkdirSync(inbox, { recursive: true });
-      const key = readKey(dir, true);
-      for (const name of fs.readdirSync(inbox)) {
-        const m = /^([0-9a-f]{32})\.json$/.exec(name); if (!m) continue;
+      const waiting = fs.readdirSync(inbox).filter((n) => /^[0-9a-f]{32}\.json$/.test(n));
+      // the key is made on the first scan, then read only while a request waits: this blocking read ran every 2 s and once froze the main thread 12 s
+      if (keyMade && !waiting.length) return 0;
+      const key = readKey(dir, true); keyMade = !!key;
+      for (const name of waiting) {
+        const m = /^([0-9a-f]{32})\.json$/.exec(name);
         const nonce = m[1], full = path.join(inbox, name);
         let st; try { st = fs.statSync(full); } catch (e) { continue; }
         if (!st.isFile() || st.size > MAX_FILE) { audit("reject " + name + ": not a small file"); move(name, rejected); continue; }

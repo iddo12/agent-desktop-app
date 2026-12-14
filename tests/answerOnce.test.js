@@ -53,6 +53,15 @@ function rig(extra) {
 }
 const has = (d, f) => fs.existsSync(path.join(d, f + ".json"));
 
+t("service: an idle scan does not read the key again", async () => {
+  const r = rig(); await r.svc.scan();
+  const orig = fs.readFileSync; let reads = 0;
+  fs.readFileSync = (p, ...a) => { if (String(p) === path.join(r.dir, "key")) reads++; return orig(p, ...a); };
+  try {
+    await r.svc.scan(); await r.svc.scan(); assert.strictEqual(reads, 0);
+    r.put(sign()); assert.strictEqual(await r.svc.scan(), 1); assert.strictEqual(reads, 1);
+  } finally { fs.readFileSync = orig; }
+});
 t("service: a signed request is delivered once, the file moves to done, the verdict is written", async () => {
   const r = rig(); const req = sign(); r.put(req);
   assert.strictEqual(await r.svc.scan(), 1);
