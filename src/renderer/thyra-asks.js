@@ -304,7 +304,7 @@
     // part of the repaint signature: anything that changes what render() would draw
     function sig() { return [keyOf(), showOlder, settling(), Object.keys(busy).join(), done.length, filterAgent, Object.keys(errors).join(), showMaybe, showCleared].join("#"); }
 
-    return { refresh: refresh, click: click, dismiss: dismiss, keep: keep, undo: undo, reply: reply, ageText: ageText, render: render, sig: sig, recentCount: function () { return recent().length; }, olderCount: function () { return older().length; }, rows: function () { return rows; }, setShowOlder: function (v) { showOlder = !!v; }, settling: settling };
+    return { refresh: refresh, click: click, dismiss: dismiss, keep: keep, undo: undo, reply: reply, ids: function () { return rows.map(function (r) { return r.id; }); }, ageText: ageText, render: render, sig: sig, recentCount: function () { return recent().length; }, olderCount: function () { return older().length; }, rows: function () { return rows; }, setShowOlder: function (v) { showOlder = !!v; }, settling: settling };
   }
   // v1.195.2 keep the owner's place across a repaint (the host rebuilds the whole list): scroll offset + the focused button.
   // captureFocus(box) before the rebuild, restore(list, scrollTop, box, f) after it. A card answered meanwhile is gone: focus goes to the card now at its position.

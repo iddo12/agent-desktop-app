@@ -7,6 +7,7 @@
   let docked = false, onTop = true, collapsed = false;
   let box = null, items = [], hidden = false, hiddenKey = "", busy = false, lastDraw = "", changedAt = 0, shownKey = "";
   const msgs = new Map();
+  let drawnAskIds = [];   // v1.200.5 the asks on screen: one that is gone (answered, resolved) must leave even while text is selected
   const STR = { title: (n) => (n === 1 ? "1 agent is waiting for your approval" : n + " agents are waiting for your approval"), all: (n) => "Approve all " + n, denyAll: "Deny all", yes: "Approve", no: "Deny", hide: "Hide",
     notYet: "The prompt is not on this agent's screen yet; it cannot be answered from here.", note: "Your click goes into each agent's prompt. Nothing is approved on its own. Every answer is logged." };
   const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -31,8 +32,9 @@
     if (k !== shownKey) { shownKey = k; changedAt = Date.now(); setTimeout(draw, 1100); }   // buttons stay disabled for 1 s after the list changes, so a click cannot land on a different set than the one the owner was looking at
     const sig = tab + "|" + lastCounts + "|" + k + "|" + (asks ? asks.sig() : "") + "|" + collapsed + "|" + onTop + "|" + busy + "|" + (Date.now() - changedAt < 1000) + "|" + Array.from(msgs.entries()).join(",");
     if (sig === lastDraw) { b.querySelectorAll(".ap-wait").forEach((w, i) => { if (items[i]) w.textContent = fmt(Date.now() - items[i].since); }); return; }
-    try { const sl = window.getSelection(); if (sl && !sl.isCollapsed && b.contains(sl.anchorNode)) return; } catch (e) { }   // v1.162.1: never repaint under a text selection (it would wipe it before Ctrl+C)
-    lastDraw = sig;
+    const askIds = asks ? asks.ids() : [], askGone = drawnAskIds.some((id) => !askIds.includes(id));
+    try { const sl = window.getSelection(); if (!askGone && sl && !sl.isCollapsed && b.contains(sl.anchorNode)) return; } catch (e) { }   // v1.162.1: never repaint under a text selection (it would wipe it before Ctrl+C)
+    lastDraw = sig; drawnAskIds = askIds;
     const settling = Date.now() - changedAt < 1000;
     const ae = document.activeElement, keepRid = ae && ae.classList && ae.classList.contains("ap-reply-in") && ae.dataset ? ae.dataset.rid : "", keepSel = keepRid ? [ae.selectionStart, ae.selectionEnd] : null;   // typing must survive a repaint (critic S6)
     const aeTab = ae && ae.closest && ae.closest(".tt-pane") ? ae : null;   // v1.156.0 typing in a tab's search box survives a repaint of the frame around it

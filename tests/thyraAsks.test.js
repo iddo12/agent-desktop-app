@@ -222,6 +222,11 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
     eq(find(pp, (x) => x.className === "ap-reply").length, 2, "reply box on chat agents and unknown, none on chat:false");
     ok(find(pp, (x) => x.className === "ap-reply-in").every((x) => x.dataset.rid !== "20261105-100000-c001"), "no reply box for the watchdog ask");
  }
+  // v1.200.5: a resolved card must leave the list even while text in the window is selected (card 20261212-012348-4382 stayed)
+  { let live = [Object.assign({}, rows[0], { id: "20261212-012348-4382" })];
+    const A5 = ctx2.window.ThyraAsks.create({ api: { dockAsksList: async () => ({ ok: true, rows: live }) }, el: E, fmt: String, onChange() {}, now: () => NOW, later() {} });
+    await A5.refresh(); eq(A5.ids(), ["20261212-012348-4382"], "ids() lists the asks"); live = []; await A5.refresh(); eq(A5.ids(), [], "a resolved ask drops out of ids()");
+    ok(/if \(!askGone && sl && !sl\.isCollapsed/.test(rd("renderer/approvals-popup.js")) && /drawnAskIds = askIds/.test(rd("renderer/approvals-popup.js")), "the selection guard never holds a gone ask on screen"); }
   ok(/r\.chat = !!a/.test(rd("main.js")), "main marks each ask row chat true/false");
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("thyraAsks: " + n + " checks passed");
