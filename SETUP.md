@@ -6,7 +6,7 @@ Config file: <userData>/app-config.json  (userData = the Agent Desktop data fold
 Format (schema 1): { "schema": 1, "values": { "<key>": "<absolute path>" }, "features": { "<featureId>": { "enabled": true } } }
 Resolution order for each key: environment variable AGENT_DESKTOP_<KEY_IN_SNAKE_CASE> (for example AGENT_DESKTOP_WORKSPACE_ROOT) > this file > auto-detect > not set. A feature whose keys are missing stays off and says what it needs.
 Paths must be absolute, without "..". Folders must exist (create them first). Lists (outputRoots, documentRoots, openPathRoots, toolsAllowedRoots) are JSON arrays.
-Program keys (pythonExe, claudeExe, nodeExe, gitExe, whisperExe) must end in .exe, .cmd or .bat on Windows; script keys (tasksTool, pcHealthScript, argusBuilder, scheduleInventoryScript, registryTool) must end in .py. Network (UNC \\server\share) and device paths (\\?\, \\.\) are refused for them, in the file and in the environment. Role keys (roleCoo, roleSecurity, roleOptimization, roleSeo; a trailing * only there) and exchangeInboxName / exchangeOutboxName are ONE folder name: no \, /, :, .. or drive letter. A value that does not pass is ignored, as if it were not set.
+Program keys (pythonExe, claudeExe, nodeExe, gitExe, whisperExe) must end in .exe, .cmd or .bat on Windows; script keys (tasksTool, pcHealthScript, argusBuilder, scheduleInventoryScript, registryTool, secretsTool) must end in .py. Network (UNC \\server\share) and device paths (\\?\, \\.\) are refused for them, in the file and in the environment. Role keys (roleCoo, roleSecurity, roleOptimization, roleSeo; a trailing * only there) and exchangeInboxName / exchangeOutboxName are ONE folder name: no \, /, :, .. or drive letter. A value that does not pass is ignored, as if it were not set.
 Consent (iris, claudeIntegration): these two sections are an honour-system record. The app only acts on a section that has enabled:true AND a consentAt time; whoever can edit app-config.json can write one, so the record states that the person agreed, it cannot prove it. An agent must never write one: ask the person to press Turn on in Setup. an install that already had IRIS paired, or our status line in the Claude Code settings, is recognised once at the first start.
 Wake-up watcher (optional, OFF by default): a plain section { "wakeWatcher": { "enabled": true, "dryRun": true } } in app-config.json (no consentAt needed; no Setup button yet; restart to apply). When on, an idle attached agent with nothing in its input box is woken by one fixed line when a mail marker in <workspaceRoot>/shared_state/mail/<agent folder>/ addresses it. dryRun:true only writes to the app log what would be sent. Max 6 wakes per agent and 30 per fleet per hour, never for health/finance/legal/personal agents.
 Easiest route: open Agent Desktop > Setup and press the button of each feature; or write the file by hand and restart the app.
@@ -20,6 +20,7 @@ Easiest route: open Agent Desktop > Setup and press the button of each feature; 
 - workDir (folder): Big and throwaway files folder  [env AGENT_DESKTOP_WORK_DIR]
 - exchangeDir (folder): Fleet mailbox (Exchange) folder  [env AGENT_DESKTOP_EXCHANGE_DIR]
 - usageNowFile (file): Usage file (usage_now.json)  [env AGENT_DESKTOP_USAGE_NOW_FILE]
+- secretsTool (file): My Secrets tool (kleis.py)  [env AGENT_DESKTOP_SECRETS_TOOL]
 - tasksTool (file): tasks.py  [env AGENT_DESKTOP_TASKS_TOOL]
 - registryTool (file): registry.py  [env AGENT_DESKTOP_REGISTRY_TOOL]
 - pcHealthScript (file): pc_health.py  [env AGENT_DESKTOP_PC_HEALTH_SCRIPT]
@@ -141,6 +142,10 @@ productsLibrary = the folder with products.json (list "products": id int, name, 
 ### jobCosts - Job Costs
 Needs: jobCostsFile
 jobCostsFile = job_costs.json (schema job-costs/1: window, unit, totals, projects[] {name, kind, owner, pctOfWeek, sessions, helperSessions, activeDays, calendarDays, firstDay, lastDay, topAgents[], note}, jobTypes[] {job, deliverables, avgPctOfWeekEach, totalPctOfWeek}, method); default <workspaceRoot>/shared_state/job_costs/job_costs.json, written by the usage agent's job_costs.js. Read only page.
+
+### secrets - My Secrets
+Needs: secretsTool, pythonExe
+secretsTool = kleis.py (default <agentsRoot>/<roleSecurity>/Tools/KLEIS/kleis.py). pythonExe must be written in the settings file or AGENT_DESKTOP_PYTHON_EXE (an auto-detected one is not used here). Agent Desktop runs only list, state and open.
 
 ### library - Library
 Needs: workspaceRoot

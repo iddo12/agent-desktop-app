@@ -7,6 +7,7 @@ const fs = require("fs"), path = require("path"), assert = require("assert");
 const ROOT = path.join(__dirname, "..");
 
 const FILES = [
+  "src/secretsData.js", "src/secretsMain.js", "src/renderer/secrets.js", "src/renderer/styles-secrets.css",
   "src/appConfig.js", "src/features.js", "src/setupMain.js", "src/irisGate.js",
   "src/renderer/setup.js", "src/renderer/setup-strings.js", "src/renderer/styles-setup.css",
   "tools/gen-setup-md.js", "SETUP.md",

@@ -6174,6 +6174,18 @@ try {
 } catch (e) {
   console.error("job costs failed to load:", e && e.code);
 }
+// My Secrets (read only): handlers only. Never run in demo or test mode (they would reach the real vault tool).
+try {
+  require("./secretsMain").init({
+    ipcMain,
+    getMainWindow: () => mainWindow,
+    cfg: require("./appConfig"),
+    disabled: () => demo.ON || testMode.TEST_MODE,
+    log: (line) => console.log("[secrets] " + line),
+  });
+} catch (e) {
+  console.error("secrets failed to load:", e && e.code);
+}
 ipcMain.handle("approve-telegram-tasks", (event, { ids }) => overview.approveTelegramTasks(ids)); // v1.121.0: bridge folder + python from Setup (feature "telegram")
 
 // v1.76.0: the account-wide usage scan runs in a worker thread (src/usageWorker.js) with its per-file
