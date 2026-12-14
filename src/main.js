@@ -3670,8 +3670,10 @@ async function checkApprovalBlockedPass() {
     if (haiku && now - (approvalRestartAt.get(agentPath) || 0) > 20 * 60 * 1000) {
       approvalRestartAt.set(agentPath, now);
       approvalBlockedSince.delete(agentPath);
-      try { await restartAgentSession(agentPath); logStuckWatchdog(`approval-blocked: ${agentPath} - restarted on ${pinnedModelFor(sessionCwdFor(agentPath))}`); }
-      catch (e) { logStuckWatchdog(`approval-blocked: ${agentPath} - restart failed: ${e.message}`); }
+      // v1.200.1 (QA): not awaited, so a hung restart cannot hold the scan's busy flag and stop the pop-up for everyone
+      (async () => restartAgentSession(agentPath))()
+        .then(() => logStuckWatchdog(`approval-blocked: ${agentPath} - restarted on ${pinnedModelFor(sessionCwdFor(agentPath))}`))
+        .catch((e) => logStuckWatchdog(`approval-blocked: ${agentPath} - restart failed: ${e.message}`));
     }
   }
   stallWatch.mark("approvalScan notify");
