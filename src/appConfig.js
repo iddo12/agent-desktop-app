@@ -413,7 +413,7 @@ function createAppConfig(opts) {
       }
       const en = load().features[f.id] && load().features[f.id].enabled;
       if (en === false) return { id: f.id, state: "off", missing: [], reason: "Turned off in Setup.", wired: !!f.wired };
-      let missing = f.requires.filter((k) => !usable(k));
+      let missing = f.requires.filter((k) => !usable(k) || ((f.noAuto || []).includes(k) && source(k) === "auto"));
       // A feature may carry a probe: "is the real thing here?" (for Claude Code: the full search of launchEnv, which also knows the native, package and
       // npm places). When the probe says yes the feature is ready even if the PATH-derived key is empty; when it says no the requirements stay missing.
       const probe = probes[f.id] || f.probe;

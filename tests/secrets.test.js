@@ -24,6 +24,21 @@ t("whitelist: note and unknown fields are dropped; pending first; text cleaned a
   assert.strictEqual(items[0].instructions.length, 500);
   assert.strictEqual(items[0].requestedBy, "Social  Agent");
 });
+t("an entry without a status (added in the My Secrets window) counts as stored", () => {
+  assert.strictEqual(D.parseList('[{"number": 3, "label": "added by hand"}]')[0].status, "stored");
+});
+t("an auto-detected Python does not make the feature ready", () => {
+  const os = require("os"), A = require("../src/appConfig");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sec-"));
+  try {
+    const tool = path.join(dir, "kleis.py"); fs.writeFileSync(tool, "");
+    const exe = path.join(dir, "python.exe"); fs.writeFileSync(exe, "");
+    const make = (env) => { const c = A.createAppConfig({ userDataDir: dir, env }); c.setRegistry(require("../src/features")); return c.feature("secrets"); };
+    const auto = make({ PATH: dir, AGENT_DESKTOP_SECRETS_TOOL: tool });
+    assert.strictEqual(auto.state, "needs-setup"); assert.deepStrictEqual(auto.missing, ["pythonExe"]);
+    assert.strictEqual(make({ PATH: dir, AGENT_DESKTOP_SECRETS_TOOL: tool, AGENT_DESKTOP_PYTHON_EXE: exe }).state, "ready");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 t("runs only list and state with the configured Python, no shell, 5 s timeout", async () => {
   const calls = [];
   const r = await D.createStore({ cfg: cfg(), exists, execFile: answers(() => JSON.stringify(seed), calls) }).load();

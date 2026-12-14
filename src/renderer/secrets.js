@@ -7,7 +7,7 @@
   const agentList = document.getElementById("agent-list");
   if (!api || !agentList || !agentList.parentNode) return;
 
-  const OPEN_MS = 60000, IDLE_MS = 300000;
+  const OPEN_MS = 60000, IDLE_MS = 300000, SETUP_MS = 10000;
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function btn(label, cls, onClick) { const b = el("button", cls, label); b.type = "button"; b.addEventListener("click", onClick); return b; }
 
@@ -125,7 +125,7 @@
     bodyHost.scrollTop = top;
   }
 
-  function schedule() { clearTimeout(timer); timer = setTimeout(refresh, open ? OPEN_MS : IDLE_MS); }
+  function schedule() { clearTimeout(timer); timer = setTimeout(refresh, open ? OPEN_MS : nav.hidden ? SETUP_MS : IDLE_MS); }
   function refresh() {
     if (loading) return;
     loading = true; clearTimeout(timer);

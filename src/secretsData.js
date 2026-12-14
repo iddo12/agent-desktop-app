@@ -31,6 +31,7 @@ function parseList(stdout) {
     if (!e || typeof e !== "object" || !Number.isInteger(e.number) || e.number < 0) continue;
     const item = { number: e.number };
     for (const k of Object.keys(TEXT_FIELDS)) item[k] = cleanText(e[k], TEXT_FIELDS[k]);
+    if (!item.status) item.status = "stored";   // entries added in the My Secrets window carry no status
     out.push(item);
   }
   const rank = (x) => (x.status === "pending" ? 0 : 1);

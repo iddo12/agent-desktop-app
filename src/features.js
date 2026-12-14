@@ -124,7 +124,7 @@ const FEATURES = [
     agentHelp: "jobCostsFile = job_costs.json (schema job-costs/1: window, unit, totals, projects[] {name, kind, owner, pctOfWeek, sessions, helperSessions, activeDays, calendarDays, firstDay, lastDay, topAgents[], note}, jobTypes[] {job, deliverables, avgPctOfWeekEach, totalPctOfWeek}, method); default <workspaceRoot>/shared_state/job_costs/job_costs.json, written by the usage agent's job_costs.js. Read only page.",
   },
   {
-    id: "secrets", group: "daily", title: "My Secrets", tileId: "secrets", wired: true, requires: ["secretsTool", "pythonExe"],
+    id: "secrets", group: "daily", title: "My Secrets", tileId: "secrets", wired: true, requires: ["secretsTool", "pythonExe"], noAuto: ["pythonExe"],
     steps: [step("secretsTool", "file", "My Secrets tool (kleis.py)", "The command line tool of your My Secrets vault."), step("pythonExe", "file", "Python", "The python program that runs it. It must be chosen here: one found on PATH is not used for the vault.")],
     help: "A read-only list of the secrets in your My Secrets vault (number and name, never the value) and of agents' pending requests. Adding, unlocking and deleting stay in My Secrets itself. Choose the Python program here even if it is already filled in.",
     agentHelp: "secretsTool = kleis.py (default <agentsRoot>/<roleSecurity>/Tools/KLEIS/kleis.py). pythonExe must be written in the settings file or AGENT_DESKTOP_PYTHON_EXE (an auto-detected one is not used here). Agent Desktop runs only list, state and open.",
