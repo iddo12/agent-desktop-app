@@ -6032,7 +6032,7 @@ ipcMain.handle("argus-set-idea-decision", (event, payload) => argus.setIdeaDecis
 const cfgList = (key) => { const v = require("./appConfig").get(key); return Array.isArray(v) ? v : v ? [v] : []; };
 const uniqRoots = (a) => a.filter((x, i) => x && a.findIndex((y) => String(y).toLowerCase() === String(x).toLowerCase()) === i);
 const registryBase = () => (demo.ON || testMode.TEST_MODE ? AGENTS_ROOT : require("./appConfig").get("workspaceRoot")) || AGENTS_ROOT;
-ipcMain.handle("registry-list", () => registry.listRegistry(registryBase()));
+ipcMain.handle("registry-list", () => registry.listRegistryAsync(registryBase()));
 // v1.121.0: the Library is "ready" when its workspace folder is configured. The demo and a sandbox (which run on their own root) count as ready only once that root has a registry folder.
 ipcMain.handle("library-ready", () => {
   try {

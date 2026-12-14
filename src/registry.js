@@ -255,9 +255,54 @@ function registrySignatureFresh(workspaceRoot) {
   }
   return parts.join("|");
 }
+// v1.200.4: the same signature with async readdir/stat, for the Library's IPC. 2,235 statSync per call blocked the main
+// thread (stall watch 14 Dec: registry-list 42 freezes, 43 s in 5 h). Batched so the file thread pool is not flooded.
+const SIG_BATCH = 64;
+async function registrySignatureAsync(workspaceRoot) {
+  const dir = registryDir(workspaceRoot);
+  let files;
+  try { files = (await fs.promises.readdir(dir)).filter((f) => f.endsWith(".json") && !f.startsWith(".") && !isSyncConflictCopy(f)).sort(); } catch (e) { return "none"; }
+  const parts = [];
+  for (let i = 0; i < files.length; i += SIG_BATCH) {
+    parts.push(...await Promise.all(files.slice(i, i + SIG_BATCH).map(async (f) => {
+      const p = path.join(dir, f);
+      try { const s = await fs.promises.stat(p); sigStats.set(p, { at: Date.now(), size: s.size, mtimeMs: s.mtimeMs }); return f + ":" + s.size + ":" + s.mtimeMs; } catch (e) { sigStats.delete(p); return f + ":-"; }
+    })));
+  }
+  return parts.join("|");
+}
+let generation = 0; // bumped by invalidateListCache: an async answer taken before it is not kept
+const sigPending = new Map(); // workspaceRoot -> promise of the running async signature
+function currentSignature(workspaceRoot) {
+  const m = sigMemo.get(workspaceRoot);
+  if (m && Date.now() - m.at < SIG_TTL_MS()) return Promise.resolve(m.sig);
+  let run = sigPending.get(workspaceRoot);
+  if (run) return run;
+  run = registrySignatureAsync(workspaceRoot).then((sig) => {
+    sigMemo.set(workspaceRoot, { at: Date.now(), sig });
+    return sig;
+  }).finally(() => { if (sigPending.get(workspaceRoot) === run) sigPending.delete(workspaceRoot); });
+  sigPending.set(workspaceRoot, run);
+  return run;
+}
+// listRegistry without the sync work: a changed or first-time list is built from async stats. Falls back to the sync
+// build only when the background build failed or the cache was invalidated meanwhile.
+async function listRegistryAsync(workspaceRoot) {
+  const gen = generation;
+  const sig = await currentSignature(workspaceRoot);
+  // twice: a refresh already running for an older signature is awaited first, then ours
+  for (let i = 0; i < 2 && gen === generation; i++) {
+    const hit = listCache.get(workspaceRoot);
+    if (hit && hit.sig === sig) break;
+    await refreshInBackground(workspaceRoot, sig);
+  }
+  return gen === generation ? listForSignature(workspaceRoot, sig) : listRegistry(workspaceRoot);
+}
 function listRegistry(workspaceRoot) {
+  return listForSignature(workspaceRoot, registrySignature(workspaceRoot));
+}
+function listForSignature(workspaceRoot, sig) {
   const now = Date.now();
-  const sig = registrySignature(workspaceRoot);
   const hit = listCache.get(workspaceRoot);
   if (hit && hit.sig === sig && now - hit.at < EXISTS_MEMO_MS) return hit.value;
   if (hit && hit.sig === sig && now - refreshFailedAt < EXISTS_MEMO_MS) return hit.value; // v1.194.14 (INFO-1): a failed refresh is retried after a memo period, not on every call
@@ -276,6 +321,7 @@ const refreshing = new Map(); // workspaceRoot -> promise of the running backgro
 let refreshFailedAt = 0;
 function refreshInBackground(workspaceRoot, sig) {
   if (refreshing.has(workspaceRoot)) return refreshing.get(workspaceRoot);
+  const before = listCache.get(workspaceRoot), gen = generation;
   const run = (async () => {
     // v1.194.14 (QA 1.194.12 LOW-1): one entry list per refresh (it was loaded twice) and the signature's stats are
     // trusted at any age here, so a refresh makes no statSync per entry file even when the async stats take > 2 s.
@@ -289,7 +335,8 @@ function refreshInBackground(workspaceRoot, sig) {
     const statOf = (p) => (stats.has(p) ? stats.get(p) : syncStatOf(p));
     const value = mergeWebCopies(listRegistryRaw(workspaceRoot, statOf, "any", entries));
     const cur = listCache.get(workspaceRoot);
-    if (cur && cur.sig === sig) listCache.set(workspaceRoot, { sig, at: Date.now(), value }); // a newer sync build wins
+    // a newer sync build wins: stored only over the list this run started from, or one of the same signature
+    if (gen === generation && (cur === before || (cur && cur.sig === sig))) listCache.set(workspaceRoot, { sig, at: Date.now(), value });
     refreshFailedAt = 0;
   })().catch((e) => {
     // INFO-1: logged (once per failure period), the stale list stays, retried after EXISTS_MEMO_MS
@@ -299,7 +346,7 @@ function refreshInBackground(workspaceRoot, sig) {
   refreshing.set(workspaceRoot, run);
   return run;
 }
-function invalidateListCache() { listCache.clear(); sigMemo.clear(); }
+function invalidateListCache() { generation++; listCache.clear(); sigMemo.clear(); sigPending.clear(); }
 
 function findEntry(workspaceRoot, id) {
   return loadEntries(workspaceRoot).find((e) => e.id === id) || null;
@@ -360,4 +407,4 @@ async function registryAction(workspaceRoot, id, action) {
   return err ? { ok: false, error: err } : { ok: true };
 }
 
-module.exports = { listRegistry, registryAction, loadEntries, invalidateListCache, registrySignature, listRegistryRaw, mergeWebCopies, refreshInBackground, EXISTS_MEMO_MS };
+module.exports = { listRegistry, listRegistryAsync, registryAction, loadEntries, invalidateListCache, registrySignature, listRegistryRaw, mergeWebCopies, refreshInBackground, EXISTS_MEMO_MS };
