@@ -32,17 +32,21 @@ const appData = process.env.APPDATA || path.join(require("os").homedir(), "AppDa
 const dir = path.join(appData, isTest ? "agent-desktop-test" : "agent-desktop", "iris");
 let pipeName;
 
-// v1.200.0: a send that did not reach the app is still logged (undelivered), so the checker can resend it once.
-function ledgerNote(id, delivered, refused) {
-  if (ledgerDone || cmd !== "send" || !req || args.includes("--no-ledger")) return;
+// v1.200.0: every send is logged. state: delivered | queued | pending | refused | undelivered (never reached the app).
+// Safe to call before the request is built (app closed, missing token): it then logs what is known from the command line.
+let req;
+function ledgerNote(id, state) {
+  if (ledgerDone || cmd !== "send" || args.includes("--no-ledger")) return;
+  const peer = req ? req.to : opt("to"), text = req ? req.text : (opt("text") || "");
+  if (!peer) return;
   ledgerDone = true;
   try {
     ledger.recordSend({ id: opt("ledger-id") ? (id || null) : (id || "L" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
-      peer: req.to, text: req.text, delivered: !!delivered, refused: !!refused, resendOf: opt("ledger-id") || null });
+      peer, text, state, fromAgent: opt("from"), resendOf: opt("ledger-id") || null });
   } catch (e) { /* the ledger never blocks a send */ }
 }
 function fail(msg, refused) {
-  ledgerNote(null, false, refused);
+  ledgerNote(null, refused ? "refused" : "undelivered");
   console.error(`iris: ${msg}`);
   process.exit(1);
 }
@@ -66,7 +70,6 @@ if (!dryRun) try { pipeName = fs.readFileSync(path.join(dir, "pipe-name"), "utf8
   fail("can't find the IRIS pipe name - is Agent Desktop running?");
 }
 
-let req;
 if (cmd === "peers" || cmd === "status") {
   req = { cmd };
 } else if (cmd === "agents") {
@@ -108,7 +111,7 @@ function handle(buf) {
   try { res = JSON.parse(buf.trim()); } catch (e) { fail("bad reply from Agent Desktop"); }
   if (!res.ok) fail(res.reason || "failed", true); // app refused (e.g. blocked-secret): the text is never kept
   if (cmd === "send") {
-    ledgerNote(res.id, !res.pending && res.status === "delivered");
+    ledgerNote(res.id, res.pending ? "pending" : res.status === "delivered" ? "delivered" : res.status === "rejected" ? "refused" : "queued");
     if (res.pending) {
       console.log(`queued to ${res.peer} - id ${res.id} - a reply only leaves this machine after a human approves it in the Links tab`);
     } else {
@@ -138,5 +141,6 @@ function connect(name, fallbacks) {
 if (dryRun) {
   const st = opt("dry-status") || "delivered";
   if (st === "fail") fail("dry-run: Agent Desktop isn't reachable");
-  handle(JSON.stringify({ ok: true, peer: req.to, id: "dry" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), status: st }));
+  if (st === "refused") handle(JSON.stringify({ ok: false, reason: "blocked-secret" }));
+  else handle(JSON.stringify({ ok: true, pending: st === "pending", peer: req.to, id: "dry" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), status: st }));
 } else connect(pipeName, null);

@@ -254,7 +254,7 @@ function wiring() {
   ok(!/setInterval/.test(vis + pf + mh.slice(mh.indexOf("health-pane-feed"))), "no polling timers in the pane");
   ok(/window\.healthVisual\.clear\(\)/.test(hl), "closing My Health clears the feed from the page");
   const pkg = JSON.parse(read("package.json"));
-  ok(/^1\.114\.\d+$/.test(pkg.version) || /^1\.(11[5-9]|1[2-9]\d)\./.test(pkg.version), "version is 1.114.0 or later");
+  ok(/^1\.114\.\d+$/.test(pkg.version) || /^1\.(11[5-9]|1[2-9]\d|[2-9]\d\d)\./.test(pkg.version), "version is 1.114.0 or later");
   ok(pkg.scripts.test.indexOf("node tests/health-pane.test.js") >= 0, "this test is in the npm test line");
   for (const f of ["src/renderer/health-visual.js", "src/renderer/styles-health-visual.css", "src/health/pane-logic.js"]) ok(fs.existsSync(path.join(root, f)), f + " exists");
   // every function the renderer calls on L exists in the logic's exports
