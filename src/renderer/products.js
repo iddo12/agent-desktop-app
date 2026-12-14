@@ -125,6 +125,14 @@
     if (e.tags.length) { const t = el("div", "pd-tags"); e.tags.forEach((x) => t.appendChild(el("span", "pd-tag", x))); facts.appendChild(row("Tags", t)); }
     if (e.added) facts.appendChild(row("Added", el("span", "pd-v", e.added.slice(0, 10))));
     p.appendChild(facts);
+    if (S.canShare && e.kind !== "personal") {   // v1.201.0: manual switch for the private SmallRig page; nothing is ever shared automatically
+      const box = el("div", "pd-share"); const on = !!e.sharedSmallRig;
+      box.appendChild(el("span", "pd-k", "SmallRig page"));
+      box.appendChild(el("span", "pd-v", on ? "Shown on the private SmallRig page" : "Not on the SmallRig page"));
+      const sb = btn(S.sharing ? "Working..." : (on ? "Remove from SmallRig page" : "Send to SmallRig page"), "pd-btn", () => S.onShare(e.id, !on)); sb.disabled = !!S.sharing;
+      box.appendChild(sb);
+      p.appendChild(box);
+    }
     return p;
   }
 
@@ -242,6 +250,11 @@
   };
   S.onOpen = (id) => { S.imgIdx = 0; S.mode = "3d"; S.openId = S.openId === id ? null : id; markSel(); paintPanel(); };
   S.onClosePanel = () => { S.openId = null; markSel(); paintPanel(); };
+  S.onShare = (id, on) => {
+    const it = S.items && S.items.find((x) => x.id === id); if (!it || !api.share || S.sharing) return;
+    S.sharing = true; paintPanel();
+    api.share(id, on).then((r) => { if (r && r.ok) it.sharedSmallRig = on; else window.alert("Could not change the SmallRig page switch (" + ((r && r.reason) || "unknown") + ")."); S.sharing = false; paintPanel(); }).catch(() => { S.sharing = false; window.alert("Could not change the SmallRig page switch."); paintPanel(); });
+  };
   S.onPick = (i) => { S.imgIdx = i; paintPanel(); };
   S.onMode = (m) => { S.mode = m; paintPanel(); };
 
@@ -249,7 +262,7 @@
     if (S.loading) return Promise.resolve();
     S.loading = true; paintHead();
     return api.load().then((r) => {
-      if (r && r.ok) { S.items = r.items; S.reason = ""; S.model3dFail = {}; } else { S.items = []; S.reason = (r && r.reason) || "unreadable"; }
+      if (r && r.ok) { S.items = r.items; S.canShare = !!r.canShare; S.reason = ""; S.model3dFail = {}; } else { S.items = []; S.reason = (r && r.reason) || "unreadable"; }
     }).catch(() => { S.items = []; S.reason = "unreadable"; }).then(() => {
       S.loading = false;
       // a remembered stage tab that is empty for this list falls back to All (an explicit click on an empty tab is kept)

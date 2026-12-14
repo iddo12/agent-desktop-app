@@ -58,6 +58,7 @@ function cleanEntry(s, dir, realDir, roots) {
     summary: clip(s.summary, 300).trim(), notes: clip(s.notes, 3000),
     images, tags: (Array.isArray(s.tags) ? s.tags : []).map((t) => clip(t, 40).trim()).filter(Boolean).slice(0, 30),
     added: clip(s.added, 40), demo: s.demo === true,
+    sharedSmallRig: Array.isArray(s.shared_with) && s.shared_with.some((x) => String(x).toLowerCase() === "smallrig"),   // manual switch for the private SmallRig page (v1.201.0)
     model: resolveModel(roots, s.model), modelMissing: typeof s.model === "string" && s.model !== "" && !resolveModel(roots, s.model),   // main keeps .abs; the renderer only gets kind / name / size
   };
 }

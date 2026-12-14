@@ -399,6 +399,7 @@ contextBridge.exposeInMainWorld("api", {
   // v1.165.0 Products (read only). No argument: main reads products.json from the configured folder.
   products: {
     load: () => ipcRenderer.invoke("products-load"), model: (id) => ipcRenderer.invoke("products-model", { id }),
+    share: (id, on) => ipcRenderer.invoke("products-share", { id, on: on === true }),
   },
   tools: {
     load: () => ipcRenderer.invoke("tools-load"),
