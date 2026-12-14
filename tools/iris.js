@@ -33,16 +33,16 @@ const dir = path.join(appData, isTest ? "agent-desktop-test" : "agent-desktop", 
 let pipeName;
 
 // v1.200.0: a send that did not reach the app is still logged (undelivered), so the checker can resend it once.
-function ledgerNote(id, delivered) {
+function ledgerNote(id, delivered, refused) {
   if (ledgerDone || cmd !== "send" || !req || args.includes("--no-ledger")) return;
   ledgerDone = true;
   try {
     ledger.recordSend({ id: opt("ledger-id") ? (id || null) : (id || "L" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
-      peer: req.to, text: req.text, delivered: !!delivered, resendOf: opt("ledger-id") || null });
+      peer: req.to, text: req.text, delivered: !!delivered, refused: !!refused, resendOf: opt("ledger-id") || null });
   } catch (e) { /* the ledger never blocks a send */ }
 }
-function fail(msg) {
-  ledgerNote(null, false);
+function fail(msg, refused) {
+  ledgerNote(null, false, refused);
   console.error(`iris: ${msg}`);
   process.exit(1);
 }
@@ -106,7 +106,7 @@ function otherPipes() {
 function handle(buf) {
   let res;
   try { res = JSON.parse(buf.trim()); } catch (e) { fail("bad reply from Agent Desktop"); }
-  if (!res.ok) fail(res.reason || "failed");
+  if (!res.ok) fail(res.reason || "failed", true); // app refused (e.g. blocked-secret): the text is never kept
   if (cmd === "send") {
     ledgerNote(res.id, !res.pending && res.status === "delivered");
     if (res.pending) {
