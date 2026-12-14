@@ -7,16 +7,21 @@
 //   node tools/iris.js send --to "<peer name or id>" --text "..." [--type info|request|reply] [--reply-to <id>] [--from "<agent>"]
 //   node tools/iris.js send --to "<peer>" --file message.txt
 //   add --test to talk to the sandbox instance
+//   v1.200.0 ledger: every send is logged (no content) in shared_state\iris_ledger\ledger.jsonl (env IRIS_LEDGER_PATH overrides);
+//   --dry-run [--dry-status delivered|queued|fail] does not touch the app (tests); --ledger-id <id> = the checker's resend of that entry
 const fs = require("fs");
 const path = require("path");
 const net = require("net");
 
 const args = process.argv.slice(2);
 const isTest = args.includes("--test");
+const dryRun = args.includes("--dry-run");
+const ledger = require("../src/iris/ledger");
+let ledgerDone = false;
 const cmd = args.find((a) => !a.startsWith("--") && !isValueOf(a));
 function isValueOf(a) {
   const i = args.indexOf(a);
-  return i > 0 && args[i - 1].startsWith("--") && !["--test"].includes(args[i - 1]);
+  return i > 0 && args[i - 1].startsWith("--") && !["--test", "--dry-run"].includes(args[i - 1]);
 }
 function opt(name) {
   const i = args.indexOf(`--${name}`);
@@ -27,7 +32,17 @@ const appData = process.env.APPDATA || path.join(require("os").homedir(), "AppDa
 const dir = path.join(appData, isTest ? "agent-desktop-test" : "agent-desktop", "iris");
 let pipeName;
 
+// v1.200.0: a send that did not reach the app is still logged (undelivered), so the checker can resend it once.
+function ledgerNote(id, delivered) {
+  if (ledgerDone || cmd !== "send" || !req || args.includes("--no-ledger")) return;
+  ledgerDone = true;
+  try {
+    ledger.recordSend({ id: opt("ledger-id") ? (id || null) : (id || "L" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+      peer: req.to, text: req.text, delivered: !!delivered, resendOf: opt("ledger-id") || null });
+  } catch (e) { /* the ledger never blocks a send */ }
+}
 function fail(msg) {
+  ledgerNote(null, false);
   console.error(`iris: ${msg}`);
   process.exit(1);
 }
@@ -41,13 +56,13 @@ function readOwn(file) {
   return r.text;
 }
 
-let token;
-try { token = fs.readFileSync(path.join(dir, "local-token"), "utf8").trim(); } catch (e) {
+let token = "dry";
+if (!dryRun) try { token = fs.readFileSync(path.join(dir, "local-token"), "utf8").trim(); } catch (e) {
   fail(`can't read the local token in ${dir} - is Agent Desktop running with IRIS installed?`);
 }
 
 // The app picks a random pipe name at each start and writes it here.
-try { pipeName = fs.readFileSync(path.join(dir, "pipe-name"), "utf8").trim(); } catch (e) {
+if (!dryRun) try { pipeName = fs.readFileSync(path.join(dir, "pipe-name"), "utf8").trim(); } catch (e) {
   fail("can't find the IRIS pipe name - is Agent Desktop running?");
 }
 
@@ -93,6 +108,7 @@ function handle(buf) {
   try { res = JSON.parse(buf.trim()); } catch (e) { fail("bad reply from Agent Desktop"); }
   if (!res.ok) fail(res.reason || "failed");
   if (cmd === "send") {
+    ledgerNote(res.id, !res.pending && res.status === "delivered");
     if (res.pending) {
       console.log(`queued to ${res.peer} - id ${res.id} - a reply only leaves this machine after a human approves it in the Links tab`);
     } else {
@@ -119,4 +135,8 @@ function connect(name, fallbacks) {
   sock.on("data", (d) => { buf += d.toString("utf8"); });
   sock.on("end", () => handle(buf));
 }
-connect(pipeName, null);
+if (dryRun) {
+  const st = opt("dry-status") || "delivered";
+  if (st === "fail") fail("dry-run: Agent Desktop isn't reachable");
+  handle(JSON.stringify({ ok: true, peer: req.to, id: "dry" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), status: st }));
+} else connect(pipeName, null);
