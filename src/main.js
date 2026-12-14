@@ -3611,16 +3611,23 @@ const approvalPending = new Map();      // agentPath -> { needs, since }
 const APPROVAL_SHOW_MS = 2 * 1000;
 let approvalsLastKey = "";
 const approvalAccept = approvalScan.makeAgentAccept((p) => fs.existsSync(p), (p) => sessionCwdPath(p)); // v1.194.15
+let approvalScanBusy = false;   // v1.200.1: the scan awaits the disk now, so a slow pass must not be overlapped by the next 3 s tick
 async function checkApprovalBlocked() {
-  const now = Date.now();
+  if (approvalScanBusy) return;
+  approvalScanBusy = true;
+  try { await checkApprovalBlockedPass(); } finally { approvalScanBusy = false; }
+}
+async function checkApprovalBlockedPass() {
+  let now = Date.now();
   // Scans the daemon's job files, NOT ptySessions: an agent whose tab was never opened has no attach client, and the
   // first version (ptySessions only) never saw the two hung agents after an app restart.
   const jobsDir = path.join(require("os").homedir(), ".claude", "jobs");
   stallWatch.mark("approvalScan jobs");
   // v1.194.15: one existsSync per agent folder per minute, not one per job file every 3 s (~190 sync checks on
   // Dropbox paths per tick; stall watch 11 Dec: this timer froze the main thread 0.4-0.9 s, 12 times)
-  const states = approvalScan.collectAgentJobStates(jobsDir, now, approvalScanCache, (st) => approvalAccept(st, now));
+  const states = await approvalScan.collectAgentJobStates(jobsDir, now, approvalScanCache, (st) => approvalAccept(st, now));
   if (!states) return;
+  now = Date.now();   // the reads above may have taken a while
   stallWatch.mark("approvalScan decide");
   for (const ap of approvalScan.newlyWorking(states, jobsWorking)) require("./archive").invalidateAgentCache(sessionCwdPath(ap));
   // v1.77.3: decide per agent AFTER the whole scan; a stale non-blocked job file must not reset the 90 s waiting timer of a blocked one

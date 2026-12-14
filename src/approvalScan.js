@@ -19,10 +19,12 @@ function isApprovalBlocked(st) {
 
 // accept(st) -> agentPath or null (fleet filter supplied by main.js). Returns Map agentPath -> { blocked: st|null }.
 // When several job files of one agent are blocked, the one with the newest mtime wins.
-function collectAgentJobStates(jobsDir, now, cache, accept, fsApi) {
-  const f = fsApi || fs;
+// v1.200.1: async (fs.promises), one file at a time. A slow disk made these reads take 13-30 s ON the main thread
+// (stall watch 11-14 Dec, mark "approvalScan jobs"): now they wait in the background.
+async function collectAgentJobStates(jobsDir, now, cache, accept, fsApi) {
+  const f = fsApi || fs.promises;
   let ids;
-  try { ids = f.readdirSync(jobsDir); } catch (_) { return null; }
+  try { ids = await f.readdir(jobsDir); } catch (_) { return null; }
   const out = new Map();
   const liveIds = new Set();
   for (const id of ids) {
@@ -30,11 +32,11 @@ function collectAgentJobStates(jobsDir, now, cache, accept, fsApi) {
     const file = path.join(jobsDir, id, "state.json");
     let mtimeMs, st;
     try {
-      mtimeMs = f.statSync(file).mtimeMs;
+      mtimeMs = (await f.stat(file)).mtimeMs;
       if (now - mtimeMs > MAX_AGE_MS) { cache.old.add(id); cache.parsed.delete(id); continue; }
       const c = cache.parsed.get(id);
       if (c && c.mtimeMs === mtimeMs) st = c.st;
-      else { st = JSON.parse(f.readFileSync(file, "utf-8")); cache.parsed.set(id, { mtimeMs, st }); }
+      else { st = JSON.parse(await f.readFile(file, "utf-8")); cache.parsed.set(id, { mtimeMs, st }); }
     } catch (_) { continue; }
     liveIds.add(id);
     if (!st) continue;
