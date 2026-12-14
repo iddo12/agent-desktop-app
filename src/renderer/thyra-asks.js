@@ -75,7 +75,7 @@
 
   function create(opts) {
     var api = opts.api, el = opts.el, fmt = opts.fmt, onChange = opts.onChange || function () {}, clock = opts.now || Date.now, later = opts.later || setTimeout;
-    var rows = [], showOlder = false, changedAt = 0, lastKey = "", busy = {}, done = [], filterAgent = "", errors = {}, drafts = {}, cleared = [], showMaybe = false, showCleared = false;
+    var rows = [], showOlder = false, changedAt = 0, lastKey = "", busy = {}, done = [], filterAgent = "", errors = {}, drafts = {}, cleared = [], showMaybe = false, showCleared = false, started = 0, floor = 0;
 
     function keyOf() { return rows.map(function (r) { return r.id + "|" + (r.seq || 0) + "|" + (r.recommend || "") + "|" + (r.blocks ? 1 : 0) + (r.blocksAgent || "") + "|" + (r.command || "") + (r.shell || "") + (r.commandBad ? 1 : 0) + "|" + (r.older ? 1 : 0) + "|" + (r.maybeAnswered ? 1 : 0) + "|" + (r.kind || "ask") + "|" + (r.quick || []).join("\u0001"); }).join("\n") + "#" + cleared.map(function (c) { return c.id; }).join(","); }
     function recent() { return rows.filter(function (r) { return !r.older; }); }
@@ -83,10 +83,15 @@
     function maybe() { return []; }   // hint only: such rows stay in the main list
     function settling() { return clock() - changedAt < SETTLE_MS; }
 
+    // v1.200.2: the list is read in the background, so replies can arrive late. A reply is drawn only if nothing newer was drawn and no click was settled after it was asked for.
+    function stale() { floor = started; }
     function refresh() {
+      var mine = ++started;
       return Promise.resolve(api.dockAsksList()).then(function (r) {
+        if (mine <= floor) return;
+        floor = mine;
         rows = r && r.ok && Array.isArray(r.rows) ? r.rows : []; cleared = r && r.ok && Array.isArray(r.cleared) ? r.cleared : [];
-      }, function () { rows = []; cleared = []; }).then(function () {
+      }, function () { if (mine > floor) { floor = mine; rows = []; cleared = []; } }).then(function () {
         var k = keyOf();
         if (k !== lastKey) { lastKey = k; changedAt = clock(); later(onChange, SETTLE_MS + 100); }   // buttons stay disabled 1 s after the list changes, like the permission rows
         onChange();
@@ -104,7 +109,7 @@
       busy[row.id] = true; delete errors[row.id]; onChange();
       var req = { id: row.id, shown: shownOfRow(row) };
       return Promise.resolve().then(function () { return api.dockAskDismiss(req); }).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
-        delete busy[row.id];
+        delete busy[row.id]; stale();
         if (r && r.ok) { rows = rows.filter(function (x) { return x.id !== row.id; }); note("Cleared (" + row.agent + "): no answer was sent", false); }
         else errors[row.id] = "Not cleared: " + String((r && r.error) || "unknown error");
         return refresh().then(function () {
@@ -122,7 +127,7 @@
       busy[row.id] = true; delete errors[row.id]; onChange();
       var req = { id: row.id, text: text, keep: !!keep, shown: shownOfRow(row) };
       return Promise.resolve().then(function () { return api.dockAskReply(req); }).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
-        delete busy[row.id];
+        delete busy[row.id]; stale();
         if (r && r.ok) {
           delete drafts[row.id];
           if (!keep) rows = rows.filter(function (x) { return x.id !== row.id; });
@@ -141,7 +146,7 @@
       if (busy[id] || settling() || !call) return null;
       busy[id] = true; delete errors[id]; onChange();
       return Promise.resolve().then(function () { return call({ id: id }); }).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
-        delete busy[id];
+        delete busy[id]; stale();
         if (r && r.ok) note(okText, false); else errors[id] = label + ": " + String((r && r.error) || "unknown error");
         return refresh().then(function () { return r || { ok: false }; });
       });
@@ -155,7 +160,7 @@
       busy[row.id] = true; delete errors[row.id]; onChange();
       var req = { id: row.id, label: label, shown: shownOfRow(row) };
       return Promise.resolve().then(function () { return api.dockAskAnswer(req); }).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
-        delete busy[row.id];
+        delete busy[row.id]; stale();
         if (r && r.ok) {
           rows = rows.filter(function (x) { return x.id !== row.id; });
           if (r.saved) note("Answered: " + label + ". " + r.message, false, SAVED_NOTE_MS);
