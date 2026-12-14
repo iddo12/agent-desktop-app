@@ -213,7 +213,7 @@
   view.append(headHost, split, toast);
   document.getElementById("main-panel").appendChild(view);
 
-  const S = { items: null, shown: null, reason: "", loading: false, canSync: false, partner: "", syncing: false, syncMsg: "", syncOk: false, openId: null, slideIdx: 0, viewer: null, f: { src: "mine", type: "all", group: "", tag: "", status: "", q: "" } };
+  const S = { items: null, shown: null, reason: "", loading: false, canSync: false, partner: "", syncing: false, syncMsg: "", syncOk: false, openId: null, slideIdx: 0, viewer: null, f: { src: "all", type: "all", group: "", tag: "", status: "", q: "" } };
   let open = false, navEl = null, toastTimer = null, qTimer = null;
 
   function say(msg) { toast.textContent = msg; toast.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.add("hidden"), 2600); }
@@ -245,7 +245,7 @@
     if (typing) { clearTimeout(qTimer); qTimer = setTimeout(() => { recompute(); paintHead(); paintBody(); }, 120); return; }   // typing: redraw cards only, the search box keeps focus
     render();
   };
-  S.onClear = () => { S.f = { src: "mine", type: "all", group: "", tag: "", status: "", q: "" }; render(); };
+  S.onClear = () => { S.f = { src: "all", type: "all", group: "", tag: "", status: "", q: "" }; render(); };
   S.onOpen = (id) => { S.openId = S.openId === id ? null : id; S.slideIdx = 0; markSel(); paintPanel(); };
   S.onClosePanel = () => { S.openId = null; markSel(); paintPanel(); };
   S.onCopy = (text) => {
