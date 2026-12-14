@@ -97,6 +97,15 @@ t("app closed (no --dry-run): no crash, logged undelivered with the text kept", 
   assert.strictEqual(l.length, 1); assert.strictEqual(l[0].from, "Security"); assert.strictEqual(l[0].status, "sent");
   assert.strictEqual(L.readPending(lp)[l[0].id], "From Security: app is closed");
 });
+t("app closed + secret-looking text: logged refused, no text kept on disk (review 2026-12-14)", () => {
+  const d = tmp(), lp = path.join(d, "ledger.jsonl"), key = "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUv";
+  const r = cp.spawnSync(process.execPath, [IRIS, "send", "--to", "9ANRDEE8GS39PVJJ", "--text", "From Security: the key is " + key],
+    { env: Object.assign({}, process.env, { IRIS_LEDGER_PATH: lp, APPDATA: d }), encoding: "utf8" });
+  assert.strictEqual(r.status, 1);
+  assert.deepStrictEqual(L.readPending(lp), {});
+  assert.ok(!fs.readFileSync(lp, "utf8").includes(key), "key must not be in the ledger");
+  assert.ok(lines(lp).every((x) => x.status !== "undelivered"));
+});
 t("app closed + --file: entry has agent, subject and the pending text", () => {
   const d = tmp(), lp = path.join(d, "ledger.jsonl"), f = path.join(d, "note.txt");
   fs.writeFileSync(f, "From Security: from a file");
@@ -127,5 +136,29 @@ t("--no-ledger writes nothing", () => {
   const d = tmp(), lp = path.join(d, "ledger.jsonl");
   run(lp, ["--text", "From Security: x", "--no-ledger"]);
   assert.ok(!fs.existsSync(lp));
+});
+t("secret-looking text: not even the 60-char subject reaches ledger.jsonl (QA 2026-12-14)", () => {
+  const samples = ["the password is Hunter2abc", "pwd Hunter2abc", "pin code is 482913", "token is Hunter2abc", "Bearer Hunter2abcXYZ", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc"];
+  for (const smp of samples) {
+    const d = tmp(), lp = path.join(d, "ledger.jsonl");
+    const r = cp.spawnSync(process.execPath, [IRIS, "send", "--to", "9ANRDEE8GS39PVJJ", "--text", "From Security: " + smp],
+      { env: Object.assign({}, process.env, { IRIS_LEDGER_PATH: lp, APPDATA: d }), encoding: "utf8" });
+    assert.strictEqual(r.status, 1, smp);
+    const raw = fs.existsSync(lp) ? fs.readFileSync(lp, "utf8") : "";
+    for (const bit of ["Hunter2abc", "482913", "eyJhbGci"]) assert.ok(!raw.includes(bit), smp + " leaked " + bit);
+    assert.deepStrictEqual(L.readPending(lp), {});
+  }
+  const d = tmp(), lp = path.join(d, "ledger.jsonl");
+  L.recordSend({ id: "x1", peer: "p", text: "From Security: password is Hunter2abc", state: "refused", path: lp });
+  assert.ok(!fs.readFileSync(lp, "utf8").includes("Hunter2abc"));
+});
+t("ordinary sentences with secret-ish words stay pending (resent later), QA 2026-12-14", () => {
+  for (const smp of ["the password reset page is broken", "card sent, password manager updated", "token usage is at 80% today", "the Secret Santa list is ready", "please bring the pin badges"]) {
+    const d = tmp(), lp = path.join(d, "ledger.jsonl");
+    const r = cp.spawnSync(process.execPath, [IRIS, "send", "--to", "9ANRDEE8GS39PVJJ", "--text", "From Security: " + smp],
+      { env: Object.assign({}, process.env, { IRIS_LEDGER_PATH: lp, APPDATA: d }), encoding: "utf8" });
+    assert.strictEqual(r.status, 1, smp);
+    assert.ok(Object.values(L.readPending(lp)).some((v) => v.includes(smp)), "kept pending: " + smp);
+  }
 });
 console.log(n + " passed");

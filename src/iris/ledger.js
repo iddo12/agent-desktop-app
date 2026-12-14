@@ -47,6 +47,16 @@ function setPending(lp, id, text) {
   fs.writeFileSync(pendingFile(lp, id), String(text), "utf8");
 }
 
+// Secret-looking text. strict=true (drop the text, never resend): the gateway filter, a short JWT, or keyword + (is|:|=)? + a value that has a digit.
+// strict=false (only hides the 60-char ledger subject): any keyword followed by a word, so ordinary sentences are never dropped by it.
+function looksSecret(text, strict) {
+  const t = String(text || "");
+  if (!t) return false;
+  try { if (require("./gateway").findSecret(t)) return true; } catch (e) {}
+  if (/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}/.test(t)) return true;  // JWT, even a short one
+  const kw = "(bearer|passw(or)?d|pwd|passcode|pin(\\s*code)?|token|secret|api[\\s_-]?key)";
+  return new RegExp("\\b" + kw + "\\b\\s*(is|[:=])?\\s*" + (strict ? "\\S*\\d\\S*" : "\\S{3,}"), "i").test(t);
+}
 // Record a send. opts: {id, peer, text, state, fromAgent, resendOf, path, now}.
 // state: "delivered" | "queued" | "pending" | "refused" | "undelivered" (never reached the app). Returns the ledger id.
 function recordSend(opts) {
@@ -59,6 +69,9 @@ function recordSend(opts) {
     append(lp, { id, ts: now, status: state === "undelivered" ? "sent" : state, resent: true, iris_id: opts.id || null });
   } else {
     const p = parse(opts.text, opts.fromAgent);
+    // 1.200.6: a refused send, or text the secret filter recognises, never leaves even its first 60 chars in the (synced) ledger.
+    const hide = state === "refused" || looksSecret(opts.text, false);
+    if (hide) p.subject = "[hidden]";
     append(lp, { id, ts: now, from: p.agent, peer: String(opts.peer || ""), subject: p.subject, status: "sent" });
     if (state !== "undelivered") append(lp, { id, ts: now, status: state });
   }
@@ -66,4 +79,4 @@ function recordSend(opts) {
   return id;
 }
 
-module.exports = { ledgerPath, pendingDir, pendingFile, parse, mask, recordSend, readPending };
+module.exports = { looksSecret, ledgerPath, pendingDir, pendingFile, parse, mask, recordSend, readPending };

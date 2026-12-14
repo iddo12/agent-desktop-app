@@ -46,13 +46,16 @@ function fallbackText() {
       const r = require("../src/iris/ownfile").readOwnFile(f, root);
       return r.ok ? r.text : "";
     }
-    return fs.readFileSync(f, "utf8");
+    return fs.readFileSync(f, "utf8").slice(0, 4000); // same cap as --file for agents (review 2026-12-14)
   } catch (e) { return ""; }
 }
 function ledgerNote(id, state) {
   if (ledgerDone || cmd !== "send" || args.includes("--no-ledger")) return;
   const peer = req ? req.to : opt("to"), text = req ? req.text : fallbackText();
   if (!peer) return;
+  // review 2026-12-14: a message that never reached the app was never screened by its secret filter: if it looks like a secret,
+  // log it as refused so the text is not kept on disk (the ledger drops the text of refused sends).
+  try { if (state === "undelivered" && text && require("../src/iris/ledger").looksSecret(String(text), true)) state = "refused"; } catch (e) { /* ledger never blocks */ }
   ledgerDone = true;
   try {
     ledger.recordSend({ id: opt("ledger-id") ? (id || null) : (id || "L" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
