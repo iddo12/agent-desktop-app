@@ -278,8 +278,9 @@ function currentSignature(workspaceRoot) {
   if (m && Date.now() - m.at < SIG_TTL_MS()) return Promise.resolve(m.sig);
   let run = sigPending.get(workspaceRoot);
   if (run) return run;
+  const gen0 = generation; // QA 1.200.4 LOW: a run that was invalidated meanwhile does not fill the memo
   run = registrySignatureAsync(workspaceRoot).then((sig) => {
-    sigMemo.set(workspaceRoot, { at: Date.now(), sig });
+    if (gen0 === generation) sigMemo.set(workspaceRoot, { at: Date.now(), sig });
     return sig;
   }).finally(() => { if (sigPending.get(workspaceRoot) === run) sigPending.delete(workspaceRoot); });
   sigPending.set(workspaceRoot, run);
