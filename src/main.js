@@ -3801,9 +3801,9 @@ const dockAsks = require("./dockAsks");   // v1.154.0 "Questions for you"
 // v1.155.0 the dock's rows: asks + what the owner did in the chats (owner_activity.json) -> "maybe already answered" flags
 const ownerActivity = require("./ownerActivity");
 function ownerActivityDir() { return path.dirname(openQuestionsDir()); }
-function dockAskRows() {
+async function dockAskRows() {
   const map = ownerActivity.read(ownerActivityDir());
-  const rows = dockAsks.buildRows(dockAsks.readAll(openQuestionsDir()), Date.now(), { activityMs: (agent) => ownerActivity.lastOwnerMs(map, agent) });
+  const rows = dockAsks.buildRows(await dockAsks.readAllAsync(openQuestionsDir()), Date.now(), { activityMs: (agent) => ownerActivity.lastOwnerMs(map, agent) });
   // v1.191.10: a card from a watchdog/monitor has no chat agent; a typed reply could only fail with "not in the list". chat=false hides the reply box (same match as answer-once.js matchAgent).
   try {
     const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -3990,9 +3990,12 @@ function initApprovalsDock() {
   mainWindow.on("closed", () => { approvalsQuitting = true; closeApprovalsWindow(); });
   // v1.154.0 one count for everything that waits on the owner: permission prompts + asks from the last 3 days (tray tooltip, dock window title; the chip counts the same in the renderer)
   let lastAskKey = null, approvalsTrayBadge = false;
-  const badge = () => {
+  let badgeBusy = false;   // v1.200.2: a slow read must not stack a second one on top of it
+  const badge = async () => {
+    if (badgeBusy) return;
+    badgeBusy = true;
     try {
-      const rows = dockAskRows(), n = approvalItems().length + dockAsks.recentCount(rows);
+      const rows = await dockAskRows(), n = approvalItems().length + dockAsks.recentCount(rows);
       if (approvalsTray) { if (!!n !== approvalsTrayBadge) { approvalsTrayBadge = !!n; try { approvalsTray.setImage(thyraIcon(approvalsTrayBadge)); } catch (e) { /* icon only */ } } }
       if (approvalsTray) approvalsTray.setToolTip(n ? "Agent Desktop - " + n + " waiting for you" : "Agent Desktop - nothing waiting");
       if (approvalsWin && !approvalsWin.isDestroyed()) approvalsWin.setTitle(n ? "THYRA - " + n + " waiting" : "THYRA - Approvals");
@@ -4000,6 +4003,7 @@ function initApprovalsDock() {
       if (lastAskKey !== null && k !== lastAskKey) { for (const w of [mainWindow, approvalsWin]) { if (w && !w.isDestroyed()) w.webContents.send("approvals-changed"); } }
       lastAskKey = k;
     } catch (e) { /* the badge is cosmetic */ }
+    finally { badgeBusy = false; }
   };
   setInterval(badge, 5000).unref(); setTimeout(badge, 2000);
   app.on("before-quit", () => { approvalsQuitting = true; try { saveApprovalsState(undefined); } catch (e) { /* quitting */ } });
@@ -5684,9 +5688,9 @@ ipcMain.handle("ask-save-elsewhere", async (event, req) => {
 // v1.154.0 THYRA "Questions for you" (src/dockAsks.js has the rules): the dock window / pop-up lists the open asks and a click delivers through the
 // main window's renderer (answer-once.js: type into the ASKING agent's chat, seal, resolve) -- the same path as the inline cards.
 // Only the main window and the dock window may call these; the answer is re-checked against the ask file here AND again in the renderer.
-ipcMain.handle("dock-asks-list", (event) => {
+ipcMain.handle("dock-asks-list", async (event) => {
   if (!isApprovalsSender(event)) return { ok: false, rows: [] };
-  return { ok: true, rows: dockAskRows(), cleared: dockAsks.listCleared(openQuestionsDir(), Date.now()) };
+  return { ok: true, rows: await dockAskRows(), cleared: await dockAsks.listCleared(openQuestionsDir(), Date.now()) };
 });
 // v1.196.0 an IRIS held-reply card (ask file with iris_held) is answered by IRIS itself: approve / discard / raise the cap (src/iris/heldCards.js), never typed into an
 // agent chat; dismiss and free-text reply are refused for it (the reply would stay held, and the card must not be cleared without a decision). null = not such a card.

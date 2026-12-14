@@ -76,7 +76,7 @@ ok(D.checkReply({ id: "../x", text: "hello", shown }, cur).ok === false, "bad id
   const own = ask("20261106-1-o", "Bravo", 30, { resolved_by: "agent-cli" });
   const sealed = ask("20261106-1-s", "Bravo", 30, { resolved_by: "auto-sweep", seal: { x: 1 } });
   for (const a of [clr, own, sealed]) { const p = path.join(qd, "answered", a.id + ".json"); fs.writeFileSync(p, JSON.stringify(a)); fs.utimesSync(p, new Date(Date.now() - 1000), new Date(Date.now() - 1000)); }
-  const list = D.listCleared(qd, Date.now());
+  const list = (await D.listCleared(qd, Date.now()));
   ok(list.length === 1 && list[0].id === clr.id && list[0].reason === "owner_replied", "only auto-sweep, unsealed files are listed");
   ok(D.undoCleared(qd, own.id, now).ok === false, "an agent-resolved / owner answer is never restored");
   ok(D.undoCleared(qd, sealed.id, now).ok === false, "a sealed one is never restored");
@@ -85,7 +85,7 @@ ok(D.checkReply({ id: "../x", text: "hello", shown }, cur).ok === false, "bad id
   ok(!back.resolved_by && !back.auto_reason && back.still_waiting === iso(now), "auto fields removed, still_waiting set so it is not flagged again");
   ok(D.undoCleared(qd, clr.id, now).ok === false, "second undo refused");
   const old = path.join(qd, "answered", "20261001-1-x.json"); fs.writeFileSync(old, JSON.stringify(ask("20261001-1-x", "Bravo", 900, { resolved_by: "auto-sweep" }))); fs.utimesSync(old, new Date(Date.now() - 9 * 86400000), new Date(Date.now() - 9 * 86400000));
-  ok(D.listCleared(qd, Date.now()).every((c) => c.id !== "20261001-1-x"), "older than 7 days not listed");
+  ok((await D.listCleared(qd, Date.now())).every((c) => c.id !== "20261001-1-x"), "older than 7 days not listed");
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log("thyraInbox: " + n + " checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });

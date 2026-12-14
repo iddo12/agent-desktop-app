@@ -43,6 +43,18 @@ function readAll(dir) {
   out.sort((a, b) => String(b.id).localeCompare(String(a.id)));
   return out.slice(0, MAX_ROWS);
 }
+// v1.200.2: the same list without blocking the main thread (the badge and dock-asks-list read every open ask; on a slow disk that froze the window for seconds).
+// fs.promises is not served from syncGuard's cache, so what it returns is current.
+async function inBatches(names, one) { for (let i = 0; i < names.length; i += 8) await Promise.all(names.slice(i, i + 8).map(one)); }
+async function readAllAsync(dir) {
+  const out = []; let names = [];
+  try { names = await fs.promises.readdir(dir); } catch (e) { return out; }
+  await inBatches(names.filter((f) => /^[\w.-]+\.json$/.test(f)), async (f) => {
+    try { const d = JSON.parse((await fs.promises.readFile(path.join(dir, f), "utf-8")).replace(/^\uFEFF/, "")); if (d && d.id && d.agent && d.question && ID_RX.test(String(d.id))) out.push(d); } catch (e) { /* half-written or bad file: skipped, as in readAll */ }
+  });
+  out.sort((a, b) => String(b.id).localeCompare(String(a.id)));
+  return out.slice(0, MAX_ROWS);
+}
 // One ask by id from its own file, or null (answered, withdrawn, unreadable).
 // Read through a file descriptor ON PURPOSE: main.js installs src/syncGuard.js, whose readFileSync(path) may return a copy up to 10 s old (or older, refreshed in the
 // background) for files under the agents folder, and an agent that edits or the owner who answers an ask elsewhere is written by ANOTHER process. The check that decides
@@ -172,30 +184,37 @@ function keepWaiting(dir, id, now) {
 // stat-ed all of them. The scan is now kept while the folder's own mtime is unchanged (a file added, removed or renamed there changes it) and
 // redone at least every CLEARED_RESCAN_MS (an in-place edit does not touch the folder). The 7-day window is applied on every call.
 const CLEARED_RESCAN_MS = 5 * 60 * 1000;
-let clearedCache = null;   // { base, dirM, at, items: [{..., _m}] }
-function scanCleared(base, now) {
+let clearedCache = null, clearedGen = 0;   // { base, dirM, at, items: [{..., _m}] }
+function clearedItem(d, mtimeMs) {
+  return d && d.id && ID_RX.test(String(d.id)) && d.resolved_by === "auto-sweep" && !d.seal ? { id: String(d.id), agent: String(d.agent || ""), question: String(d.question || ""), reason: String(d.auto_reason || ""), at: String(d.auto_at || ""), _m: mtimeMs } : null;
+}
+async function scanCleared(base, now) {
   const items = []; let names = [];
-  try { names = fs.readdirSync(base); } catch (e) { return null; }
-  for (const f of names) {
-    if (!/^[\w.-]+\.json$/.test(f)) continue;
+  try { names = await fs.promises.readdir(base); } catch (e) { return null; }
+  await inBatches(names.filter((f) => /^[\w.-]+\.json$/.test(f)), async (f) => {
     try {
-      const p = path.join(base, f), st = fs.statSync(p); if (now - st.mtimeMs > CLEARED_MS) continue;
-      const d = readJsonFd(p);
-      if (d && d.id && ID_RX.test(String(d.id)) && d.resolved_by === "auto-sweep" && !d.seal) items.push({ id: String(d.id), agent: String(d.agent || ""), question: String(d.question || ""), reason: String(d.auto_reason || ""), at: String(d.auto_at || ""), _m: st.mtimeMs });
+      const p = path.join(base, f), st = await fs.promises.stat(p); if (now - st.mtimeMs > CLEARED_MS) return;
+      const it = clearedItem(JSON.parse((await fs.promises.readFile(p, "utf-8")).replace(/^\uFEFF/, "")), st.mtimeMs);
+      if (it) items.push(it);
     } catch (e) { /* skip */ }
-  }
+  });
   return items;
 }
-function listCleared(dir, now) {
+async function listCleared(dir, now) {
   const base = path.join(dir, "answered");
-  let dirM; try { dirM = fs.statSync(base).mtimeMs; } catch (e) { clearedCache = null; return []; }
+  let dirM; try { dirM = (await fs.promises.stat(base)).mtimeMs; } catch (e) { resetClearedCache(); return []; }
   const c = clearedCache; let items;
   if (c && c.base === base && c.dirM === dirM && now >= c.at && now - c.at < CLEARED_RESCAN_MS) items = c.items;
-  else { items = scanCleared(base, now); if (!items) { clearedCache = null; return []; } clearedCache = { base, dirM, at: now, items }; }
+  else {
+    const gen = clearedGen;
+    items = await scanCleared(base, now);
+    if (!items) { resetClearedCache(); return []; }
+    if (gen === clearedGen) clearedCache = { base, dirM, at: now, items };   // an undo during the scan must not be overwritten by it
+  }
   return items.filter((r) => now - r._m <= CLEARED_MS).sort((a, b) => b._m - a._m).slice(0, MAX_CLEARED)
     .map((r) => ({ id: r.id, agent: r.agent, question: r.question, reason: r.reason, at: r.at }));
 }
-function resetClearedCache() { clearedCache = null; }
+function resetClearedCache() { clearedCache = null; clearedGen++; }
 // QA LOW-1 (1.194.9): EVERY undo outcome drops the cached cleared list, so a refused row (sealed/answered/missing since the scan) leaves the list at once.
 function undoCleared(dir, id, now) {
   try { return undoClearedOnce(dir, id, now); } finally { resetClearedCache(); }
@@ -241,4 +260,4 @@ function shellLauncherArgs(command, admin) {
   const launcher = "try { Start-Process powershell -ArgumentList '-NoExit','-NoProfile','-EncodedCommand','" + enc + "'" + (admin ? " -Verb RunAs" : "") + " -ErrorAction Stop } catch { exit 1 }";   // exit 1 = UAC refused / window not opened
   return ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(launcher, "utf16le").toString("base64")];
 }
-module.exports = { shellLauncherArgs, typedCommand, cleanCommand, keepWaiting, listCleared, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };
+module.exports = { readAllAsync, shellLauncherArgs, typedCommand, cleanCommand, keepWaiting, listCleared, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };
