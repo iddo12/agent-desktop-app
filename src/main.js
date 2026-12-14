@@ -38,6 +38,7 @@ ipcMain.handle("agent-is-paused", (event, { agentPath }) => isAgentPaused(agentP
 const { readGroups, writeGroups } = require("./groups");
 const {
   syncArchive,
+  syncArchiveInBackground,
   listArchivedDays,
   readArchivedDay,
   encodeProjectPath,
@@ -5460,9 +5461,7 @@ async function startTerminalSessionInner(agentPath, sessionCwd, cols, rows, know
   // terminal stream - periodically while the session runs (so long sessions
   // are progressively archived, not lost on a crash) and once more on exit.
   const archiveTimer = setInterval(function archiveSync() {
-    try {
-      syncArchive(agentPath, sessionCwd);
-    } catch (e) {}
+    syncArchiveInBackground(agentPath, sessionCwd).catch(() => {});
   }, ARCHIVE_SYNC_INTERVAL_MS);
 
   proc.onExit(() => {

@@ -1332,9 +1332,10 @@ function fullSyncArchive(agentPath, jsonlFiles, offsets) {
   return { daysWritten: byDate.size };
 }
 
-function syncArchive(agentPath, sessionCwd) {
-  const jsonlFiles = findJsonlFiles(sessionCwd);
+function syncArchive(agentPath, sessionCwd, onlyFiles) {
   let offsets = archiveOffsets.get(agentPath);
+  // onlyFiles (the background pass): the transcripts already seen to have changed; a first look always takes them all
+  const jsonlFiles = (offsets && onlyFiles) || findJsonlFiles(sessionCwd);
 
   if (!offsets) {
     // First look at this agent in this run.
@@ -1419,6 +1420,32 @@ function syncArchive(agentPath, sessionCwd) {
   const r = appendArchiveEntries(agentPath, added);
   saveOffsets(agentPath, offsets);
   return r;
+}
+
+// v1.200.3: the 30 s timer's pass. Checking every transcript's size on the main thread froze the window (hundreds of files
+// per agent on a slow disk), so the sizes are read in the background and only changed files are handed to syncArchive,
+// which re-reads their size itself (another pass may have run meanwhile). The first look in a run is unchanged.
+const archiveChecks = new Set(); // agentPath with a background check in flight
+const ARCHIVE_STAT_BATCH = 16;
+async function syncArchiveInBackground(agentPath, sessionCwd) {
+  if (!archiveOffsets.has(agentPath)) return syncArchive(agentPath, sessionCwd);
+  if (archiveChecks.has(agentPath)) return null;
+  archiveChecks.add(agentPath);
+  try {
+    const files = findJsonlFiles(sessionCwd);
+    const changed = [];
+    for (let i = 0; i < files.length; i += ARCHIVE_STAT_BATCH) {
+      await Promise.all(files.slice(i, i + ARCHIVE_STAT_BATCH).map(async (f) => {
+        try {
+          const { size } = await fs.promises.stat(f);
+          if (size !== (archiveOffsets.get(agentPath).get(f) || 0)) changed.push(f);
+        } catch (e) { /* gone meanwhile */ }
+      }));
+    }
+    return changed.length ? syncArchive(agentPath, sessionCwd, changed) : { daysWritten: 0 };
+  } finally {
+    archiveChecks.delete(agentPath);
+  }
 }
 
 // v1.194.13: each agent's consumed byte offsets, saved after every change (sessions\.offsets.json, keyed by transcript
@@ -2336,6 +2363,7 @@ function repinAgentName(sessionCwd, name) {
 module.exports = {
   getLastRealProgressMs,
   syncArchive,
+  syncArchiveInBackground,
   listArchivedDays,
   readArchivedDay,
   encodeProjectPath,
