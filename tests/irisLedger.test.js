@@ -97,6 +97,16 @@ t("app closed (no --dry-run): no crash, logged undelivered with the text kept", 
   assert.strictEqual(l.length, 1); assert.strictEqual(l[0].from, "Security"); assert.strictEqual(l[0].status, "sent");
   assert.strictEqual(L.readPending(lp)[l[0].id], "From Security: app is closed");
 });
+t("app closed + --file: entry has agent, subject and the pending text", () => {
+  const d = tmp(), lp = path.join(d, "ledger.jsonl"), f = path.join(d, "note.txt");
+  fs.writeFileSync(f, "From Security: from a file");
+  const r = cp.spawnSync(process.execPath, [IRIS, "send", "--to", "9ANRDEE8GS39PVJJ", "--file", f],
+    { env: Object.assign({}, process.env, { IRIS_LEDGER_PATH: lp, APPDATA: d }), encoding: "utf8" });
+  assert.strictEqual(r.status, 1);
+  const l = lines(lp);
+  assert.strictEqual(l.length, 1); assert.strictEqual(l[0].from, "Security"); assert.strictEqual(l[0].subject, "from a file");
+  assert.strictEqual(L.readPending(lp)[l[0].id], "From Security: from a file");
+});
 t("concurrent undelivered sends: every pending text survives (one file per id)", () => {
   const d = tmp(), lp = path.join(d, "ledger.jsonl");
   const jobs = [];

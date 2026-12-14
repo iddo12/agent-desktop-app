@@ -35,9 +35,23 @@ let pipeName;
 // v1.200.0: every send is logged. state: delivered | queued | pending | refused | undelivered (never reached the app).
 // Safe to call before the request is built (app closed, missing token): it then logs what is known from the command line.
 let req;
+// The message text when the request was not built yet (app closed): --text, else the --file, read the same way the send would.
+function fallbackText() {
+  if (opt("text")) return opt("text");
+  const f = opt("file");
+  if (!f) return "";
+  try {
+    if (opt("to-agent") || args.includes("--to-person")) {
+      const root = process.cwd().split(path.sep).join("/").replace(/\/\.claude-session$/, "");
+      const r = require("../src/iris/ownfile").readOwnFile(f, root);
+      return r.ok ? r.text : "";
+    }
+    return fs.readFileSync(f, "utf8");
+  } catch (e) { return ""; }
+}
 function ledgerNote(id, state) {
   if (ledgerDone || cmd !== "send" || args.includes("--no-ledger")) return;
-  const peer = req ? req.to : opt("to"), text = req ? req.text : (opt("text") || "");
+  const peer = req ? req.to : opt("to"), text = req ? req.text : fallbackText();
   if (!peer) return;
   ledgerDone = true;
   try {
