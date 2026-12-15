@@ -24,7 +24,7 @@
     ".aa-chip b{font-weight:600;opacity:.8;margin-right:4px}",
     ".aa-ok{border-color:#16a34a}",
     ".aa-err{color:#dc2626;font-size:11px;margin-top:3px;overflow-wrap:anywhere}",
-    ".aa-lb{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:8px;color:#fff;font:13px system-ui,sans-serif}",
+    ".aa-lb{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow:auto;padding:16px;gap:8px;color:#fff;font:13px system-ui,sans-serif}",
     ".aa-lb img{max-width:100%;max-height:calc(100vh - 110px);object-fit:contain;background:#222;border-radius:4px}",
     ".aa-lb .aa-lbbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}",
     ".aa-lb button{font:inherit;color:#fff;background:#374151;border:1px solid #6b7280;border-radius:5px;padding:4px 12px;cursor:pointer}",
@@ -82,7 +82,7 @@
     next.addEventListener("click", function (e) { if (e.isTrusted) show(pos + 1); });
     cls.addEventListener("click", function (e) { if (e.isTrusted) closeLightbox(); });
     opn.addEventListener("click", function (e) { if (e.isTrusted) doOpen(o.api, o.askId, imgs[pos].index, opn, opn, err); });
-    node.addEventListener("click", function (e) { if (e.isTrusted && e.target === node) closeLightbox(); });
+    node.addEventListener("click", function (e) { if (e.isTrusted && e.target.tagName !== "BUTTON") closeLightbox(); });
     var key = function (e) {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeLightbox(); }
       else if (e.key === "ArrowLeft" && imgs.length > 1) { e.preventDefault(); show(pos - 1); }
@@ -91,7 +91,7 @@
     document.addEventListener("keydown", key, true);
     if (imgs.length > 1) bar.append(prev, next);
     bar.append(opn, cls);
-    node.append(img, cap, bar, err); document.body.appendChild(node); lb = { node: node, key: key };
+    node.append(bar, img, cap, err); document.body.appendChild(node); lb = { node: node, key: key };
     show(pos); cls.focus();
   }
 
