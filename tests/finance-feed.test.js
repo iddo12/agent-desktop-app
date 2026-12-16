@@ -155,7 +155,8 @@ t("main window: https links open in the OS browser, every window.open is denied,
   const m = fs.readFileSync(path.join(SRC, "main.js"), "utf8");
   const i = m.indexOf("setWindowOpenHandler(");
   assert.ok(i > 0, "a window-open handler exists");
-  const blk = m.slice(i, i + 260);
+  const blk = m.slice(i, i + 620);
+  assert.ok(blk.includes("127") && blk.includes("|localhost)(") && !blk.includes("https?:") && !blk.includes("http?:"), "only loopback http is also opened; other http stays blocked");
   assert.ok(/\/\^https:/.test(blk) && !blk.includes("https?:") && /shell\.openExternal\(url\)/.test(blk) && /action: "deny"/.test(blk), "https opens externally, the new window is always denied");
   assert.ok(/on\("will-navigate", \(event, url\) => \{ if \(url !== ownUrl\(\)\) event\.preventDefault\(\); \}\)/.test(m), "will-navigate cancels anything but the app page");
   assert.ok(/on\("will-redirect", \(event, url\) => \{ if \(url !== ownUrl\(\)\) event\.preventDefault\(\); \}\)/.test(m), "will-redirect too");

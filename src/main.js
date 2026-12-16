@@ -1293,6 +1293,7 @@ function createWindow() {
   mainWindow.webContents.on("will-redirect", (event, url) => { if (url !== ownUrl()) event.preventDefault(); });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\//i.test(url)) shell.openExternal(url);   // v1.131.0: https only (plain http is not opened); every new window stays denied
+    else if (/^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?(\/|$)/i.test(url)) shell.openExternal(url);   // v1.201.2 (Iddo YES on THYRA 12-16): exactly this PC's own loopback http (agents' local tools); any other http stays blocked
     return { action: "deny" };
   });
 
