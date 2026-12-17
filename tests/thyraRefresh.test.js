@@ -57,7 +57,18 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "thyra-refresh-test-"));
     clock = NOW + 6 * MIN; r = await TR.run(deps(), { ids: ["a1"] }); ok(r.sent.length === 1 && sentMsgs.length === 3 && /^THYRA card a1 /.test(sentMsgs[2].text), "6 min later one card can be asked again, with the single-card wording");
     clock = NOW + 20 * MIN; failFor = "SEO Agent"; r = await TR.run(deps(), { ids: ["b1", "a2"] });
     ok(!r.ok && r.failed.length === 1 && r.failed[0].agent === "SEO Agent" && r.sent.indexOf("a2") >= 0, "one agent failing does not stop the other");
-    ok(TR.readLedger(file).asked.b1 === NOW, "a failed send does not stamp the card (keeps its old time)");
+    ok(TR.readLedger(file).asked.b1 === NOW, "a failed send does not move an existing stamp");
+    ok(TR.readLedger(file).asked.b1 === NOW, "existing stamp kept");
+    {   // spec 5: a failed send on a never-asked card still stamps it (grey, then amber); failure is reported
+      const f2 = path.join(tmp, "f2.json"); const r2 = await TR.run({ file: f2, now: () => NOW, readAsks: async () => asks, isChat: chat, send: async () => ({ ok: false, error: "agent not running" }) }, { ids: ["a1"] });
+      ok(!r2.ok && r2.failed.length === 1 && TR.readLedger(f2).asked.a1 === NOW, "failed send on a fresh card: reported AND stamped");
+      eq(TR.stateOf(NOW, 0, NOW + 11 * MIN), "late", "and it turns amber after 10 min");
+    }
+    {   // ambiguous short agent name
+      const ic = TR.makeIsChat([{ f: "video editing agent", d: "video editing" }, { f: "video review agent", d: "video review" }, { f: "security", d: "security" }]);
+      ok(!ic("Video"), "ambiguous prefix 'Video' (2 agents) is refused"); ok(ic("Security") && ic("Video Editing Agent") && ic("video editing"), "exact names match");
+      ok(TR.makeIsChat([{ f: "seo agent", d: "seo" }])("SEO") && !ic("") && !ic("Nobody"), "unique prefix ok, empty and unknown refused");
+    }
     failFor = null; r = await TR.run(deps(), { ids: [] }); ok(!r.ok && /no open card/.test(r.error), "empty request: refused with a reason");
     r = await TR.run(deps(), { ids: ["../../etc"] }); ok(r.skipped[0].why === "gone", "a hostile id is just 'gone'");
     // a send that throws is reported, not crashed

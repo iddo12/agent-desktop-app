@@ -72,20 +72,31 @@ function writeLedger(file, led, now, liveIds) {
 
 // The whole press, with its I/O injected (main.js wires the real ones; the test wires mocks).
 // deps = { readAsks()->Promise<ask[]>, file, isChat(agentName)->bool, send(agent, text)->Promise<{ok,error?}>, now()->ms }; req = { ids:[...] } | { all:true }.
-// One message per agent; a card is stamped as asked only when ITS message was delivered. A failed send stamps nothing (the card keeps its old state, may be retried at once).
+// One message per agent; a card is stamped as asked only when ITS message was delivered. A failed send still stamps a never-asked card (spec 5: grey, then amber); the failure is reported to the caller.
 async function run(deps, req) {
   const file = deps.file, led = readLedger(file), asks = (await deps.readAsks()).filter((a) => !a.iris_held);
   const want = req && req.all === true ? "all" : (req && Array.isArray(req.ids) ? req.ids.filter((x) => typeof x === "string").slice(0, 200) : []);
   const pl = plan(asks, want, led.asked, deps.now(), deps.isChat);
-  const sent = [], failed = [];
+  const sent = [], failed = []; let stamped = false;
   for (const g of pl.groups) {
     let r; try { r = await deps.send(g.agent, messageFor(g.cards)); } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
     if (r && r.ok) g.cards.forEach((c) => { led.asked[c.id] = deps.now(); sent.push(c.id); });
-    else failed.push({ agent: g.agent, ids: g.cards.map((c) => c.id), error: String(r && r.error || "not delivered").slice(0, 160) });
+    else { failed.push({ agent: g.agent, ids: g.cards.map((c) => c.id), error: String(r && r.error || "not delivered").slice(0, 160) }); g.cards.forEach((c) => { if (!led.asked[c.id]) { led.asked[c.id] = deps.now(); stamped = true; } }); }   // spec 5: agent not running = card stays grey, then amber
   }
-  if (sent.length) writeLedger(file, led, deps.now(), asks.map((a) => String(a.id)));
+  if (sent.length || stamped) writeLedger(file, led, deps.now(), asks.map((a) => String(a.id)));
   return { ok: failed.length === 0 && (sent.length > 0 || pl.skipped.length > 0), sent, skipped: pl.skipped, failed,
     error: failed.length ? failed.map((f) => f.agent + ": " + f.error).join("; ") : (sent.length || pl.skipped.length ? "" : "no open card to refresh") };
 }
 
-module.exports = { run, MIN_GAP_MS, LATE_MS, titleOf, messageFor, plan, stateOf, msOf, readLedger, writeLedger };
+// isChat matcher (was inline in main.js): ags = [{f: folder name, d: display name}] already normalised. Exact match, or a short name that is the FIRST WORDS of exactly one agent.
+// A short name matching several agents (ambiguous prefix) is refused: nothing is sent to a guessed agent.
+function norm(x) { return String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+function makeIsChat(ags) {
+  return (name) => {
+    const a = norm(name); if (!a) return false;
+    if (ags.some((x) => a === x.f || a === x.d)) return true;
+    return ags.filter((x) => (x.f && x.f.indexOf(a + " ") === 0) || (x.d && x.d.indexOf(a + " ") === 0)).length === 1;
+  };
+}
+
+module.exports = { norm, makeIsChat, run, MIN_GAP_MS, LATE_MS, titleOf, messageFor, plan, stateOf, msOf, readLedger, writeLedger };

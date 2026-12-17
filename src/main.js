@@ -5785,11 +5785,11 @@ ipcMain.handle("dock-ask-refresh", async (event, req) => {
   if (thyraRefreshBusy) return { ok: false, error: "a refresh is already running" };
   thyraRefreshBusy = true;
   try {
-    const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const norm = thyraRefresh.norm;
     let ags = []; try { ags = listAgents({ noAvatar: true }).map((x) => ({ f: norm(x.folderName), d: norm(x.displayName) })); } catch (e) { /* unknown: nothing is sent */ }
     const r = await thyraRefresh.run({
       readAsks: () => dockAsks.readAllAsync(openQuestionsDir()), file: thyraRefreshFile(), now: () => Date.now(), send: sendToAgentChat,
-      isChat: (name) => { const a = norm(name); return !!a && ags.some((x) => a === x.f || a === x.d || (x.f && x.f.indexOf(a + " ") === 0) || (x.d && x.d.indexOf(a + " ") === 0)); },   // same match as dockAskRows
+      isChat: thyraRefresh.makeIsChat(ags),   // exact name, or a short name that is the first words of exactly one agent
     }, req);
     if (r.sent.length) { try { notifyApprovalsChanged(true); } catch (e) { /* the list refreshes by itself */ } }
     return r;
