@@ -3803,9 +3803,12 @@ const dockAsks = require("./dockAsks");   // v1.154.0 "Questions for you"
 // v1.155.0 the dock's rows: asks + what the owner did in the chats (owner_activity.json) -> "maybe already answered" flags
 const ownerActivity = require("./ownerActivity");
 function ownerActivityDir() { return path.dirname(openQuestionsDir()); }
+const thyraRefresh = require("./thyraRefresh");   // v1.202.0 card Refresh button (src/thyraRefresh.js has the rules)
+function thyraRefreshFile() { return path.join(app.getPath("userData"), "thyra-refresh.json"); }
 async function dockAskRows() {
   const map = ownerActivity.read(ownerActivityDir());
-  const rows = dockAsks.buildRows(await dockAsks.readAllAsync(openQuestionsDir()), Date.now(), { activityMs: (agent) => ownerActivity.lastOwnerMs(map, agent) });
+  const asked = thyraRefresh.readLedger(thyraRefreshFile()).asked;   // v1.202.0 when each card was last refreshed (AD's own file)
+  const rows = dockAsks.buildRows(await dockAsks.readAllAsync(openQuestionsDir()), Date.now(), { activityMs: (agent) => ownerActivity.lastOwnerMs(map, agent), askedAt: (id) => asked[id] });
   // v1.191.10: a card from a watchdog/monitor has no chat agent; a typed reply could only fail with "not in the list". chat=false hides the reply box (same match as answer-once.js matchAgent).
   try {
     const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -5690,7 +5693,7 @@ ipcMain.handle("ask-save-elsewhere", async (event, req) => {
 // Only the main window and the dock window may call these; the answer is re-checked against the ask file here AND again in the renderer.
 ipcMain.handle("dock-asks-list", async (event) => {
   if (!isApprovalsSender(event)) return { ok: false, rows: [] };
-  return { ok: true, rows: await dockAskRows(), cleared: await dockAsks.listCleared(openQuestionsDir(), Date.now()) };
+  return { ok: true, rows: await dockAskRows(), cleared: await dockAsks.listCleared(openQuestionsDir(), Date.now()), stale: await dockAsks.listStale(openQuestionsDir(), Date.now()) };
 });
 // v1.196.0 an IRIS held-reply card (ask file with iris_held) is answered by IRIS itself: approve / discard / raise the cap (src/iris/heldCards.js), never typed into an
 // agent chat; dismiss and free-text reply are refused for it (the reply would stay held, and the card must not be cleared without a decision). null = not such a card.
@@ -5763,6 +5766,34 @@ ipcMain.handle("dock-ask-dismiss", (event, req) => {
   }, req && { id: req.id, shown: req.shown });
   if (r.ok) { try { notifyApprovalsChanged(true); } catch (e) { /* list refreshes by itself */ } }
   return r;
+});
+// v1.202.0 THYRA card Refresh (src/thyraRefresh.js): "is this card still relevant?" goes to the OWNING agent's chat through the same path as THYRA Ideas > Send to
+// (renderer answer-once.js onThyraIdeaDeliver -> queueSendToAgent). The ask files are re-read here and the message is built here: nothing the renderer sends is typed.
+// req = { ids: ["<id>", ...] } or { all: true }. One message per agent, at most one ask per card per 5 min. The asked time is kept in userData (never in the shared ask file).
+let thyraRefreshBusy = false, thyraRefreshSeq = 0;
+function sendToAgentChat(agent, text) {
+  return new Promise((resolve) => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoading()) return resolve({ ok: false, error: "window not ready" });
+    const reqId = "tr" + (++thyraRefreshSeq) + "-" + Date.now();
+    const timer = setTimeout(() => { answerOnceWaiting.delete(reqId); resolve({ ok: false, error: "no confirmation after 30 s; it may still arrive, check the agent's chat" }); }, 30000);
+    answerOnceWaiting.set(reqId, { resolve, timer });
+    try { mainWindow.webContents.send("thyra-idea-deliver", { reqId, agent, text }); } catch (e) { clearTimeout(timer); answerOnceWaiting.delete(reqId); resolve({ ok: false, error: "send failed" }); }
+  });
+}
+ipcMain.handle("dock-ask-refresh", async (event, req) => {
+  if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
+  if (thyraRefreshBusy) return { ok: false, error: "a refresh is already running" };
+  thyraRefreshBusy = true;
+  try {
+    const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    let ags = []; try { ags = listAgents({ noAvatar: true }).map((x) => ({ f: norm(x.folderName), d: norm(x.displayName) })); } catch (e) { /* unknown: nothing is sent */ }
+    const r = await thyraRefresh.run({
+      readAsks: () => dockAsks.readAllAsync(openQuestionsDir()), file: thyraRefreshFile(), now: () => Date.now(), send: sendToAgentChat,
+      isChat: (name) => { const a = norm(name); return !!a && ags.some((x) => a === x.f || a === x.d || (x.f && x.f.indexOf(a + " ") === 0) || (x.d && x.d.indexOf(a + " ") === 0)); },   // same match as dockAskRows
+    }, req);
+    if (r.sent.length) { try { notifyApprovalsChanged(true); } catch (e) { /* the list refreshes by itself */ } }
+    return r;
+  } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; } finally { thyraRefreshBusy = false; }
 });
 // v1.156.0 THYRA TABS (src/thyraTabs.js): Task list + Ideas tabs of the dock window. Loaded only when a tab is opened (lazy); read-only over the task
 // stores and registry, writes only our own ledger (userData\thyra-ideas.json) and tasks.py --close for "Mark built". Only the dock window may call these.

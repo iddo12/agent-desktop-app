@@ -161,3 +161,15 @@ body[data-collapsed="1"] .ap-head { border-bottom: 0; padding: 3px 6px; flex-wra
 @media (min-width: 900px) { #approvals-popup .ap-answers { flex-direction: row; flex-wrap: wrap; } #approvals-popup .ap-answers .ap-qbtn { flex: 1 1 180px; } }
 #approvals-popup .ap-deftag { display: inline-block; font-size: 11px; font-weight: 700; color: #6b4a3d; border: 1px solid #6b4a3d; border-radius: 6px; padding: 0 6px; margin-inline-start: 4px; vertical-align: middle; }
 @media (max-width: 480px) { #approvals-popup .ap-it { gap: 7px; padding: 6px 8px; } #approvals-popup .ap-it .ap-k { min-width: 22px; width: 22px; } }
+/* v1.202.0 THYRA card Refresh: icon top right (grey asked / green tick confirmed / amber late), state line, Refresh all, Closed as stale */
+#approvals-popup .ap-refresh { flex: 0 0 auto; min-width: 36px; min-height: 36px; font-size: 20px; line-height: 1; border-radius: 8px; border: 1px solid #b9a79c; background: #fff; color: #5b4a41; cursor: pointer; padding: 0 6px; }
+#approvals-popup .ap-refresh:disabled { opacity: .5; cursor: default; }
+#approvals-popup .ap-refresh.ap-rf-wait { color: #6b6b6b; border-color: #9a9a9a; background: #f1f1f1; }
+#approvals-popup .ap-refresh.ap-rf-ok { color: #1c6b34; border-color: #1c6b34; background: #e6f4ea; font-weight: 700; }
+#approvals-popup .ap-refresh.ap-rf-late { color: #8a5200; border-color: #c98a1a; background: #fff3d6; }
+#approvals-popup .ap-rfnote { font-size: 12px; margin: 2px 0 4px; }
+#approvals-popup .ap-rfnote.ap-rf-wait { color: #666; }
+#approvals-popup .ap-rfnote.ap-rf-ok { color: #1c6b34; font-weight: 600; }
+#approvals-popup .ap-rfnote.ap-rf-late { color: #8a5200; font-weight: 600; }
+#approvals-popup .ap-refresh-all { margin: 4px 0 6px; min-height: 34px; font-size: 13px; padding: 4px 12px; border-radius: 8px; border: 1px solid #b9a79c; background: #fff; color: #5b4a41; cursor: pointer; }
+#approvals-popup .ap-refresh-all:disabled { opacity: .5; cursor: default; }

@@ -93,6 +93,7 @@ contextBridge.exposeInMainWorld("api", {
   dockAskKeep: (req) => ipcRenderer.invoke("dock-ask-keep", req),   // v1.155.0 "Still waiting"
   dockAskUndo: (req) => ipcRenderer.invoke("dock-ask-undo", req),   // v1.155.0 restore an automatically cleared question
   ownerActivity: (agentPath) => ipcRenderer.invoke("owner-activity", agentPath),   // v1.155.0 the owner messaged this agent (time only)
+  dockAskRefresh: (req) => ipcRenderer.invoke("dock-ask-refresh", req),   // v1.202.0 THYRA card Refresh: ask the owning agent(s) if a card is still relevant (main re-reads the ask files, builds the message, 5 min gap per card)
   dockAskDismiss: (req) => ipcRenderer.invoke("dock-ask-dismiss", req),   // v1.154.1 "No longer needed": clears an ask, no answer, no seal
   onThyraIdeaDeliver: (callback) => { ipcRenderer.on("thyra-idea-deliver", (event, payload) => callback(payload)); },   // v1.156.0 main -> this window: type an idea message into the chosen agent's chat
   onDockAskDeliver: (callback) => { ipcRenderer.on("dock-ask-deliver", (event, payload) => callback(payload)); },   // main -> this window: type the chosen answer into the asking agent's chat

@@ -87,14 +87,14 @@ function buildRows(asks, now, opts) {
     const t = createdMs(a), s = shownOf(a);
     const act = typeof o.activityMs === "function" ? (o.activityMs(s.agent) || 0) : 0, sw = Date.parse(String(a.still_waiting || "")) || 0;
     return { id: String(a.id), agent: s.agent, question: s.question, context: s.context, quick: s.quick, merav: s.merav, created: s.created, attachments: s.attachments || [], ageMs: t ? Math.max(0, now - t) : 0, older: !t || now - t > RECENT_MS, _t: t,
-      kind: "ask", seq: Number.isInteger(a.seq) && a.seq > 0 ? a.seq : 0, recommend: typeof a.recommend === "string" && s.quick.indexOf(a.recommend) >= 0 ? a.recommend : "", blocks: a.blocks === true, blocksAgent: a.blocks === true && typeof a.blocks_agent === "string" ? a.blocks_agent.replace(/\s+/g, " ").trim().slice(0, 60) : "", command: cleanCommand(a.command, a.shell).command, commandBad: cleanCommand(a.command, a.shell).bad, shell: a.shell === "admin" ? "admin" : "ps", alsoTo: s.also_to || [], maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
+      kind: "ask", seq: Number.isInteger(a.seq) && a.seq > 0 ? a.seq : 0, recommend: typeof a.recommend === "string" && s.quick.indexOf(a.recommend) >= 0 ? a.recommend : "", blocks: a.blocks === true, blocksAgent: a.blocks === true && typeof a.blocks_agent === "string" ? a.blocks_agent.replace(/\s+/g, " ").trim().slice(0, 60) : "", command: cleanCommand(a.command, a.shell).command, commandBad: cleanCommand(a.command, a.shell).bad, shell: a.shell === "admin" ? "admin" : "ps", alsoTo: s.also_to || [], askedAt: typeof o.askedAt === "function" ? (Number(o.askedAt(String(a.id))) || 0) : 0, confirmedAt: Date.parse(String(a.confirmed_at || "")) || 0, confirmedBy: typeof a.confirmed_by === "string" ? a.confirmed_by.replace(/\s+/g, " ").trim().slice(0, 60) : "", maybeAnswered: !!(t && act > t && act > sw), stale14: !!(t && !a.deadline && now - t > 14 * 86400000) };
   });
   rows.sort((a, b) => b._t - a._t || (a.id < b.id ? 1 : -1));
   return rows.map((r) => { delete r._t; return r; });
 }
 function recentCount(rows) { return rows.filter((r) => !r.older).length; }   // maybeAnswered is only a hint on the row (critic B2): it stays in the list and the count
 // repaint key: asks, their wording and which are older (age does not count)
-function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), r.seq, r.recommend, r.blocks ? 1 : 0, r.blocksAgent || "", r.command || "", r.shell || "", r.commandBad ? 1 : 0, (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
+function listKey(rows) { return rows.map((r) => [r.id, r.older ? 1 : 0, r.quick.join("\u0001"), r.seq, r.recommend, r.blocks ? 1 : 0, r.blocksAgent || "", r.command || "", r.shell || "", r.commandBad ? 1 : 0, r.askedAt || 0, r.confirmedAt || 0, (r.attachments || []).map((a) => a.type + a.ref).join("\u0002")].join("|")).join("\n"); }
 
 // request = { id, label, shown } as the dock drew it; current = the ask file as read just now (or null).
 function checkAnswer(request, current) {
@@ -185,8 +185,12 @@ function keepWaiting(dir, id, now) {
 // redone at least every CLEARED_RESCAN_MS (an in-place edit does not touch the folder). The 7-day window is applied on every call.
 const CLEARED_RESCAN_MS = 5 * 60 * 1000;
 let clearedCache = null, clearedGen = 0;   // { base, dirM, at, items: [{..., _m}] }
+// v1.202.0 a card the agent closed with `ask_iddo.py resolve <id> --reason stale` (answer to a THYRA Refresh): same scan, kept apart from the auto-swept ones
+function staleItem(d, mtimeMs) {
+  return d && d.id && ID_RX.test(String(d.id)) && d.resolved_reason === "stale" && !d.seal ? { id: String(d.id), agent: String(d.agent || ""), question: String(d.question || ""), reason: "stale", at: String(d.resolved_at || ""), by: String(d.resolved_by || ""), stale: true, _m: mtimeMs } : null;
+}
 function clearedItem(d, mtimeMs) {
-  return d && d.id && ID_RX.test(String(d.id)) && d.resolved_by === "auto-sweep" && !d.seal ? { id: String(d.id), agent: String(d.agent || ""), question: String(d.question || ""), reason: String(d.auto_reason || ""), at: String(d.auto_at || ""), _m: mtimeMs } : null;
+  return staleItem(d, mtimeMs) || (d && d.id && ID_RX.test(String(d.id)) && d.resolved_by === "auto-sweep" && !d.seal ? { id: String(d.id), agent: String(d.agent || ""), question: String(d.question || ""), reason: String(d.auto_reason || ""), at: String(d.auto_at || ""), _m: mtimeMs } : null);
 }
 async function scanCleared(base, now) {
   const items = []; let names = [];
@@ -200,7 +204,10 @@ async function scanCleared(base, now) {
   });
   return items;
 }
-async function listCleared(dir, now) {
+async function listCleared(dir, now) { return (await listAnsweredScan(dir, now)).filter((r) => !r.stale).slice(0, MAX_CLEARED).map((r) => ({ id: r.id, agent: r.agent, question: r.question, reason: r.reason, at: r.at })); }
+// v1.202.0 "Closed as stale": agent + time + reason, newest first, last 7 days (read from the same cached scan as the auto-cleared list)
+async function listStale(dir, now) { return (await listAnsweredScan(dir, now)).filter((r) => r.stale).slice(0, MAX_CLEARED).map((r) => ({ id: r.id, agent: r.agent, question: r.question, reason: r.reason, at: r.at || new Date(r._m).toISOString(), by: r.by })); }
+async function listAnsweredScan(dir, now) {
   const base = path.join(dir, "answered");
   let dirM; try { dirM = (await fs.promises.stat(base)).mtimeMs; } catch (e) { resetClearedCache(); return []; }
   const c = clearedCache; let items;
@@ -211,8 +218,7 @@ async function listCleared(dir, now) {
     if (!items) { resetClearedCache(); return []; }
     if (gen === clearedGen) clearedCache = { base, dirM, at: now, items };   // an undo during the scan must not be overwritten by it
   }
-  return items.filter((r) => now - r._m <= CLEARED_MS).sort((a, b) => b._m - a._m).slice(0, MAX_CLEARED)
-    .map((r) => ({ id: r.id, agent: r.agent, question: r.question, reason: r.reason, at: r.at }));
+  return items.filter((r) => now - r._m <= CLEARED_MS).sort((a, b) => b._m - a._m).slice(0, MAX_CLEARED * 2);
 }
 function resetClearedCache() { clearedCache = null; clearedGen++; }
 // QA LOW-1 (1.194.9): EVERY undo outcome drops the cached cleared list, so a refused row (sealed/answered/missing since the scan) leaves the list at once.
@@ -260,4 +266,4 @@ function shellLauncherArgs(command, admin) {
   const launcher = "try { Start-Process powershell -ArgumentList '-NoExit','-NoProfile','-EncodedCommand','" + enc + "'" + (admin ? " -Verb RunAs" : "") + " -ErrorAction Stop } catch { exit 1 }";   // exit 1 = UAC refused / window not opened
   return ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(launcher, "utf16le").toString("base64")];
 }
-module.exports = { readAllAsync, shellLauncherArgs, typedCommand, cleanCommand, keepWaiting, listCleared, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };
+module.exports = { readAllAsync, shellLauncherArgs, typedCommand, cleanCommand, keepWaiting, listCleared, listStale, resetClearedCache, CLEARED_RESCAN_MS, undoCleared, CLEARED_MS, cleanReply, checkReply, replyFromDock, MAX_REPLY, checkDismiss, dismissFromDock, createdMs, readAll, readOne, buildRows, recentCount, listKey, checkAnswer, answerFromDock, shownOf, RECENT_MS, MAX_ROWS };

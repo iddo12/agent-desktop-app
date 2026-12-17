@@ -73,11 +73,26 @@
     return o;
   }
 
+  // v1.202.0 Refresh: card state from the asked time (AD's ledger) and the agent's confirmed_at (`ask_iddo.py keep`): "" never asked, "wait" grey, "ok" green tick, "late" amber after 10 min
+  var LATE_MS = 10 * 60 * 1000;
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function hhmm(ms) { var d = new Date(ms); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
+  function refreshState(r, now) {
+    if (!r || !r.askedAt) return "";
+    if (r.confirmedAt && r.confirmedAt >= r.askedAt) return "ok";
+    return now - r.askedAt > LATE_MS ? "late" : "wait";
+  }
+  function refreshNote(r, st) {
+    if (st === "ok") return "still relevant, confirmed " + hhmm(r.confirmedAt);
+    if (st === "late") return "asked " + hhmm(r.askedAt) + ", no answer yet";
+    return "asked " + hhmm(r.askedAt) + ", waiting";
+  }
+
   function create(opts) {
     var api = opts.api, el = opts.el, fmt = opts.fmt, onChange = opts.onChange || function () {}, clock = opts.now || Date.now, later = opts.later || setTimeout;
-    var rows = [], showOlder = false, changedAt = 0, lastKey = "", busy = {}, done = [], filterAgent = "", errors = {}, drafts = {}, cleared = [], showMaybe = false, showCleared = false, started = 0, floor = 0;
+    var rows = [], showOlder = false, changedAt = 0, lastKey = "", busy = {}, done = [], filterAgent = "", errors = {}, drafts = {}, cleared = [], staleList = [], showStale = false, showMaybe = false, showCleared = false, started = 0, floor = 0;
 
-    function keyOf() { return rows.map(function (r) { return r.id + "|" + (r.seq || 0) + "|" + (r.recommend || "") + "|" + (r.blocks ? 1 : 0) + (r.blocksAgent || "") + "|" + (r.command || "") + (r.shell || "") + (r.commandBad ? 1 : 0) + "|" + (r.older ? 1 : 0) + "|" + (r.maybeAnswered ? 1 : 0) + "|" + (r.kind || "ask") + "|" + (r.quick || []).join("\u0001"); }).join("\n") + "#" + cleared.map(function (c) { return c.id; }).join(","); }
+    function keyOf() { return rows.map(function (r) { return r.id + "|" + (r.seq || 0) + "|" + (r.recommend || "") + "|" + (r.blocks ? 1 : 0) + (r.blocksAgent || "") + "|" + (r.command || "") + (r.shell || "") + (r.commandBad ? 1 : 0) + "|" + (r.older ? 1 : 0) + "|" + (r.maybeAnswered ? 1 : 0) + "|" + (r.kind || "ask") + "|" + (r.quick || []).join("\u0001") + "|" + (r.askedAt || 0) + "|" + (r.confirmedAt || 0) + "|" + refreshState(r, clock()); }).join("\n") + "#" + cleared.map(function (c) { return c.id; }).join(",") + "#" + staleList.map(function (c) { return c.id; }).join(","); }
     function recent() { return rows.filter(function (r) { return !r.older; }); }
     function older() { return rows.filter(function (r) { return r.older; }); }
     function maybe() { return []; }   // hint only: such rows stay in the main list
@@ -90,8 +105,8 @@
       return Promise.resolve(api.dockAsksList()).then(function (r) {
         if (mine <= floor) return;
         floor = mine;
-        rows = r && r.ok && Array.isArray(r.rows) ? r.rows : []; cleared = r && r.ok && Array.isArray(r.cleared) ? r.cleared : [];
-      }, function () { if (mine > floor) { floor = mine; rows = []; cleared = []; } }).then(function () {
+        rows = r && r.ok && Array.isArray(r.rows) ? r.rows : []; cleared = r && r.ok && Array.isArray(r.cleared) ? r.cleared : []; staleList = r && r.ok && Array.isArray(r.stale) ? r.stale : [];
+      }, function () { if (mine > floor) { floor = mine; rows = []; cleared = []; staleList = []; } }).then(function () {
         var k = keyOf();
         if (k !== lastKey) { lastKey = k; changedAt = clock(); later(onChange, SETTLE_MS + 100); }   // buttons stay disabled 1 s after the list changes, like the permission rows
         onChange();
@@ -151,6 +166,23 @@
         return refresh().then(function () { return r || { ok: false }; });
       });
     }
+    // v1.202.0 Refresh: ask the owning agent(s) whether the card is still relevant. ids = [id] for one card, null = every open card ("Refresh all"). Real click only.
+    // Main re-reads the ask files, builds the message, sends one per agent and keeps at most one ask per card per 5 min; the reply lists what it did.
+    function refreshCards(ev, ids) {
+      if (!ev || ev.isTrusted !== true) return null;
+      if (busy.__refresh || !api.dockAskRefresh) return null;
+      busy.__refresh = true; if (ids) ids.forEach(function (i) { delete errors[i]; }); onChange();
+      var req = ids ? { ids: ids } : { all: true };
+      return Promise.resolve().then(function () { return api.dockAskRefresh(req); }).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
+        delete busy.__refresh; stale();
+        var sent = r && Array.isArray(r.sent) ? r.sent.length : 0, skipped = r && Array.isArray(r.skipped) ? r.skipped : [], recent = skipped.filter(function (x) { return x.why === "recent"; }).length;
+        if (r && r.ok && sent) note("Asked " + sent + (sent === 1 ? " card" : " cards") + ": is it still relevant?" + (recent ? " (" + recent + " asked less than 5 min ago, skipped)" : ""), false);
+        else if (r && r.ok && recent) note("Asked less than 5 minutes ago: wait for the answer", false);
+        else if (r && r.ok) note("Nothing to ask (" + skipped.map(function (x) { return x.why; }).join(", ") + ")", true);
+        else { var msg = "Not asked: " + String((r && r.error) || "unknown error"); if (ids && ids.length === 1) errors[ids[0]] = msg; note(msg, true); }
+        return refresh().then(function () { return r || { ok: false }; });
+      });
+    }
     function keep(ev, row) { return act(ev, row.id, "Not changed", api.dockAskKeep, "Back in the list (" + row.agent + ")"); }
     function undo(ev, c) { return act(ev, c.id, "Not restored", api.dockAskUndo, "Restored (" + c.agent + ")"); }
     // ev = the click event. Returns a promise of {ok, error?} or null when the click was ignored.
@@ -177,7 +209,7 @@
     // Appends the section to `parent`. Returns the number of recent asks (what the header and chip count).
     function render(parent) {
       var rec = recent(), old = older(), may = maybe(), set = settling();
-      if (!rec.length && !old.length && !done.length && !may.length && !cleared.length) return 0;
+      if (!rec.length && !old.length && !done.length && !may.length && !cleared.length && !staleList.length) return 0;
       var rec0 = rec, old0 = old, agents = {};
       rec.forEach(function (r) { agents[r.agent] = (agents[r.agent] || 0) + 1; });
       if (filterAgent && !agents[filterAgent]) filterAgent = "";       // the chosen agent has no open asks any more: back to All
@@ -199,6 +231,10 @@
       rec = order(rec);
       var head = el("div", "ap-sec", "Questions for you" + (rec0.length ? (filterAgent ? " (" + rec.length + " of " + rec0.length + ")" : " (" + rec0.length + ")") : ""));
       parent.append(head);
+      if (api.dockAskRefresh && rec.some(function (r) { return r.chat !== false; })) {   // v1.202.0 one message per owning agent, listing its cards (max one ask per card per 5 min)
+        var ra = el("button", "ap-refresh-all", "Refresh all"); ra.type = "button"; ra.title = "Ask every owning agent whether its open cards are still relevant";
+        ra.disabled = !!busy.__refresh || set; ra.addEventListener("click", function (ev) { refreshCards(ev, null); }); parent.append(ra);
+      }
       done.forEach(function (d) { parent.append(el("div", d.bad ? "ap-msg ap-fail" : "ap-done", d.text)); });
       if (!rec.length) parent.append(el("div", "ap-msg ap-none", "Nothing new in the last 3 days."));
       // the question in full (never clamped); options written inside it become one highlighted band each (look A)
@@ -222,7 +258,16 @@
         num.setAttribute("aria-label", "Question number " + shownNo + ", tap to copy");
         num.addEventListener("click", function (ev) { if (!ev.isTrusted) return; try { navigator.clipboard.writeText(shownNo); } catch (e) { /* no clipboard */ } });
         top.append(num, el("span", "ap-name", r.agent)); if (r.blocks) top.append(el("span", "ap-blocks", r.blocksAgent ? "Blocking: " + r.blocksAgent : "Blocks work")); top.append(el("span", "ap-wait", ageText(r.ageMs)));
-        var vw = bandView(r), q = drawQuestion(r, vw.sp); item.append(top, q);
+        var rst = refreshState(r, clock());   // v1.202.0 Refresh icon (top right) + the state line under it
+        if (api.dockAskRefresh && r.chat !== false) {
+          var rbtn = el("button", "ap-refresh" + (rst ? " ap-rf-" + rst : ""), rst === "ok" ? "\u2713" : "\u21bb"); rbtn.type = "button"; rbtn.dataset.rid = r.id;
+          rbtn.title = rst === "ok" ? "Asked again? Press to ask " + r.agent + " once more (not within 5 min of the last ask)" : "Ask " + r.agent + ": is this card still relevant?";
+          rbtn.setAttribute("aria-label", "Ask " + r.agent + " whether question " + shownNo + " is still relevant");
+          rbtn.disabled = !!busy.__refresh || !!busy[r.id] || set; rbtn.addEventListener("click", function (ev) { refreshCards(ev, [r.id]); }); top.append(rbtn);
+        }
+        var vw = bandView(r), q = drawQuestion(r, vw.sp); item.append(top);
+        if (rst) item.append(el("div", "ap-rfnote ap-rf-" + rst, (rst === "ok" ? "\u2713 " : "") + refreshNote(r, rst)));
+        item.append(q);
         if (r.context) item.append(el("div", "ap-ctx", r.context));
         if (r.commandBad) item.append(el("div", "ap-msg", "The command on this card was hidden: it has characters that are not plain ASCII, so what you would paste might differ from what you see. Ask the agent to resend it."));
         if (r.command) {   // a command Iddo runs himself: code box + Copy button labelled with the shell to open (2026-12-13)
@@ -299,12 +344,22 @@
           bt.append(ub); if (errors[c.id]) bt.append(el("span", "ap-msg", errors[c.id])); it.append(tp, q, bt); parent.append(it);
         });
       }
+      if (staleList.length) {   // v1.202.0 cards an agent closed after a Refresh because they were no longer relevant
+        var ts = el("button", "ap-older ap-staletg", showStale ? "Hide closed as stale (" + staleList.length + ")" : "Closed as stale (" + staleList.length + ", last 7 days)");
+        ts.addEventListener("click", function (ev) { if (!ev.isTrusted) return; showStale = !showStale; onChange(); });
+        parent.append(ts);
+        if (showStale) staleList.forEach(function (c) {
+          var it = el("div", "ap-item ap-cleared ap-stale-item"), tp = el("div", "ap-top"), t = Date.parse(c.at);
+          tp.append(el("span", "ap-name", c.agent), el("span", "ap-wait", (isFinite(t) ? new Date(t).toDateString().slice(4, 10) + " " + hhmm(t) + " - " : "") + "reason: " + (c.reason || "stale")));
+          var q = el("div", "ap-q", c.question); q.title = c.question; q.dir = "auto"; it.append(tp, q); parent.append(it);
+        });
+      }
       return rec.length;
     }
     // part of the repaint signature: anything that changes what render() would draw
-    function sig() { return [keyOf(), showOlder, settling(), Object.keys(busy).join(), done.length, filterAgent, Object.keys(errors).join(), showMaybe, showCleared].join("#"); }
+    function sig() { return [keyOf(), showOlder, settling(), Object.keys(busy).join(), done.length, filterAgent, Object.keys(errors).join(), showMaybe, showCleared, showStale].join("#"); }
 
-    return { refresh: refresh, click: click, dismiss: dismiss, keep: keep, undo: undo, reply: reply, ids: function () { return rows.map(function (r) { return r.id; }); }, ageText: ageText, render: render, sig: sig, recentCount: function () { return recent().length; }, olderCount: function () { return older().length; }, rows: function () { return rows; }, setShowOlder: function (v) { showOlder = !!v; }, settling: settling };
+    return { refresh: refresh, click: click, dismiss: dismiss, keep: keep, refreshCards: refreshCards, undo: undo, reply: reply, ids: function () { return rows.map(function (r) { return r.id; }); }, ageText: ageText, render: render, sig: sig, recentCount: function () { return recent().length; }, olderCount: function () { return older().length; }, rows: function () { return rows; }, setShowOlder: function (v) { showOlder = !!v; }, settling: settling };
   }
   // v1.195.2 keep the owner's place across a repaint (the host rebuilds the whole list): scroll offset + the focused button.
   // captureFocus(box) before the rebuild, restore(list, scrollTop, box, f) after it. A card answered meanwhile is gone: focus goes to the card now at its position.
@@ -339,5 +394,5 @@
     }
     if (tgt && tgt.focus && !tgt.disabled) { try { tgt.focus({ preventScroll: true }); } catch (e) { /* gone */ } pending = null; }   // a disabled target (busy repaint): keep the remembered spot for the next repaint
   }
-  root.ThyraAsks = { create: create, ageText: ageText, splitItems: splitItems, seqText: seqText, SETTLE_MS: SETTLE_MS, captureFocus: captureFocus, restore: restore };
+  root.ThyraAsks = { refreshState: refreshState, hhmm: hhmm, create: create, ageText: ageText, splitItems: splitItems, seqText: seqText, SETTLE_MS: SETTLE_MS, captureFocus: captureFocus, restore: restore };
 })(typeof window !== "undefined" ? window : globalThis);
