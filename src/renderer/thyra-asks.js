@@ -232,7 +232,7 @@
       var head = el("div", "ap-sec", "Questions for you" + (rec0.length ? (filterAgent ? " (" + rec.length + " of " + rec0.length + ")" : " (" + rec0.length + ")") : ""));
       parent.append(head);
       if (api.dockAskRefresh && rec.some(function (r) { return r.chat !== false; })) {   // v1.202.0 one message per owning agent, listing its cards (max one ask per card per 5 min)
-        var ra = el("button", "ap-refresh-all", "Refresh all"); ra.type = "button"; ra.title = "Ask every owning agent whether its open cards are still relevant";
+        var ra = el("button", "ap-refresh-all", busy.__refresh ? "Asking..." : "Refresh all"); ra.type = "button"; ra.title = "Ask every owning agent whether its open cards are still relevant";
         ra.disabled = !!busy.__refresh || set; ra.addEventListener("click", function (ev) { refreshCards(ev, null); }); parent.append(ra);
       }
       done.forEach(function (d) { parent.append(el("div", d.bad ? "ap-msg ap-fail" : "ap-done", d.text)); });
