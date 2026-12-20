@@ -87,6 +87,11 @@ function create(deps) {
   function autoContinueOf(p) { try { return !!(deps.taskAutoContinue && deps.taskAutoContinue(p)); } catch (e) { return false; } }
   function relentlessFor(p) { return P.relentless.fleet === true || P.relentless.agents[p] === true || autoContinueOf(p); }
   function enabledFor(p) { return relentlessFor(p) || (P.globalEnabled && !(P.agents[p] && P.agents[p].enabled === false)); }
+  // 2026-12-20 (A1): `attached` used to re-list every agent (deps.agents() = one owner-record read per open session) for EACH snapshot, and a
+  // tick or getSettings() takes dozens. One listing now serves a whole tick / getSettings call; outside those (late emits) it lists once per snap.
+  let attachedSet = null;
+  function attachedNow(list) { try { return new Set(list || deps.agents() || []); } catch (e) { return null; } } // null = unknown: attached (as before)
+  function isAttached(p) { const s = attachedSet || attachedNow(); return s ? s.has(p) : true; }
   function snap(p) {
     const c = P.counters[p] || {};
     const dec = P.decisions[p] || [];
@@ -99,7 +104,7 @@ function create(deps) {
       // not shown as the current reason. `attached` = the app has a terminal on this agent (agents it cannot reach are never judged);
       // `deliveryFailed` = the last nudge was typed but never reached the transcript (dead terminal: Session > Restart Session).
       why: dec.length && dec[dec.length - 1].at >= bornAt ? dec[dec.length - 1] : null, decisions: dec.slice(),
-      attached: (() => { try { return (deps.agents() || []).includes(p); } catch (e) { return true; } })(),
+      attached: isAttached(p),
       deliveryFailed: !!(R(p).failures > 0) };
   }
   // keep the last DECISIONS_KEPT decisions; an unchanged decision is not stored again (small file). Returns true when stored.
@@ -280,10 +285,13 @@ function create(deps) {
   function tick() {
     let paths = [];
     try { paths = deps.agents() || []; } catch (e) { return; }
-    for (const p of paths) {
-      try { evaluate(p); } catch (e) { log("keepgoing: evaluate " + p + " failed: " + (e && e.message)); }
-    }
-    if (dirty) save();
+    attachedSet = new Set(paths); // A1: the listing just taken is the attached set for every snapshot of this (synchronous) tick
+    try {
+      for (const p of paths) {
+        try { evaluate(p); } catch (e) { log("keepgoing: evaluate " + p + " failed: " + (e && e.message)); }
+      }
+      if (dirty) save();
+    } finally { attachedSet = null; }
   }
 
   // ---- settings / state for the UI
@@ -310,12 +318,18 @@ function create(deps) {
     if (p == null) { for (const a of new Set([].concat(Object.keys(P.counters), Object.keys(P.decisions), Object.keys(P.relentless.agents)))) emit(a); } else emit(p);
     return getSettings();
   }
+  // A1: just the relentless switches, no snapshots (the attach helper asked getSettings() for them every 30 s: a snap per known agent)
+  function relentlessState() { return { fleet: P.relentless.fleet === true, agents: Object.keys(P.relentless.agents).filter((k) => P.relentless.agents[k] === true) }; }
   function getSettings() {
+    attachedSet = attachedNow();
+    try { return getSettingsInner(); } finally { attachedSet = null; }
+  }
+  function getSettingsInner() {
     const known = new Set([].concat(Object.keys(P.decisions), Object.keys(P.relentless.agents)));
     for (const k of Object.keys(P.counters)) if (P.counters[k].stopped || P.counters[k].nothingLeft) known.add(k);
     return { globalEnabled: P.globalEnabled, disabled: Object.keys(P.agents).filter((k) => P.agents[k].enabled === false),
       stopped: Object.keys(P.counters).filter((k) => P.counters[k].stopped).map(snap),
-      relentless: { fleet: P.relentless.fleet === true, agents: Object.keys(P.relentless.agents).filter((k) => P.relentless.agents[k] === true) },
+      relentless: relentlessState(),
       agentStates: Array.from(known).map(snap) };
   }
 
@@ -348,7 +362,7 @@ function create(deps) {
     return { text, mission };
   }
 
-  return { tick, setEnabled, setRelentless, relentlessFor, getSettings, resumeText, snapshot: snap, _state: () => P };
+  return { tick, setEnabled, setRelentless, relentlessFor, relentlessState, getSettings, resumeText, snapshot: snap, _state: () => P };
 }
 
 module.exports = { create };

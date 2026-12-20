@@ -509,6 +509,33 @@ const tick = async (w, advance) => { w.t += advance == null ? 0 : advance; w.g.t
     t("no freeze: the normal next-project text (task board) is sent", () => { assert.strictEqual(w.sent.length, 1); assert.strictEqual(w.sent[0].text, K.NEXT_PROJECT_TEXT); });
   }
 
+  // 2026-12-20 (A1): one agent listing per tick / per getSettings(), however many agents are known (was one per snapshot)
+  {
+    const N = 31, names = Array.from({ length: N }, (_, i) => "A" + i);
+    let listed = 0, saved = null;
+    const mk = () => G.create({
+      now: () => Date.parse("2026-10-03T12:00:00Z"), log: () => {}, emit: () => {},
+      agents: () => { listed++; return names.slice(0, 5); },
+      readTail: () => ({ text: "", partialFirst: false, sig: "s" }),
+      isWorking: () => false, getHalt: () => null, isPaused: () => false, deliver: async () => ({ delivered: true }),
+      readThrottle: () => null, limits: { warmupMs: 0 }, readFile: () => "", storage: { load: () => saved, save: (o) => { saved = o; } },
+    });
+    const g = mk();
+    for (const a of names) g.setRelentless(a, true);   // 31 known agents (each setRelentless itself calls getSettings; not counted)
+    listed = 0; g.getSettings();
+    t("A1: getSettings() lists the agents once (was " + N + ")", () => assert.strictEqual(listed, 1));
+    listed = 0; g.tick();
+    t("A1: tick() lists the agents once (was 1 + 1 per snapshot taken)", () => assert.strictEqual(listed, 1));
+    listed = 0; const rs = g.relentlessState();
+    t("A1: relentlessState() lists nothing and has the switches", () => { assert.strictEqual(listed, 0); assert.strictEqual(rs.agents.length, N); assert.strictEqual(rs.fleet, false); });
+    listed = 0; const snapA = g.snapshot("A0");
+    t("A1: a lone snapshot outside a tick still lists once and reports attached", () => { assert.strictEqual(listed, 1); assert.strictEqual(snapA.attached, true); });
+    const st = g.getSettings().agentStates;
+    t("A1: attached is still right per agent (5 of 31)", () => assert.strictEqual(st.filter((s) => s.attached).length, 5));
+    const gBad = G.create({ now: () => 1, log: () => {}, emit: () => {}, agents: () => { throw new Error("x"); }, storage: { load: () => null, save: () => {} } });
+    t("A1: a failing listing still reads as attached (unchanged fail-open)", () => assert.strictEqual(gBad.snapshot("Z").attached, true));
+  }
+
   console.log((n - fails) + "/" + n + " keepGoingGlue tests passed");
   process.exit(fails ? 1 : 0);
 })();

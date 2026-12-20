@@ -385,6 +385,40 @@ t("keep-alive sweep: live elsewhere AND a copy waiting for MCP approval - nothin
   fs.unlinkSync(mcp);
 });
 
+t("owner record: sweeps reuse it for the window, every other caller reads fresh (A2, 2026-12-20)", () => {
+  reset([{ pid: 4001, status: "busy", statusUpdatedAt: Date.now() }], owner(1));
+  const ownerFile = path.join(ownerDir, "Alpha.json");
+  const realRead = fs.readFileSync; let reads = 0;
+  fs.readFileSync = function (f, ...rest) { if (String(f) === ownerFile) reads++; return realRead.call(fs, f, ...rest); };
+  const realNow = Date.now;
+  try {
+    const sweep = () => ch.liveForeignOwners(agent, { sessionsDir, ownerDir, projectsDir, alive, startOf: () => null, registryMaxAgeMs: 1500 });
+    Date.now = () => realNow() + 5000; /* an earlier test may have left a warm entry: start past its window */
+    reads = 0; for (let i = 0; i < 40; i++) sweep(); Date.now = realNow;
+    assert.strictEqual(reads, 1, "40 sweep calls = 1 owner-file read (was 40)");
+    // the guard paths: no window = every call reads the file
+    reads = 0; for (let i = 0; i < 5; i++) ch.liveForeignOwners(agent, { sessionsDir, ownerDir, projectsDir, alive, startOf: () => null }); assert.strictEqual(reads, 5, "no window = fresh each time");
+    reads = 0; for (let i = 0; i < 5; i++) ch.readOwnerRecord(agent, ownerDir); assert.strictEqual(reads, 5, "readOwnerRecord without maxAge (mayStopNonOwner) = fresh");
+    reads = 0; ch.liveForeignOwners(agent, { sessionsDir, ownerDir, projectsDir, alive, startOf: () => null, registryMaxAgeMs: 0 }); assert.strictEqual(reads, 1);
+    // a changed record is seen immediately by a fresh read, and by a sweep once the window has passed
+    fs.writeFileSync(ownerFile, JSON.stringify(owner(1, { sessionId: "s9" })));
+    assert.strictEqual(ch.readOwnerRecord(agent, ownerDir).sessionId, "s9", "fresh read sees the change at once");
+    fs.writeFileSync(ownerFile, JSON.stringify(owner(1, { sessionId: "s10" })));
+    assert.strictEqual(ch.readOwnerRecord(agent, ownerDir, 1500).sessionId, "s9", "inside the window: the cached record");
+    const at = realNow() + 1600; Date.now = () => at;
+    assert.strictEqual(ch.readOwnerRecord(agent, ownerDir, 1500).sessionId, "s10", "after the window: read again");
+    // an injected clock (tests / decisions at a given time) never uses the window
+    Date.now = realNow; reads = 0;
+    for (let i = 0; i < 3; i++) ch.liveForeignOwners(agent, { sessionsDir, ownerDir, projectsDir, now: NOW, alive, startOf: () => null, registryMaxAgeMs: 1500 });
+    assert.strictEqual(reads, 3, "opts.now = fresh");
+    // a missing / sessionless record is cached as null for the window only
+    fs.unlinkSync(ownerFile); Date.now = () => realNow() + 4000;
+    assert.strictEqual(ch.readOwnerRecord(agent, ownerDir, 1500), null);
+  } finally { fs.readFileSync = realRead; Date.now = realNow; }
+  const main = mainSrc();
+  assert.ok(/ch\.readOwnerRecord\(agent\.path, dirs\.ownerDir\)/.test(main), "the stop decision still reads the owner record fresh");
+});
+
 (async () => {
   for (const [name, fn] of tests) { n++; try { await fn(); } catch (e) { fails++; console.error("FAIL " + name + "\n  " + (e.stack || e.message)); } }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temp */ }

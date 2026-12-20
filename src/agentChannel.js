@@ -153,9 +153,18 @@ function inFolder(cwd, want) {
   const c = norm(cwd);
   return c === want || c.startsWith(want + path.sep);
 }
-function readOwnerRecord(agentPath, ownerDir) {
+// 2026-12-20 (A2): maxAgeMs > 0 is for the 30 s sweeps only (same window as the shared registry): the record read within that window is reused.
+// No maxAgeMs (every start / stop / deliver decision, mayStopNonOwner) = a fresh read, exactly as before. A fresh read also refreshes the cache entry.
+const ownerCache = new Map(); // file -> { at, value }
+function readOwnerRecord(agentPath, ownerDir, maxAgeMs) {
   const dir = ownerDir || path.join(os.homedir(), ".claude", "session_owner");
-  try { const o = readJsonFile(path.join(dir, path.basename(path.resolve(agentPath)) + ".json")); return o && o.sessionId ? o : null; } catch (e) { return null; }
+  const file = path.join(dir, path.basename(path.resolve(agentPath)) + ".json");
+  const at = Date.now(), c = ownerCache.get(file);
+  if (maxAgeMs > 0 && c && at - c.at >= 0 && at - c.at < maxAgeMs) return c.value;
+  let o = null;
+  try { o = readJsonFile(file); o = o && o.sessionId ? o : null; } catch (e) { o = null; }
+  ownerCache.set(file, { at, value: o });
+  return o;
 }
 function isOwnerEntry(owner, d) {
   if (!owner) return false;
@@ -177,8 +186,9 @@ function liveForeignOwners(agentPath, opts = {}) {
   const adPids = new Set((opts.adPids || []).map(Number));
   const adIds = new Set();
   for (const c of ad) { if (c.sessionId) adIds.add(c.sessionId); if (c.pid) adPids.add(Number(c.pid)); }
-  const owner = readOwnerRecord(agentPath, opts.ownerDir);
-  const registry = opts.registryMaxAgeMs > 0 && !opts.now ? readRegistryShared(dir, opts.registryMaxAgeMs) : readRegistry(dir);
+  const sweep = opts.registryMaxAgeMs > 0 && !opts.now; // the 30 s sweeps (see readRegistryShared); never with an injected clock
+  const owner = readOwnerRecord(agentPath, opts.ownerDir, sweep ? opts.registryMaxAgeMs : 0);
+  const registry = sweep ? readRegistryShared(dir, opts.registryMaxAgeMs) : readRegistry(dir);
   const isBg = (d) => /^(bg|background|daemon)/i.test(String(d.kind || ""));
   let ownerIsOurs; // computed only when a non-owner candidate needs it
   const ownerIsLiveAdCopy = () => {

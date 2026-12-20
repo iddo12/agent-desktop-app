@@ -4569,8 +4569,8 @@ let keepGoingAttach = null;
 try {
   keepGoingAttach = require("./keepGoingAttach").create({
     log: (line) => logStuckWatchdog(line),
-    fleet: () => { const s = keepGoing && keepGoing.getSettings(); return !!(s && s.relentless && s.relentless.fleet); },
-    relentlessAgents: () => { const s = keepGoing && keepGoing.getSettings(); return (s && s.relentless && s.relentless.agents) || []; },
+    fleet: () => { const s = keepGoing && keepGoing.relentlessState(); return !!(s && s.fleet); }, // 2026-12-20 (A1): no snapshots, no owner-record reads
+    relentlessAgents: () => { const s = keepGoing && keepGoing.relentlessState(); return (s && s.agents) || []; },
     listed: () => listAgents().map((a) => a.path),
     attachedSet: () => new Set(ptySessions.keys()),
     // v1.141.1: an agent in the middle of (or just after) a reset counts as spawning - keepgoing-attach attaching to the OLD copy
