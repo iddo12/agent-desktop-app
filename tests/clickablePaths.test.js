@@ -131,3 +131,16 @@ const op = mk();
   fs.rmSync(base, { recursive: true, force: true });
   console.log("clickablePaths: OK");
 })().catch((e) => { console.error(e); try { fs.rmSync(base, { recursive: true, force: true }); } catch (x) { /* ignore */ } process.exit(1); });
+
+// ---------- v1.204.1: http(s) links inside code ----------
+{
+  const u = (s) => PL.findUrls(s).map((c) => c.url);
+  assert.deepStrictEqual(u("http://127.0.0.1:8796"), ["http://127.0.0.1:8796"], "bare local URL in code");
+  assert.deepStrictEqual(u("open https://a.com/b/c?x=1, then stop."), ["https://a.com/b/c?x=1"], "trailing comma dropped");
+  assert.deepStrictEqual(u("(https://a.com/b)."), ["https://a.com/b"], "closing paren and dot dropped");
+  assert.deepStrictEqual(u("no link http:// here, or ftp://x.y"), [], "no host, other schemes");
+  assert.deepStrictEqual(u("C:\a\b.pdf and http://localhost:3000/x"), ["http://localhost:3000/x"], "path ignored");
+  const r = PL.findUrls("see http://127.0.0.1:8796 now")[0];
+  assert.strictEqual("see http://127.0.0.1:8796 now".slice(r.start, r.end), "http://127.0.0.1:8796", "offsets");
+}
+console.log("clickablePaths URL-in-code tests OK");

@@ -126,6 +126,22 @@
   // Markdown link target: [label](D:\path\x.pdf) or [label](file:///D:/x.html), any allowed extension.
   const MD_LINK_RE = new RegExp("\\[([^\\]]+)\\]\\(<?((?:file:\\/\\/\\/)?[A-Za-z]:[\\\\/][^<>\\n]*?\\.(?:" + EXT_ALT + "))>?\\)", "i");
 
-  const api = { EXT_GROUPS, ALLOWED_EXTS, EXT_ALT, MD_LINK_RE, find, normalize, prefixes, extOf, isAllowedExt, trimTail };
+  // v1.204.1: web links inside inline code / code blocks (agents often write `http://127.0.0.1:8796`). http(s) only;
+  // trailing sentence punctuation and an unbalanced ')' are not part of the link.
+  const URL_RE = /https?:\/\/[^\s<>"'`\]‎‏‪-‮⁦-⁩]+/g;
+  function findUrls(text) {
+    const s = String(text);
+    const out = [];
+    URL_RE.lastIndex = 0;
+    let m;
+    let guard = 0;
+    while ((m = URL_RE.exec(s)) && guard++ < 500) {
+      const url = trimTail(m[0]);
+      if (url.length > "http://x".length - 1 && /^https?:\/\/[^/?#\s]+/.test(url)) out.push({ start: m.index, end: m.index + url.length, url });
+    }
+    return out;
+  }
+
+  const api = { findUrls, EXT_GROUPS, ALLOWED_EXTS, EXT_ALT, MD_LINK_RE, find, normalize, prefixes, extOf, isAllowedExt, trimTail };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.PathLinks = api;
 })(typeof window !== "undefined" ? window : globalThis);

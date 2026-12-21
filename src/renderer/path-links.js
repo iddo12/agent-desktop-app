@@ -92,14 +92,36 @@ function pathMakeCandidate(display, guess, hasExt) {
 // Literal text (code, fenced blocks) with every path in it made a candidate link.
 function appendTextWithPathLinks(parent, str, code) {
   const text = String(str);
-  const found = PATHLINKS.find(text, { code: code !== false });
-  let pos = 0;
-  for (const c of found) {
-    if (c.start > pos) parent.appendChild(document.createTextNode(text.slice(pos, c.start)));
-    parent.appendChild(pathMakeCandidate(text.slice(c.start, c.end), c.guess, c.hasExt));
-    pos = c.end;
+  // v1.204.1: http(s) links in code are clickable too; the text between them still gets path links.
+  const urls = PATHLINKS.findUrls ? PATHLINKS.findUrls(text) : [];
+  let upos = 0;
+  const segs = [];
+  for (const u of urls) {
+    if (u.start > upos) segs.push({ t: text.slice(upos, u.start) });
+    segs.push({ url: u.url });
+    upos = u.end;
   }
-  if (pos < text.length) parent.appendChild(document.createTextNode(text.slice(pos)));
+  if (upos < text.length || !segs.length) segs.push({ t: text.slice(upos) });
+  for (const sg of segs) {
+    if (sg.url) {
+      const a = document.createElement("a");
+      a.href = sg.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = sg.url;
+      parent.appendChild(a);
+      continue;
+    }
+    const seg = sg.t;
+    const found = PATHLINKS.find(seg, { code: code !== false });
+    let pos = 0;
+    for (const c of found) {
+      if (c.start > pos) parent.appendChild(document.createTextNode(seg.slice(pos, c.start)));
+      parent.appendChild(pathMakeCandidate(seg.slice(c.start, c.end), c.guess, c.hasExt));
+      pos = c.end;
+    }
+    if (pos < seg.length) parent.appendChild(document.createTextNode(seg.slice(pos)));
+  }
 }
 
 // [label](D:\path\x.pdf) markdown link: exact target, so a missing file just shows the label as text.
