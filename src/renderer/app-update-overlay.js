@@ -386,13 +386,27 @@
     box.appendChild(actions);
   }
 
+  // v1.204.0: one click updates the app AND Claude Code (main.js app-update-apply); main reports the CLI install stages.
+  const UPDATING_NOTE = "Updating Agent Desktop and Claude Code…";
+  let cliStage = "";
+  try {
+    if (window.api && typeof window.api.onCliUpdateProgress === "function") {
+      window.api.onCliUpdateProgress((d) => {
+        if (!applying || !d || !d.stage) return;
+        cliStage = String(d.stage);
+        renderOverlay({ busy: lastBusy, note: `${UPDATING_NOTE} ${cliStage}` });
+      });
+    }
+  } catch (e) {}
+
   async function restartNow(manual) {
     if (applying) return;
     const queued = queuedCount();
     if (manual && queued && !confirm(`${queued} queued message(s) have not been sent yet and will be lost. Restart anyway?`)) return;
     applying = true;
     restartAt = null;
-    renderOverlay({ busy: lastBusy, note: status && status.needsPull ? "Pulling the new version…" : "Restarting…" });
+    cliStage = "";
+    renderOverlay({ busy: lastBusy, note: status && status.needsPull ? "Pulling the new version…" : UPDATING_NOTE });
     const draft = draftText();
     try {
       if (draft.trim()) localStorage.setItem(DRAFT_KEY, JSON.stringify({ text: draft, at: Date.now() }));
@@ -416,7 +430,8 @@
     }
     if (r.restarting) {
       applying = true; // the window is about to go; keep the buttons dead
-      renderOverlay({ busy: lastBusy, note: `Restarting onto v${r.version || status.target}…` });
+      const cliNote = r.cliError ? ` Claude Code was NOT updated (${String(r.cliError).slice(0, 120)}); use "Update Claude Code" later.` : r.cliUpdated ? ` Claude Code is now ${r.cliVersion || "updated"}.` : "";
+      renderOverlay({ busy: lastBusy, note: `Restarting onto v${r.version || status.target}…${cliNote}` });
       return;
     }
     // Test mode: applied without a restart. `applying` stays true so the poll

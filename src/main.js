@@ -26,6 +26,7 @@ const { readJsonFile } = require("./jsonfile");
 const https = require("https");
 const { execSync, execFileSync, execFile, spawn } = require("child_process");
 const pty = require("node-pty");
+const { updateCliAlongsideApp } = require("./oneRestartUpdate");
 const { listAgents, createAgent, updateAgent, deleteAgent, setAgentPaused: setAgentPausedRaw, isAgentPaused } = require("./agents");
 // v1.110.0: every pause/resume made in the main process (Pause button, the sandbox budget guard) is announced to the window,
 // so the renderer's agent list (and the message outbox) never goes on believing an agent is running when it is paused.
@@ -671,25 +672,12 @@ ipcMain.handle("update-claude-code", async () => {
 // all of it: install into a fresh private dir, and only ever stop THIS
 // app's own background agents (by the cwds it dispatched), never anything
 // matched by process name, and never the app itself.
-ipcMain.handle("update-claude-cli", async () => {
+// v1.204.0: steps 1-4 of the managed CLI update, shared by the manual button (update-claude-cli) and the one-click
+// app update (app-update-apply). Stops this app's own agents + ptys, installs @latest into the private prefix, verifies
+// it, writes the marker. Returns the installed version; throws on any failure. Does NOT relaunch.
+async function installPrivateCli({ progress } = {}) {
   if (process.platform !== "win32") {
     throw new Error("Managed CLI update is implemented for Windows only.");
-  }
-  // v1.83.4: this stops EVERY agent, swaps the CLI and restarts the app (2026-10-07 13:42 it killed 22 agents mid-flight,
-  // then re-dispatched all of them at once while the machine was in use). Make it a deliberate choice, default = Cancel.
-  if (!testMode.TEST_MODE) {
-    let nAgents = 0;
-    try { nAgents = listAgents().length; } catch (e) {}
-    const { response } = await dialog.showMessageBox(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined, {
-      type: "warning",
-      buttons: ["Cancel", "Stop all agents and update"],
-      defaultId: 0,
-      cancelId: 0,
-      title: "Update Claude Code?",
-      message: `This stops all ${nAgents} agents, installs the new Claude Code and restarts Agent Desktop (about 2-3 minutes; the app is busy meanwhile).`,
-      detail: "Anything an agent is writing right now is cut off. Do this only when no agent is mid-task and you are not in the middle of other work.",
-    });
-    if (response !== 1) throw new Error("Update cancelled by the user.");
   }
   const dir = privateCliDir();
   fs.mkdirSync(dir, { recursive: true });
@@ -697,7 +685,10 @@ ipcMain.handle("update-claude-cli", async () => {
   // 1. Stop only OUR background agents + live attach ptys, so nothing from
   //    the private dir holds a file handle during npm's swap. They
   //    re-dispatch (on the new CLI) the next time the renderer reattaches.
-  const cliProg = (stage) => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("cli-update-progress", { stage }); } catch (e) {} };
+  const cliProg = (stage) => {
+    try { if (typeof progress === "function") progress(stage); } catch (e) {}
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("cli-update-progress", { stage }); } catch (e) {}
+  };
   try {
     const all = listAgents();
     let n = 0;
@@ -752,6 +743,30 @@ ipcMain.handle("update-claude-cli", async () => {
     JSON.stringify({ version, installedAt: new Date().toISOString() }, null, 2),
     "utf-8"
   );
+  return version;
+}
+
+ipcMain.handle("update-claude-cli", async () => {
+  if (process.platform !== "win32") {
+    throw new Error("Managed CLI update is implemented for Windows only.");
+  }
+  // v1.83.4: this stops EVERY agent, swaps the CLI and restarts the app (2026-10-07 13:42 it killed 22 agents mid-flight,
+  // then re-dispatched all of them at once while the machine was in use). Make it a deliberate choice, default = Cancel.
+  if (!testMode.TEST_MODE) {
+    let nAgents = 0;
+    try { nAgents = listAgents().length; } catch (e) {}
+    const { response } = await dialog.showMessageBox(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined, {
+      type: "warning",
+      buttons: ["Cancel", "Stop all agents and update"],
+      defaultId: 0,
+      cancelId: 0,
+      title: "Update Claude Code?",
+      message: `This stops all ${nAgents} agents, installs the new Claude Code and restarts Agent Desktop (about 2-3 minutes; the app is busy meanwhile).`,
+      detail: "Anything an agent is writing right now is cut off. Do this only when no agent is mid-task and you are not in the middle of other work.",
+    });
+    if (response !== 1) throw new Error("Update cancelled by the user.");
+  }
+  const version = await installPrivateCli();
 
   // 5. Restart the app so every agent comes back fresh on the new CLI and
   //    the version line updates. The update itself is already fully done
@@ -841,6 +856,17 @@ ipcMain.handle("app-update-apply", async () => {
   const r = await appUpdate.apply();
   if (!r.ok) return r;
   if (r.testMode) return { ...r, restarting: false }; // never relaunch the live app from the sandbox
+  // v1.204.0: one click, one restart - if a newer Claude Code exists, install it into the private CLI dir now, BEFORE the
+  // single relaunch. A failure never blocks the app update (the app still restarts; the manual button stays available).
+  let cli = { attempted: false };
+  if (!testMode.TEST_MODE) {
+    cli = await updateCliAlongsideApp({
+      testMode: testMode.TEST_MODE, platform: process.platform,
+      getInstalled: getInstalledClaudeCodeVersion, getLatest: getLatestClaudeCodeVersion, isVersionNewer,
+      installCli: installPrivateCli, log: logStuckWatchdog,
+    });
+    if (cli.attempted && !cli.cliError) logStuckWatchdog(`update & restart: Claude Code updated to ${cli.version}`);
+  }
   // app.quit() does not fire window-all-closed, so flush the chat archive here.
   for (const [agentPath, session] of ptySessions) {
     try {
@@ -849,7 +875,7 @@ ipcMain.handle("app-update-apply", async () => {
   }
   logStuckWatchdog(`update & restart: v${app.getVersion()} -> v${r.version || "?"}`);
   setTimeout(relaunchApp, 300); // let this reply reach the renderer first
-  return { ...r, restarting: true };
+  return { ...r, restarting: true, cliUpdated: !!(cli.attempted && !cli.cliError), cliVersion: cli.version || null, cliError: cli.cliError || null };
 });
 
 ipcMain.handle("app-update-open-release", (event, url) => {

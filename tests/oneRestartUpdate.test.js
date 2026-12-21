@@ -1,0 +1,91 @@
+// node tests/oneRestartUpdate.test.js - v1.204.0 one-click update: the pure CLI-update decision and the
+// "a CLI failure never blocks the app update" rule. All deps injected: no npm, no Electron, no network.
+"use strict";
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const { decideCliUpdate, updateCliAlongsideApp } = require("../src/oneRestartUpdate");
+
+const newer = (a, b) => {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i]; }
+  return false;
+};
+const base = { testMode: false, platform: "win32", installed: "2.1.0", latest: "2.2.0", isVersionNewer: newer };
+const mk = (over) => {
+  const calls = { install: 0, logs: [] };
+  const deps = {
+    testMode: false, platform: "win32", isVersionNewer: newer,
+    getInstalled: () => "2.1.0", getLatest: async () => "2.2.0",
+    installCli: async () => { calls.install++; return "2.2.0"; },
+    log: (l) => calls.logs.push(l), progress: () => {}, ...over,
+  };
+  return { deps, calls };
+};
+let n = 0;
+async function t(name, fn) { await fn(); n++; }
+
+(async () => {
+  await t("newer CLI -> update", () => assert.deepStrictEqual(decideCliUpdate(base).update, true));
+  await t("same version -> no", () => assert.strictEqual(decideCliUpdate({ ...base, latest: "2.1.0" }).update, false));
+  await t("older latest -> no", () => assert.strictEqual(decideCliUpdate({ ...base, latest: "2.0.9" }).update, false));
+  await t("test mode -> never", () => assert.strictEqual(decideCliUpdate({ ...base, testMode: true }).reason, "test-mode"));
+  await t("non-windows -> no", () => assert.strictEqual(decideCliUpdate({ ...base, platform: "linux" }).update, false));
+  await t("registry unreachable -> no", () => assert.strictEqual(decideCliUpdate({ ...base, latest: null }).update, false));
+  await t("installed unknown -> no", () => assert.strictEqual(decideCliUpdate({ ...base, installed: null }).update, false));
+
+  await t("newer: installs once, returns version", async () => {
+    const { deps, calls } = mk();
+    const r = await updateCliAlongsideApp(deps);
+    assert.deepStrictEqual(r, { attempted: true, version: "2.2.0" });
+    assert.strictEqual(calls.install, 1);
+  });
+  await t("up to date: no install", async () => {
+    const { deps, calls } = mk({ getLatest: async () => "2.1.0" });
+    const r = await updateCliAlongsideApp(deps);
+    assert.strictEqual(r.attempted, false);
+    assert.strictEqual(calls.install, 0);
+  });
+  await t("test mode: no install even if newer", async () => {
+    const { deps, calls } = mk({ testMode: true });
+    assert.strictEqual((await updateCliAlongsideApp(deps)).attempted, false);
+    assert.strictEqual(calls.install, 0);
+  });
+  await t("install failure does not throw, returns cliError and logs", async () => {
+    const { deps, calls } = mk({ installCli: async () => { throw new Error("EPERM boom"); } });
+    const r = await updateCliAlongsideApp(deps);
+    assert.strictEqual(r.attempted, true);
+    assert.strictEqual(r.cliError, "EPERM boom");
+    assert.ok(calls.logs.length === 1 && /EPERM boom/.test(calls.logs[0]) && /anyway/.test(calls.logs[0]));
+  });
+  await t("version check throwing does not throw", async () => {
+    const { deps, calls } = mk({ getLatest: async () => { throw new Error("net"); } });
+    const r = await updateCliAlongsideApp(deps);
+    assert.strictEqual(r.attempted, false);
+    assert.strictEqual(calls.install, 0);
+  });
+  await t("no deps at all does not throw", async () => assert.strictEqual((await updateCliAlongsideApp()).attempted, false));
+
+  // static wiring guards
+  const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  await t("main.js: shared helper used by both handlers", () => {
+    assert.ok(/async function installPrivateCli\(/.test(main));
+    assert.ok(/const version = await installPrivateCli\(\);/.test(main), "manual button uses the helper");
+    assert.ok(/installCli: installPrivateCli/.test(main), "app update uses the helper");
+  });
+  await t("main.js: CLI step runs after apply, before the single relaunch, and not in test mode", () => {
+    const i = main.indexOf('ipcMain.handle("app-update-apply"');
+    const blk = main.slice(i, main.indexOf('ipcMain.handle("app-update-open-release"'));
+    assert.ok(blk.indexOf("appUpdate.apply()") < blk.indexOf("updateCliAlongsideApp"));
+    assert.ok(blk.indexOf("updateCliAlongsideApp") < blk.indexOf("relaunchApp"));
+    assert.ok(/testMode\.TEST_MODE/.test(blk));
+    assert.ok(/cliError/.test(blk));
+    assert.strictEqual((blk.match(/relaunchApp/g) || []).length, 1, "exactly one relaunch");
+  });
+  const ov = fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "app-update-overlay.js"), "utf8");
+  await t("overlay: shows the combined note and handles cliError", () => {
+    assert.ok(/Updating Agent Desktop and Claude Code/.test(ov));
+    assert.ok(/r\.cliError/.test(ov));
+  });
+  console.log(`oneRestartUpdate: ${n} passed`);
+})().catch((e) => { console.error(e); process.exit(1); });
