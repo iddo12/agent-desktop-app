@@ -156,5 +156,24 @@ async function t(name, fn) { await fn(); n++; }
     assert.ok(/if \(startupCliUpdating\)/.test(main.slice(main.indexOf("async function ensureAllAgentsBackgrounded("))));
     assert.ok(/testMode: testMode\.TEST_MODE[\s\S]{0,200}privateReady: privateCliReady/.test(main));
   });
+  await t("start: interrupted install (needsRepair) reinstalls even when no marker / version looks current", async () => {
+    const { deps, calls } = mkS({ privateReady: () => false, needsRepair: () => true });
+    const r = await updateCliAtStart(deps);
+    assert.strictEqual(r.attempted, true);
+    assert.strictEqual(calls.install, 1);
+  });
+  await t("start: no marker and no repair flag still means no-private-cli", async () => {
+    const { deps, calls } = mkS({ privateReady: () => false, needsRepair: () => false });
+    assert.strictEqual((await updateCliAtStart(deps)).reason, "no-private-cli");
+    assert.strictEqual(calls.install, 0);
+  });
+  await t("main.js: marker removed before npm, restored only if old CLI still runs; ready needs the launcher; other start paths await the update", () => {
+    const inst = main.slice(main.indexOf("async function installPrivateCli"));
+    assert.ok(inst.indexOf("privateCliInstallingFlag()") > 0 && inst.indexOf("fs.rmSync(privateCliMarker()") < inst.indexOf("resolveNpmExecutable()"));
+    assert.ok(/oldMarker/.test(inst) && /--version/.test(inst));
+    assert.ok(/statSync\(privateCliCmd\(\)\)\.size > 0/.test(main));
+    assert.ok(/if \(startupCliPromise\) \{[\s\S]{0,300}dispatchBackgroundAgent/.test(main));
+    assert.ok(/await startupCliPromise/.test(main));
+  });
   console.log(`oneRestartUpdate: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

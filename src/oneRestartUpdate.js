@@ -43,10 +43,11 @@ async function updateCliAtStart(deps) {
   const say = (m) => { try { if (d.log) d.log(`startup CLI update: ${m}`); } catch (e) {} };
   try {
     if (d.testMode) return { attempted: false, reason: "test-mode" };
-    if (typeof d.privateReady === "function" && !d.privateReady()) return { attempted: false, reason: "no-private-cli" }; // only ever updates the private copy
+    const repair = typeof d.needsRepair === "function" && !!d.needsRepair(); // an earlier install was interrupted: repair even if the version looks current
+    if (!repair && typeof d.privateReady === "function" && !d.privateReady()) return { attempted: false, reason: "no-private-cli" }; // only ever updates the private copy
     let installed = null, latest = null;
     try { installed = d.getInstalled(); latest = await d.getLatest(); } catch (e) { say("version check failed, skipped"); return { attempted: false, reason: "check-failed" }; }
-    const dec = decideCliUpdate({ testMode: d.testMode, platform: d.platform, installed, latest, isVersionNewer: d.isVersionNewer });
+    const dec = repair ? { update: true, reason: "repair" } : decideCliUpdate({ testMode: d.testMode, platform: d.platform, installed, latest, isVersionNewer: d.isVersionNewer });
     if (!dec.update) { say(`not needed (${dec.reason}${installed ? `, installed ${installed}` : ""})`); return { attempted: false, reason: dec.reason }; }
     let live = true;
     try { live = !!(await d.anyLiveAgents()); } catch (e) { live = true; }
