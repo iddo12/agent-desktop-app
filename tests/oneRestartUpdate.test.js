@@ -82,6 +82,17 @@ async function t(name, fn) { await fn(); n++; }
     assert.ok(/cliError/.test(blk));
     assert.strictEqual((blk.match(/relaunchApp/g) || []).length, 1, "exactly one relaunch");
   });
+  await t("QA 1b: npm install and --version have timeouts", () => {
+    const i = main.indexOf("async function installPrivateCli(");
+    const blk = main.slice(i, main.indexOf("ipcMain.handle", i));
+    assert.ok(/cwd: dir, timeoutMs: 6 \* 60 \* 1000/.test(blk), "install timeout");
+    assert.ok(/\["--version"\], \{ env, timeoutMs/.test(blk), "version timeout");
+  });
+  await t("QA 2: archive flushed before ptys are killed/cleared", () => {
+    const i = main.indexOf("async function installPrivateCli(");
+    const blk = main.slice(i, main.indexOf("ptySessions.clear()", i));
+    assert.ok(blk.indexOf("syncArchive(agentPath") > -1 && blk.indexOf("syncArchive(agentPath") < blk.indexOf("session.proc.kill()"));
+  });
   const ov = fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "app-update-overlay.js"), "utf8");
   await t("overlay: shows the combined note and handles cliError", () => {
     assert.ok(/Updating Agent Desktop and Claude Code/.test(ov));

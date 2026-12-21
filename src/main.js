@@ -699,7 +699,9 @@ async function installPrivateCli({ progress } = {}) {
   } catch (e) {
     /* best-effort */
   }
-  for (const [, session] of ptySessions) {
+  for (const [agentPath, session] of ptySessions) {
+    // QA 2026-12-21 #2: flush the chat archive BEFORE the pty is killed and the map cleared (app-update-apply's own flush loop sees an empty map)
+    try { syncArchive(agentPath, session.sessionCwd); } catch (e) {}
     try {
       if (session.archiveTimer) clearInterval(session.archiveTimer);
       if (session.proc) session.proc.kill();
@@ -715,7 +717,7 @@ async function installPrivateCli({ progress } = {}) {
   await runClaudeCommand(
     npmPath,
     ["install", "-g", "--prefix", dir, "@anthropic-ai/claude-code@latest", "--no-audit", "--no-fund"],
-    { env, cwd: dir },
+    { env, cwd: dir, timeoutMs: 6 * 60 * 1000 }, // QA 2026-12-21 #1b: a hung npm must not block the app update forever
     3,
     800
   );
@@ -724,7 +726,7 @@ async function installPrivateCli({ progress } = {}) {
   cliProg("checking the new version works");
   let version = null;
   try {
-    const out = await runClaudeCommand(privateCliCmd(), ["--version"], { env }, 3, 500);
+    const out = await runClaudeCommand(privateCliCmd(), ["--version"], { env, timeoutMs: 60 * 1000 }, 3, 500);
     const m = String(out).trim().match(/(\d+\.\d+\.\d+)/);
     if (m) version = m[1];
   } catch (e) {
