@@ -1,0 +1,26 @@
+/* v1.203.0 slash commands: pick-list above the chat box, terminal note, clear-confirm dialog */
+#chat-input-bar { position: relative; }
+#slash-list {
+  position: absolute; left: 16px; right: 16px; bottom: calc(100% - 4px); z-index: 30;
+  max-height: 260px; overflow-y: auto; background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14); padding: 4px;
+}
+#slash-list.hidden { display: none; }
+.slash-item { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.slash-item.sel, .slash-item:hover { background: var(--bg-active); }
+.slash-item .slash-name { font-weight: 600; color: var(--accent-2); min-width: 100px; }
+.slash-item .slash-desc { color: var(--text-muted); }
+#slash-note {
+  display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; padding: 8px 12px; font-size: 13px;
+  background: rgba(201, 100, 66, 0.09); border: 1px solid var(--accent); border-radius: 8px; color: var(--text);
+}
+#slash-note.hidden { display: none; }
+#slash-note .slash-note-text { flex: 1; }
+#slash-note button, #slash-confirm button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-panel); color: var(--text); cursor: pointer; }
+#slash-note button.primary, #slash-confirm button.primary { background: linear-gradient(120deg, var(--accent), var(--accent-2)); color: #fff; border-color: transparent; }
+#slash-confirm { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.35); }
+#slash-confirm .slash-box { background: var(--bg-panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; max-width: 420px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3); }
+#slash-confirm h3 { margin: 0 0 8px; font-size: 15px; }
+#slash-confirm p { margin: 0 0 16px; font-size: 13px; line-height: 1.5; }
+#slash-confirm .slash-btns { display: flex; gap: 8px; justify-content: flex-end; }
+#slash-confirm button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

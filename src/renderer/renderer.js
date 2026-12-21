@@ -777,6 +777,7 @@ function hideChatLoading() {
 
 function selectAgent(agent) {
   if (activeAgentPath !== agent.path) {
+    if (window.slashUi) { window.slashUi.hideNote(); window.slashUi.closeList(); } // v1.203.0: the terminal note belongs to one agent
     showChatLoading();
     chatRenderWindow.delete(agent.path); // v1.93.0: every switch opens on the newest CHAT_RENDER_WINDOW blocks
     const leaving = activeAgentPath && terminals.get(activeAgentPath);
@@ -2650,6 +2651,7 @@ let rawTerminalMode = false;
 
 function setRawTerminalMode(on) {
   rawTerminalMode = on;
+  if (on && window.slashUi) window.slashUi.hideNote();
   chatMessagesViewEl.classList.toggle("view-hidden", on);
   terminalWrapperEl.classList.toggle("view-hidden", !on);
   rawTerminalToggleBtn.classList.toggle("active", on);
@@ -2676,6 +2678,7 @@ function setRawTerminalMode(on) {
 }
 
 rawTerminalToggleBtn.addEventListener("click", () => setRawTerminalMode(!rawTerminalMode));
+if (window.slashUi) window.slashUi.init({ input: chatInputEl, bar: chatInputBarEl, openTerminal: () => setRawTerminalMode(true) }); // v1.203.0
 
 // Claude Code's CLI does not queue input sent while it's still generating a
 // response - it silently drops it instead (confirmed directly: sendInput was
@@ -4371,6 +4374,11 @@ async function sendChatInput() {
   // write "here's a file" then start a new line for the actual message.
   const combined = [attachmentText, text].filter(Boolean).join("\n");
   if (!combined.trim() || !activeAgentPath) return;
+  // v1.203.0 slash commands: a bare command still goes to the agent exactly as before. /clear (and /reset) asks first
+  // (Cancel is the default, the text stays in the box); a menu command adds a note + button for the terminal tab.
+  // (The /clear confirm lives in sendChatInputChecked below: this function must stay free of awaits before outbox.add.)
+  const slashCmd = (!pendingAttachments.length && window.SlashCommands) ? window.SlashCommands.classify(text) : null;
+  if (slashCmd && window.slashUi) window.slashUi.closeList();
   const agentPath = activeAgentPath; // pin - everything below is addressed to THIS agent even if the owner switches tabs
   const t0 = performance.now();
   const session = terminals.get(agentPath);
@@ -4394,6 +4402,7 @@ async function sendChatInput() {
   chatInputManualFloor = 0; // a fresh message starts from the default size again
   setChatInputHeight(CHAT_INPUT_DEFAULT_HEIGHT);
   chatInputEl.focus();
+  if (slashCmd && slashCmd.kind === "interactive" && window.slashUi) window.slashUi.showTerminalNote(agentPath);
   if (session) session.term.scrollToBottom(); // xterm does not auto-follow once scrolled up (see below)
   perfProbe("send_to_bubble", performance.now() - t0, "agent=" + agentPath.split(/[\\/]/).pop() + " len=" + combined.length);
 
@@ -4565,9 +4574,22 @@ chatInputEl.addEventListener("keydown", (e) => {
       document.execCommand("insertText", false, "\n");   // keeps undo history; fires "input" so auto-grow and draft parking still run
       return;
     }
-    sendChatInput();
+    sendChatInputChecked();
   }
 });
+
+// v1.203.0: Enter / Send button entry point. Only /clear (or /reset) is held back for the confirm dialog; everything else
+// goes straight to sendChatInput() on the same tick, so normal messages behave exactly as before.
+async function sendChatInputChecked() {
+  const sc = window.SlashCommands, ui = window.slashUi;
+  if (sc && ui && !pendingAttachments.length && sc.needsConfirm(chatInputEl.value)) {
+    ui.closeList();
+    const keep = chatInputEl.value;
+    if (!(await ui.confirmClear())) { chatInputEl.focus(); return; }
+    if (chatInputEl.value !== keep) return; // the box changed while the dialog was open: do not send something else
+  }
+  return sendChatInput();
+}
 
 // v1.150.2: the compose box can never be "dead". Restart Session / Restart agents replace the terminal that held keyboard
 // focus; focus then falls to <body> and typing goes nowhere (owner, 2026-10-30: "the text box is just stuck"). A printable
@@ -4590,7 +4612,7 @@ window.addEventListener("focus", () => {
 // Auto-grow as the content changes (typing, paste, cut, undo).
 chatInputEl.addEventListener("input", autoGrowChatInput);
 
-sendInputBtn.addEventListener("click", sendChatInput);
+sendInputBtn.addEventListener("click", sendChatInputChecked);
 
 // Drives Claude Code's own native /voice dictation (Anthropic shipped this
 // directly in the CLI, https://code.claude.com/docs/en/voice-dictation)
