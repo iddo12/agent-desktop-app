@@ -43,9 +43,19 @@
         });
         return b;
       };
-      row.append(mk("Approve", "approve", "approval-yes"), mk("Deny", "deny", "approval-no"));
+      // No prompt on the screen: main.js refuses Approve/Deny then, so offer the restart instead of two dead buttons.
+      if (p.promptOnScreen) row.append(mk("Approve", "approve", "approval-yes"), mk("Deny", "deny", "approval-no"));
+      else {
+        const b = document.createElement("button"); b.textContent = "Restart session"; b.className = "approval-no";
+        b.addEventListener("click", (ev) => {
+          if (!ev.isTrusted || ap !== activeAgentPath) return;
+          const rb = document.getElementById("restart-session-btn");
+          if (rb) rb.click();   // that button asks for confirmation itself
+        });
+        row.append(b);
+      }
       el.append(h, c, row, msg);
-      if (!p.promptOnScreen) msg.textContent = "The prompt is not on this screen yet. If Approve does nothing, use Session > Restart session.";
+      if (!p.promptOnScreen) msg.textContent = "The prompt is not on this screen, so it cannot be answered from here.";
       el.classList.remove("hidden");
     } catch (e) { /* never break the chat */ }
   }
