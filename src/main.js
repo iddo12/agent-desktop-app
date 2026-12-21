@@ -26,7 +26,7 @@ const { readJsonFile } = require("./jsonfile");
 const https = require("https");
 const { execSync, execFileSync, execFile, spawn } = require("child_process");
 const pty = require("node-pty");
-const { updateCliAlongsideApp } = require("./oneRestartUpdate");
+const { updateCliAlongsideApp, updateCliAtStart } = require("./oneRestartUpdate");
 const { listAgents, createAgent, updateAgent, deleteAgent, setAgentPaused: setAgentPausedRaw, isAgentPaused } = require("./agents");
 // v1.110.0: every pause/resume made in the main process (Pause button, the sandbox budget guard) is announced to the window,
 // so the renderer's agent list (and the message outbox) never goes on believing an agent is running when it is paused.
@@ -1447,7 +1447,8 @@ if (!gotSingleInstanceLock) {
       markStartupSweepDone(false);
     }, 100000).unref();
     setTimeout(() => {
-      ensureAllAgentsBackgrounded(startupProgress)
+      startupCliUpdate() // v1.204.2: newest Claude Code BEFORE the first dispatch (never rejects)
+        .then(() => ensureAllAgentsBackgrounded(startupProgress))
         .then((result) => markStartupSweepDone(!!(result && result.measured)))
         .catch((e) => {
           logStuckWatchdog(`ensureAllAgentsBackgrounded startup error: ${e.message}`);
@@ -2934,7 +2935,35 @@ const ENSURE_AGENTS_ALIVE_STAGGER_MS = 2000; // don't launch every configured ag
 // v1.66.1: one sweep at a time. With starts queued behind a CPU hold a sweep can take minutes; the 15-min timer
 // must not stack a second sweep on top of it.
 let sweepRunning = false;
+// v1.204.2: on every start the private Claude Code CLI is brought up to the latest npm version before agents are dispatched.
+let startupCliUpdating = false;
+async function startupCliUpdate() {
+  startupCliUpdating = true;
+  try {
+    return await updateCliAtStart({
+      testMode: testMode.TEST_MODE, platform: process.platform, isVersionNewer, privateReady: privateCliReady,
+      getInstalled: getInstalledClaudeCodeVersion, getLatest: getLatestClaudeCodeVersion,
+      anyLiveAgents: async () => {
+        const shell = resolveClaudeExecutable();
+        const spawnEnv = { ...process.env, CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: "1", ...CLAUDE_AUTOUPDATER_DISABLE_ENV };
+        const cwds = new Set(listAgents().map((a) => path.resolve(sessionCwdFor(a.path))));
+        const list = await listBackgroundAgents(shell, spawnEnv, {});
+        return list.some((a) => a.kind === "background" && a.pid && cwds.has(path.resolve(a.cwd || "")));
+      },
+      installCli: installPrivateCli, log: logStuckWatchdog,
+    });
+  } catch (e) {
+    try { logStuckWatchdog(`startup CLI update: ${e.message}`); } catch (e2) {}
+    return { attempted: false, reason: "error" };
+  } finally {
+    startupCliUpdating = false;
+  }
+}
+
 async function ensureAllAgentsBackgrounded(progress) {
+  if (startupCliUpdating) { // v1.204.2: never dispatch while the start-up CLI install is swapping files
+    return { measured: false, skipped: true };
+  }
   if (sweepRunning) {
     logStuckWatchdog("ensureAllAgentsBackgrounded: previous sweep still running - skipping this one");
     return { measured: false, skipped: true };

@@ -35,4 +35,35 @@ async function updateCliAlongsideApp(deps) {
   }
 }
 
-module.exports = { decideCliUpdate, updateCliAlongsideApp };
+// v1.204.2 - on EVERY start (before the first agent dispatch) bring the private Claude Code CLI up to the latest npm version.
+// Never throws, at most one attempt per call, a failed check/offline/live agents = skip (the next start tries again).
+// installCli stops this app's own agents + ptys, so it is only called when no background agent is alive.
+async function updateCliAtStart(deps) {
+  const d = deps || {};
+  const say = (m) => { try { if (d.log) d.log(`startup CLI update: ${m}`); } catch (e) {} };
+  try {
+    if (d.testMode) return { attempted: false, reason: "test-mode" };
+    if (typeof d.privateReady === "function" && !d.privateReady()) return { attempted: false, reason: "no-private-cli" }; // only ever updates the private copy
+    let installed = null, latest = null;
+    try { installed = d.getInstalled(); latest = await d.getLatest(); } catch (e) { say("version check failed, skipped"); return { attempted: false, reason: "check-failed" }; }
+    const dec = decideCliUpdate({ testMode: d.testMode, platform: d.platform, installed, latest, isVersionNewer: d.isVersionNewer });
+    if (!dec.update) { say(`not needed (${dec.reason}${installed ? `, installed ${installed}` : ""})`); return { attempted: false, reason: dec.reason }; }
+    let live = true;
+    try { live = !!(await d.anyLiveAgents()); } catch (e) { live = true; }
+    if (live) { say(`${installed} -> ${latest} skipped: agents are running, will retry on the next start`); return { attempted: false, reason: "agents-running" }; }
+    say(`${installed} -> ${latest} installing`);
+    try {
+      const version = await d.installCli({ progress: d.progress });
+      say(`Claude Code updated to ${version}`);
+      return { attempted: true, version };
+    } catch (e) {
+      const msg = (e && e.message) || String(e);
+      say(`${installed} -> ${latest} failed (${msg}); the old CLI stays in use`);
+      return { attempted: true, cliError: msg };
+    }
+  } catch (e) {
+    return { attempted: false, reason: "error" };
+  }
+}
+
+module.exports = { decideCliUpdate, updateCliAlongsideApp, updateCliAtStart };
