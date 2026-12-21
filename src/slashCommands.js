@@ -66,7 +66,7 @@
     return { kind: c.kind, name: c.name };
   }
   // Raw "/clear"-like alias that would also wipe the session: anything dangerous, bare or with arguments.
-  const needsConfirm = (text) => { const c = classify(text); return !!c && c.kind === "dangerous"; };
+  const needsConfirm = (text) => { const c = classify(String(text || "").trim().split("\n")[0].trim()); return !!c && c.kind === "dangerous"; };
   const opensTerminalMenu = (text) => { const c = classify(text); return !!c && c.kind === "interactive"; };
   // Keyboard model of the pick-list: index after a key, -1 = nothing to do.
   function moveSelection(index, count, key) {

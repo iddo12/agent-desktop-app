@@ -40,6 +40,7 @@ assert.deepStrictEqual(S.classify("/reset"), { kind: "dangerous", name: "/clear"
 assert.strictEqual(S.classify("/clear now").kind, "dangerous");
 assert.strictEqual(S.classify("/clear\nsecond line"), null, "multi-line text is a normal message");
 assert(S.needsConfirm("/clear") && S.needsConfirm("/reset") && !S.needsConfirm("/mcp") && !S.needsConfirm("clear"));
+assert(S.needsConfirm("/clear\nsecond line") && S.needsConfirm("/new\r\nx") && !S.needsConfirm("hello\n/clear"), "multi-line /clear still asks for confirm");
 assert(S.opensTerminalMenu("/mcp") && !S.opensTerminalMenu("/cost") && !S.opensTerminalMenu("/model opus"));
 
 // keyboard
