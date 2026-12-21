@@ -166,8 +166,8 @@ t("a failed start-terminal keeps the held input for the next start", async () =>
   const ptySessions = new Map(), seen = [];
   let handler, fail = true;
   const start = async (p) => { seen.push(ptySessions.get(p).pendingInput.slice()); if (fail) throw new Error("dispatch failed"); };
-  const held = new Function("ipcMain", "ptySessions", "testMode", "sessionCwdFor", "foreignOwnerForCwd", "startTerminalSession", "logStuckWatchdog", "connHealth",
-    code + "; return { lateInputs, foreignHeldInput };")({ handle: (name, f) => { handler = f; } }, ptySessions, { liveAgentsPermitted: () => true }, (p) => p, async () => null, start, () => {}, {});
+  const held = new Function("ipcMain", "ptySessions", "testMode", "sessionCwdFor", "foreignOwnerForCwd", "startTerminalSession", "logStuckWatchdog", "connHealth", "startupCliPromise",
+    code + "; return { lateInputs, foreignHeldInput };")({ handle: (name, f) => { handler = f; } }, ptySessions, { liveAgentsPermitted: () => true }, (p) => p, async () => null, start, () => {}, {}, null);
   held.foreignHeldInput.add("a");
   const run = handler({}, { agentPath: "a" });
   ptySessions.get("a").pendingInput.push("hello");

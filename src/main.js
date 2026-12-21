@@ -2982,7 +2982,8 @@ async function startupCliUpdateImpl() {
       needsRepair: () => { try { return fs.existsSync(privateCliInstallingFlag()); } catch (e) { return false; } },
       getInstalled: getInstalledClaudeCodeVersion, getLatest: getLatestClaudeCodeVersion,
       anyLiveAgents: async () => {
-        const shell = resolveClaudeExecutable();
+        let shell;
+        try { shell = resolveClaudeExecutable(); } catch (e) { return false; } // v1.204.3 (QA): no CLI resolves (broken install, no other Claude Code) = no live agents; repair must run
         const spawnEnv = { ...process.env, CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: "1", ...CLAUDE_AUTOUPDATER_DISABLE_ENV };
         const cwds = new Set(listAgents().map((a) => path.resolve(sessionCwdFor(a.path))));
         const list = await listBackgroundAgents(shell, spawnEnv, {});

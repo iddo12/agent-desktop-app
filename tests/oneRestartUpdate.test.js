@@ -175,5 +175,9 @@ async function t(name, fn) { await fn(); n++; }
     assert.ok(/if \(startupCliPromise\) \{[\s\S]{0,300}dispatchBackgroundAgent/.test(main));
     assert.ok(/await startupCliPromise/.test(main));
   });
+  await t("main.js: anyLiveAgents returns false when no CLI resolves (broken install must still repair)", () => {
+    const i = main.indexOf("anyLiveAgents: async () => {");
+    assert.ok(i > 0 && /try \{ shell = resolveClaudeExecutable\(\); \} catch \(e\) \{ return false; \}/.test(main.slice(i, i + 400)));
+  });
   console.log(`oneRestartUpdate: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
