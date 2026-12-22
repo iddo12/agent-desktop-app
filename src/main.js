@@ -3885,9 +3885,20 @@ function approvalItems() {
   const attached = (ap) => !!(ptySessions.get(ap) && ptySessions.get(ap).proc);
   return approvalsPopup.buildItems(approvalPending, (ap, needs) => { try { return attached(ap) && promptLikelyOpen(ap) && approvalScreen.openPromptFor(dialogLongTails.get(ap), needs); } catch (e) { return false; } }, (ap) => path.basename(ap), Date.now());
 }
+// A card the owner cannot click gets one log line (numbers and yes/no only, never prompt text), so "not on this screen yet" can be diagnosed later.
+const notOnScreenLogged = new Map(); // agentPath -> since
+function logNotOnScreen(items) {
+  for (const it of items) {
+    if (it.answerable || notOnScreenLogged.get(it.agentPath) === it.since) continue;
+    notOnScreenLogged.set(it.agentPath, it.since);
+    const long = dialogLongTails.get(it.agentPath);
+    logStuckWatchdog(`approval-card: ${it.agentPath} NOT-ON-SCREEN tool=${it.tool || "-"} attached=${!!(ptySessions.get(it.agentPath) && ptySessions.get(it.agentPath).proc)} likelyOpen=${promptLikelyOpen(it.agentPath)} longOpen=${approvalScreen.longPromptOpen(long)} longLen=${(long || "").length} cmdInLong=${approvalScreen.commandOnScreen(long, it.needs)} ${approvalScreen.shape(long, it.needs)}`);
+  }
+}
 function notifyApprovalsChanged(force) {
   try {
     const items = approvalItems(), key = approvalsPopup.listKey(items);
+    logNotOnScreen(items);
     if (key === approvalsLastKey && !force) return;
     const before = approvalsLastKey ? approvalsLastKey.split("\n").length : 0;
     approvalsLastKey = key;
