@@ -2608,6 +2608,8 @@ async function dispatchBackgroundAgentImpl(shell, spawnEnv, sessionCwd, opts = {
   args.splice(1, 0, "--model", pinnedModelFor(sessionCwd)); // after --bg, before the prompt/resume args
   const pinnedEffort = pinnedEffortFor(sessionCwd);
   if (pinnedEffort !== "default") args.splice(3, 0, "--effort", pinnedEffort);
+  // v1.205.2: the agent's own folder (one level above its cwd) is readable without a prompt; see ownFolderAccess.js.
+  if (!demo.ON) require("./ownFolderAccess").ensureOwnFolderAccess(sessionCwd, AGENTS_ROOT);
   // Every `claude --bg` in this app goes through here (the sweep, opening a
   // chat, resume-after-pause, conversation switch, login recovery), so this is
   // the one place the workspace-trust prompt is caught - see workspaceTrust.js
