@@ -6236,6 +6236,18 @@ try {
 } catch (e) {
   console.error("products failed to load:", e && e.code);
 }
+// v1.206.0 My Music: handlers only; the library is read on each open of the page.
+try {
+  require("./musicMain").init({
+    ipcMain,
+    getMainWindow: () => mainWindow,
+    cfg: require("./appConfig"),
+    disabled: () => demo.ON,
+    log: (line) => console.log("[music] " + line),
+  });
+} catch (e) {
+  console.error("music failed to load:", e && e.code);
+}
 // v1.180.0 Job Costs (read only): handler only; the file is read on each open of the page and on Refresh.
 try {
   require("./jobCostsMain").init({

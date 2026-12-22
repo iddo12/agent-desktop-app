@@ -1,0 +1,18 @@
+/* Music sidebar entry (v1.206.0). Same look as the My Finance / Tools entries. The view's own styles are in styles-music.css, loaded on first open. */
+.music-nav {
+  margin: 0 12px 8px; padding: 9px 12px; display: flex; align-items: center; gap: 10px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel);
+  color: var(--text); font: inherit; cursor: pointer; text-align: left;
+}
+.music-nav:hover { background: var(--bg-hover); }
+.music-nav.active { border-color: var(--accent); background: var(--bg-active); }
+.music-nav-name { flex: 1; min-width: 0; font-weight: 700; letter-spacing: .06em; font-size: 13px; }
+body:not(.lp-on).argus-open .music-nav, body:not(.lp-on).iris-open .music-nav { display: none; }
+body.lp-f #systems-group .music-nav-name { flex: 1; min-width: 0; font-size: 13px; }
+.music-nav-short { display: none; }
+body.lp-c #systems-group .music-nav-name { display: none; }
+body.lp-c #systems-group .music-nav-short { display: block; flex: none; font-size: 12px; font-weight: 500; letter-spacing: .01em; line-height: 1.1; white-space: nowrap; max-width: 100%; }
+/* an opened Music hides the other views, exactly as My Finance does */
+body.music-open #chat-view, body.music-open #empty-state, body.music-open #library-view, body.music-open #argus-view,
+body.music-open #iris-view, body.music-open #memory-view, body.music-open #daily-view, body.music-open #health-view, body.music-open #tools-view,
+body.music-open #research-view, body.music-open #finance-view, body.music-open #xp-panel { display: none !important; }

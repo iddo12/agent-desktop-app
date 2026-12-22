@@ -118,6 +118,12 @@ const FEATURES = [
     agentHelp: "productsLibrary = the folder with products.json (list \"products\": id int, name, stage idea|cad|prototype|released, summary, notes, images[] relative png/jpg/webp/gif, first = cover, tags[], added); default <workspaceRoot>/shared_assets/products. Read only page; maintain it with shared_tools/products/products.py (add / set-stage / list).",
   },
   {
+    id: "music", group: "daily", title: "My Music", tileId: "music", wired: true, requires: ["musicLibrary"],
+    steps: [step("musicLibrary", "folder", "Music library folder", "The folder that holds library.json and the tracks folder with the audio files.")],
+    help: "Your free-to-use music library (tracks made by the local ACE-Step music maker, and licensed tracks). Tabs: Library (search, favorites, play, licence details, copy dispute pack for a Content-ID claim), Rating (rate one unrated track at a time), Generate and Preview (coming later). The page changes only rating, favorite and note.",
+    agentHelp: "musicLibrary = the folder with library.json (schema my-music/1, list \"tracks\": id, title, file under tracks/, kind, licence, licence_proof_file, attribution_required, generated_with{prompt,model,duration_s}, favorite, rating 1-5|null, used_in[]); default <workspaceRoot>/shared_assets/music_library. The page writes only rating, favorite, rating_note (atomic, library.json.bak_adnew kept once).",
+  },
+  {
     id: "jobCosts", group: "daily", title: "Job Costs", tileId: "jobcosts", wired: true, requires: ["jobCostsFile"],
     steps: [step("jobCostsFile", "file", "Job Costs file", "job_costs.json: what each project and each kind of job cost so far, written once a week by a local script.")],
     help: "What a project or a kind of job costs, start to finish, as a share of one week of the plan. Tabs: Price list (average per job type) and Projects (each tool or project so far). Read only.",

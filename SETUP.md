@@ -28,6 +28,7 @@ Easiest route: open Agent Desktop > Setup and press the button of each feature; 
 - styleLibrary (folder): My Designs library folder (holds styles.json)  [env AGENT_DESKTOP_STYLE_LIBRARY]
 - styleCollections (folder): My Designs: third-party collections folder (one subfolder per collection, each with styles.json)  [env AGENT_DESKTOP_STYLE_COLLECTIONS]
 - productsLibrary (folder): Products library folder (holds products.json: the physical products we are developing)  [env AGENT_DESKTOP_PRODUCTS_LIBRARY]
+- musicLibrary (folder): My Music library folder (holds library.json and the tracks folder)  [env AGENT_DESKTOP_MUSIC_LIBRARY]
 - jobCostsFile (file): Job Costs file (job_costs.json, written weekly by the usage agent)  [env AGENT_DESKTOP_JOB_COSTS_FILE]
 - toolsGradesFile (file): Tools: grades file for the All programs tab (grades.json)  [env AGENT_DESKTOP_TOOLS_GRADES_FILE]
 - toolsBasketLabel (text): Tools: heading of the first group of tools (the one your catalogue marks with basket "acmeco")  [env AGENT_DESKTOP_TOOLS_BASKET_LABEL]
@@ -138,6 +139,10 @@ styleLibrary = the folder with styles.json (schema lensvid.style_library: styles
 ### products - My Products
 Needs: productsLibrary
 productsLibrary = the folder with products.json (list "products": id int, name, stage idea|cad|prototype|released, summary, notes, images[] relative png/jpg/webp/gif, first = cover, tags[], added); default <workspaceRoot>/shared_assets/products. Read only page; maintain it with shared_tools/products/products.py (add / set-stage / list).
+
+### music - My Music
+Needs: musicLibrary
+musicLibrary = the folder with library.json (schema my-music/1, list "tracks": id, title, file under tracks/, kind, licence, licence_proof_file, attribution_required, generated_with{prompt,model,duration_s}, favorite, rating 1-5|null, used_in[]); default <workspaceRoot>/shared_assets/music_library. The page writes only rating, favorite, rating_note (atomic, library.json.bak_adnew kept once).
 
 ### jobCosts - Job Costs
 Needs: jobCostsFile

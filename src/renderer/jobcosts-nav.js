@@ -18,7 +18,7 @@
   short.className = "jobcosts-nav-short";      // shown instead of the full name in the narrow layout C tile
   short.textContent = "Costs";
   nav.append(name, short);
-  const anchor = document.querySelector(".products-nav") || document.querySelector(".designs-nav") || document.querySelector(".tools-nav");
+  const anchor = document.querySelector(".music-nav") || document.querySelector(".products-nav") || document.querySelector(".designs-nav") || document.querySelector(".tools-nav");
   if (anchor && anchor.parentNode === agentList.parentNode) agentList.parentNode.insertBefore(nav, anchor.nextSibling);
   else agentList.parentNode.insertBefore(nav, document.getElementById("library-nav") || agentList);
 

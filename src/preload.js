@@ -402,6 +402,11 @@ contextBridge.exposeInMainWorld("api", {
     load: () => ipcRenderer.invoke("products-load"), model: (id) => ipcRenderer.invoke("products-model", { id }),
     share: (id, on) => ipcRenderer.invoke("products-share", { id, on: on === true }),
   },
+  // v1.206.0 My Music. Renderer sends only a track id; audio bytes and the clipboard text come back through main.
+  music: {
+    load: () => ipcRenderer.invoke("music-load"), audio: (id) => ipcRenderer.invoke("music-audio", { id }),
+    set: (id, patch) => ipcRenderer.invoke("music-set", Object.assign({}, patch, { id })), dispute: (id) => ipcRenderer.invoke("music-dispute", { id }),
+  },
   tools: {
     load: () => ipcRenderer.invoke("tools-load"),
     getPrefs: () => ipcRenderer.invoke("tools-prefs-get"),
