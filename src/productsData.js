@@ -28,6 +28,36 @@ function resolveImage(dir, rel, realDir) {
   return isInside(realDir, real) ? real : null;
 }
 
+const MAX_GLB_JSON = 8 * 1024 * 1024;
+// A .glb is offered only when it carries everything itself: any buffer or image "uri" that is not "data:" would make the viewer fetch something else.
+function glbSelfContained(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, "r");
+    const size = fs.fstatSync(fd).size;
+    const head = Buffer.alloc(12);
+    if (fs.readSync(fd, head, 0, 12, 0) !== 12 || head.toString("latin1", 0, 4) !== "glTF" || head.readUInt32LE(4) !== 2 || head.readUInt32LE(8) !== size) return false;
+    // Walk every chunk: the viewer's loader uses the LAST JSON chunk it finds, so exactly one is allowed and it must come first.
+    let doc, at = 12, chunks = 0;
+    while (at < size) {
+      const ch = Buffer.alloc(8);
+      if (++chunks > 16 || fs.readSync(fd, ch, 0, 8, at) !== 8) return false;
+      const len = ch.readUInt32LE(0), isJson = ch.toString("latin1", 4, 8) === "JSON";
+      if (at + 8 + len > size || isJson !== (chunks === 1)) return false;
+      if (isJson) {
+        if (len < 2 || len > MAX_GLB_JSON) return false;
+        const buf = Buffer.alloc(len);
+        if (fs.readSync(fd, buf, 0, len, at + 8) !== len) return false;
+        doc = JSON.parse(buf.toString("utf8"));
+      }
+      at += 8 + len;
+    }
+    const lists = [doc.buffers, doc.images];
+    if (!lists.every((l) => l === undefined || Array.isArray(l))) return false;
+    return [].concat(...lists.map((l) => l || [])).every((x) => !x || x.uri === undefined || (typeof x.uri === "string" && x.uri.startsWith("data:")));
+  } catch (e) { return false; } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
 // -> { abs, kind, size, name } of an optional 3D model (STL or GLB) that sits really inside one of the allowed roots (the library folder first, then
 // e.g. the workspace root: roots are passed in by the caller, never built in), or null. The path in products.json is relative to a root.
 function resolveModel(roots, rel) {
@@ -41,6 +71,7 @@ function resolveModel(roots, rel) {
       if (!isInside(path.resolve(root), abs)) continue;
       const real = fs.realpathSync.native(abs); const st = fs.statSync(real);
       if (!st.isFile() || st.size > MAX_MODEL || st.size < 1 || !isInside(realRoot, real)) continue;
+      if (kind === "glb" && !glbSelfContained(real)) continue;
       return { abs: real, kind, size: st.size, name: path.basename(real) };
     } catch (e) { /* try the next root */ }
   }

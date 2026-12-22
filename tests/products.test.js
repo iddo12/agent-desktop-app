@@ -98,10 +98,30 @@ t("main: IPC refuses any sender but the main window; answers with public fields 
   let h2; M.init({ ipcMain: { handle: (c, f) => { if (c === "products-load") h2 = f; } }, getMainWindow: () => win, cfg: { isReady: () => false, get: () => lib }, disabled: () => false });
   assert.strictEqual((await h2({ sender: wc })).reason, "needs-setup");
 });
+function glb(doc) {   // smallest valid .glb: 12-byte header + one JSON chunk
+  const j = Buffer.from(JSON.stringify(doc)); const h = Buffer.alloc(20);
+  h.write("glTF", 0); h.writeUInt32LE(2, 4); h.writeUInt32LE(20 + j.length, 8); h.writeUInt32LE(j.length, 12); h.write("JSON", 16);
+  return Buffer.concat([h, j]);
+}
+t("3D model: a .glb that points outside itself (buffer or image uri that is not data:) or is not a glb is refused", () => {
+  const d = path.join(tmp, "glbs"); fs.mkdirSync(d, { recursive: true });
+  const put = (n, b) => { fs.writeFileSync(path.join(d, n), b); return P.resolveModel([d], n); };
+  assert.ok(put("self.glb", glb({ buffers: [{ byteLength: 4 }], images: [{ uri: "data:image/png;base64,AA==" }] })));
+  assert.strictEqual(put("http.glb", glb({ images: [{ uri: "https://example.com/a.png" }] })), null);
+  assert.strictEqual(put("file.glb", glb({ buffers: [{ uri: "../secret.bin", byteLength: 4 }] })), null);
+  assert.strictEqual(put("num.glb", glb({ buffers: [{ uri: 5 }] })), null);
+  assert.strictEqual(put("junk.glb", Buffer.from("glTF")), null);
+  // a second JSON chunk (the loader would use it), and buffers/images that are not arrays
+  const two = Buffer.concat([glb({ asset: { version: "2.0" } }), glb({ images: [{ uri: "https://example.com/a.png" }] }).subarray(12)]);
+  two.writeUInt32LE(two.length, 8);
+  assert.strictEqual(put("two.glb", two), null);
+  assert.strictEqual(put("objb.glb", glb({ buffers: { 0: { uri: "https://example.com/a.bin" } } })), null);
+  assert.strictEqual(put("obji.glb", glb({ images: { 0: { uri: "https://example.com/a.png" } } })), null);
+});
 t("3D model: resolveModel keeps only stl/glb really inside an allowed root (library first, then extra roots); escapes, absolute paths, bad types, empty, huge refused", () => {
   const lib = path.join(tmp, "mlib"), ws = path.join(tmp, "mws"); fs.mkdirSync(lib, { recursive: true }); fs.mkdirSync(path.join(ws, "concepts"), { recursive: true });
   fs.mkdirSync(path.join(lib, "models"), { recursive: true });
-  fs.writeFileSync(path.join(lib, "models", "a.stl"), "solid x"); fs.writeFileSync(path.join(lib, "models", "b.GLB"), "glTF");
+  fs.writeFileSync(path.join(lib, "models", "a.stl"), "solid x"); fs.writeFileSync(path.join(lib, "models", "b.GLB"), glb({ asset: { version: "2.0" } }));
   fs.writeFileSync(path.join(lib, "models", "c.obj"), "x"); fs.writeFileSync(path.join(lib, "models", "empty.stl"), "");
   fs.writeFileSync(path.join(ws, "concepts", "w.stl"), "solid y"); fs.writeFileSync(path.join(tmp, "out.stl"), "solid z");
   assert.strictEqual(P.resolveModel([lib], "models/a.stl").kind, "stl");
