@@ -6051,6 +6051,17 @@ ipcMain.handle("get-transcript-quiet-ms", (event, { agentPath }) => {
     return null;
   }
 });
+ipcMain.handle("handoff-covers-latest", (event, { agentPath, sinceMs }) => {
+  try {
+    const nt = require("./archive").newestTranscript(sessionCwdPath(agentPath));
+    if (!nt) return false;
+    const len = Math.min(256 * 1024, nt.size);
+    const buf = Buffer.alloc(len);
+    const fd = fs.openSync(nt.jsonlPath, "r");
+    try { fs.readSync(fd, buf, 0, len, nt.size - len); } finally { fs.closeSync(fd); }
+    return !require("./cacheClock").workAfter(buf.toString("utf-8"), sinceMs, len < nt.size);
+  } catch (e) { return false; }
+});
 // Tasks panel + sidebar state rings (v1.37.0) - see overview.js.
 // v1.65.0: the stuck-Enter retry may press Enter ONLY when the screen shows the unsent message text in the
 // CLI input box and nothing that looks like a prompt waiting for an answer (Enter would accept its default).

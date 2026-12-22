@@ -144,6 +144,7 @@ contextBridge.exposeInMainWorld("api", {
   outboxSeen: (agentPath, text, sinceMs, lastSentMs) => ipcRenderer.invoke("outbox-seen", { agentPath, text, sinceMs, lastSentMs }),
   channelSend: (agentPath, text) => ipcRenderer.invoke("guard-channel-send", { agentPath, text }),
   channelCancel: (id) => ipcRenderer.invoke("guard-channel-cancel", { id }),
+  handoffCoversLatest: (agentPath, sinceMs) => ipcRenderer.invoke("handoff-covers-latest", { agentPath, sinceMs }),
   getHandoffInfo: (agentPath) => ipcRenderer.invoke("guard-handoff-info", { agentPath }),
   archiveHandoff: (agentPath) => ipcRenderer.invoke("guard-archive-handoff", { agentPath }),
   transcriptHas: (agentPath, needle) => ipcRenderer.invoke("guard-transcript-has", { agentPath, needle }),
