@@ -76,13 +76,13 @@
     filterHost.textContent = ""; filterHost.className = "mu-filters"; if (S.tab !== "library" || !S.items || !S.items.length) { filterHost.className = "hidden"; return; }
     const q = el("input", "mu-search"); q.type = "search"; q.placeholder = "Search title, kind, prompt..."; q.value = S.f.q; q.setAttribute("aria-label", "Search music");
     q.addEventListener("input", () => { S.f.q = q.value; clearTimeout(qTimer); qTimer = setTimeout(() => { recompute(); paintBody(); paintHead(); }, 120); });
-    const fav = btn("Favorites only", "mu-btn" + (S.f.favOnly ? " mu-on" : ""), () => { S.f.favOnly = !S.f.favOnly; render(); });
+    const fav = btn("Favorites only", "mu-btn" + (S.f.favOnly ? " mu-on" : ""), () => { S.f.favOnly = !S.f.favOnly; snapAudio(); render(); });
     const sort = el("select", "mu-search"); sort.setAttribute("aria-label", "Sort");
     [["file", "Sort: library order"], ["rating", "Sort: rating"], ["bpm", "Sort: BPM"], ["title", "Sort: title"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; if (S.f.sort === v) o.selected = true; sort.appendChild(o); });
-    sort.addEventListener("change", () => { S.f.sort = sort.value; render(); });
+    sort.addEventListener("change", () => { S.f.sort = sort.value; snapAudio(); render(); });
     const min = el("select", "mu-search"); min.setAttribute("aria-label", "Minimum rating");
     [0, 1, 2, 3, 4, 5].forEach((n) => { const o = el("option", "", n ? "Rating " + n + "+" : "Any rating"); o.value = String(n); if (S.f.minRating === n) o.selected = true; min.appendChild(o); });
-    min.addEventListener("change", () => { S.f.minRating = Number(min.value); render(); });
+    min.addEventListener("change", () => { S.f.minRating = Number(min.value); snapAudio(); render(); });
     filterHost.append(q, fav, sort, min);
   }
   function renderRow(e) {
