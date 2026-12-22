@@ -4,7 +4,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
-const { decideCliUpdate, updateCliAlongsideApp } = require("../src/oneRestartUpdate");
+const { decideCliUpdate, updateCliAlongsideApp, updateCliAtStart } = require("../src/oneRestartUpdate");
 
 const newer = (a, b) => {
   const x = a.split(".").map(Number), y = b.split(".").map(Number);
@@ -97,6 +97,87 @@ async function t(name, fn) { await fn(); n++; }
   await t("overlay: shows the combined note and handles cliError", () => {
     assert.ok(/Updating Agent Desktop and Claude Code/.test(ov));
     assert.ok(/r\.cliError/.test(ov));
+  });
+  // v1.204.2: update at every start
+  const mkS = (over) => {
+    const calls = { install: 0, live: 0, logs: [] };
+    const deps = {
+      testMode: false, platform: "win32", isVersionNewer: newer, privateReady: () => true,
+      getInstalled: () => "2.1.0", getLatest: async () => "2.2.0", anyLiveAgents: async () => { calls.live++; return false; },
+      installCli: async () => { calls.install++; return "2.2.0"; }, log: (l) => calls.logs.push(l), ...over,
+    };
+    return { deps, calls };
+  };
+  await t("start: stale private CLI, no live agents -> installs once", async () => {
+    const { deps, calls } = mkS();
+    assert.deepStrictEqual(await updateCliAtStart(deps), { attempted: true, version: "2.2.0" });
+    assert.strictEqual(calls.install, 1);
+  });
+  await t("start: test mode never installs or even checks", async () => {
+    const { deps, calls } = mkS({ testMode: true, getLatest: async () => { throw new Error("must not be called"); } });
+    assert.strictEqual((await updateCliAtStart(deps)).reason, "test-mode");
+    assert.strictEqual(calls.install, 0);
+  });
+  await t("start: no private CLI -> skip", async () => {
+    const { deps, calls } = mkS({ privateReady: () => false });
+    assert.strictEqual((await updateCliAtStart(deps)).reason, "no-private-cli");
+    assert.strictEqual(calls.install, 0);
+  });
+  await t("start: up to date / offline -> no install, live check not made", async () => {
+    let r = mkS({ getLatest: async () => "2.1.0" });
+    assert.strictEqual((await updateCliAtStart(r.deps)).attempted, false);
+    assert.strictEqual(r.calls.install + r.calls.live, 0);
+    r = mkS({ getLatest: async () => null });
+    assert.strictEqual((await updateCliAtStart(r.deps)).reason, "latest-unknown");
+    r = mkS({ getLatest: async () => { throw new Error("offline"); } });
+    assert.strictEqual((await updateCliAtStart(r.deps)).reason, "check-failed");
+    assert.strictEqual(r.calls.install, 0);
+  });
+  await t("start: live agents (or the live check failing) -> skipped, retried next start", async () => {
+    let r = mkS({ anyLiveAgents: async () => true });
+    assert.strictEqual((await updateCliAtStart(r.deps)).reason, "agents-running");
+    assert.strictEqual(r.calls.install, 0);
+    r = mkS({ anyLiveAgents: async () => { throw new Error("x"); } });
+    assert.strictEqual((await updateCliAtStart(r.deps)).reason, "agents-running");
+    assert.strictEqual(r.calls.install, 0);
+  });
+  await t("start: install failure never throws, one attempt, logged, old CLI stays", async () => {
+    const c0 = { n: 0 };
+    const { deps, calls } = mkS({ installCli: async () => { c0.n++; throw new Error("EPERM"); } });
+    const r = await updateCliAtStart(deps);
+    assert.strictEqual(r.cliError, "EPERM");
+    assert.strictEqual(c0.n, 1);
+    assert.ok(calls.logs.some((l) => /old CLI stays/.test(l)));
+  });
+  await t("start: no deps does not throw", async () => assert.strictEqual((await updateCliAtStart()).attempted, false));
+  await t("main.js: start-up hook runs before the first sweep, sweep waits while installing", () => {
+    const i = main.indexOf("startupCliUpdate() //");
+    assert.ok(i > 0 && i < main.indexOf(".then(() => ensureAllAgentsBackgrounded(startupProgress))"));
+    assert.ok(/if \(startupCliUpdating\)/.test(main.slice(main.indexOf("async function ensureAllAgentsBackgrounded("))));
+    assert.ok(/testMode: testMode\.TEST_MODE[\s\S]{0,200}privateReady: privateCliReady/.test(main));
+  });
+  await t("start: interrupted install (needsRepair) reinstalls even when no marker / version looks current", async () => {
+    const { deps, calls } = mkS({ privateReady: () => false, needsRepair: () => true });
+    const r = await updateCliAtStart(deps);
+    assert.strictEqual(r.attempted, true);
+    assert.strictEqual(calls.install, 1);
+  });
+  await t("start: no marker and no repair flag still means no-private-cli", async () => {
+    const { deps, calls } = mkS({ privateReady: () => false, needsRepair: () => false });
+    assert.strictEqual((await updateCliAtStart(deps)).reason, "no-private-cli");
+    assert.strictEqual(calls.install, 0);
+  });
+  await t("main.js: marker removed before npm, restored only if old CLI still runs; ready needs the launcher; other start paths await the update", () => {
+    const inst = main.slice(main.indexOf("async function installPrivateCli"));
+    assert.ok(inst.indexOf("privateCliInstallingFlag()") > 0 && inst.indexOf("fs.rmSync(privateCliMarker()") < inst.indexOf("resolveNpmExecutable()"));
+    assert.ok(/oldMarker/.test(inst) && /--version/.test(inst));
+    assert.ok(/statSync\(privateCliCmd\(\)\)\.size > 0/.test(main));
+    assert.ok(/if \(startupCliPromise\) \{[\s\S]{0,300}dispatchBackgroundAgent/.test(main));
+    assert.ok(/await startupCliPromise/.test(main));
+  });
+  await t("main.js: anyLiveAgents returns false when no CLI resolves (broken install must still repair)", () => {
+    const i = main.indexOf("anyLiveAgents: async () => {");
+    assert.ok(i > 0 && /try \{ shell = resolveClaudeExecutable\(\); \} catch \(e\) \{ return false; \}/.test(main.slice(i, i + 400)));
   });
   console.log(`oneRestartUpdate: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
