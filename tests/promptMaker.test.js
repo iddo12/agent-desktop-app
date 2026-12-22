@@ -1,0 +1,50 @@
+// node tests/promptMaker.test.js - Prompt Maker (v1.208.0): prompt builder, validation, wiring. Pure, no temp files.
+"use strict";
+const fs = require("fs"), path = require("path"), assert = require("assert");
+const P = require("../src/promptMaker");
+let n = 0, fails = 0;
+const t = (name, fn) => { n++; try { fn(); console.log("ok   " + name); } catch (e) { fails++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); } };
+const R = (...p) => fs.readFileSync(path.join(__dirname, "..", "src", ...p), "utf8");
+const NOW = new Date(2026, 11, 22, 22, 30, 0);
+
+t("parseTasks strips bullets/numbers/checkboxes, drops blanks, handles CRLF", () => {
+  assert.deepStrictEqual(P.parseTasks("1. a\r\n- b\n\n  * c\n[ ] d\n[x] e\n2) f\nplain"), ["a", "b", "c", "d", "e", "f", "plain"]);
+  assert.deepStrictEqual(P.parseTasks(null), []);
+});
+t("a task that merely starts with a number word is kept whole", () => assert.deepStrictEqual(P.parseTasks("2026 report\n3d model"), ["2026 report", "3d model"]));
+t("parseHours accepts 8, 7.5, 7,5 and rejects text, negatives and empty", () => {
+  assert.strictEqual(P.parseHours("8"), 8); assert.strictEqual(P.parseHours("7.5"), 7.5); assert.strictEqual(P.parseHours("7,5"), 7.5);
+  for (const bad of ["", "abc", "-2", "1e3", "8h", null, "0x10"]) assert.ok(Number.isNaN(P.parseHours(bad)), String(bad));
+});
+t("validate: empty tasks, hours out of range, too many tasks, too long", () => {
+  assert.strictEqual(P.validate("  \n ", 5).ok, false);
+  assert.strictEqual(P.validate("a", 0).ok, false); assert.strictEqual(P.validate("a", 49).ok, false); assert.strictEqual(P.validate("a", "x").ok, false);
+  assert.strictEqual(P.validate(Array(41).fill("a").join("\n"), 5).ok, false);
+  assert.strictEqual(P.validate("x".repeat(6001), 5).ok, false);
+  assert.strictEqual(P.validate("a", 0.5).ok, true); assert.strictEqual(P.validate("a", 48).ok, true);
+});
+t("build: numbered tasks, hours, end time (next day), all required rules present", () => {
+  const r = P.build("fix A\n- fix B", "8", NOW); assert.ok(r.ok);
+  assert.strictEqual(r.until, "06:30 tomorrow");
+  const p = r.prompt;
+  assert.ok(p.includes("1. fix A\n2. fix B"));
+  assert.ok(p.includes("away for 8 hours"));
+  for (const must of ["Never ask Iddo anything", "PARKED", "next task that needs no Iddo", "every remaining item truly needs him", "BLOCKED: <one-line reason>", "DONE: <summary>", "every 2 minutes", "about 06:30 tomorrow"]) assert.ok(p.includes(must), must);
+});
+t("build: same-day end time, singular hour, 'days' for long runs", () => {
+  assert.strictEqual(P.build("a", 1, new Date(2026, 11, 22, 9, 0)).until, "10:00");
+  assert.ok(P.build("a", 1, NOW).prompt.includes("away for 1 hour "));
+  assert.strictEqual(P.build("a", 30, new Date(2026, 11, 22, 9, 0)).until, "15:00 tomorrow");
+});
+t("build refuses bad input with a reason and no prompt", () => { const r = P.build("", 5, NOW); assert.strictEqual(r.ok, false); assert.ok(r.reason); assert.strictEqual(r.prompt, undefined); });
+t("task text is passed through as plain text (no template expansion)", () => { const r = P.build("echo ${x} $(whoami) <b>", 2, NOW); assert.ok(r.prompt.includes("1. echo ${x} $(whoami) <b>")); });
+t("module has no DOM/fs/require use", () => { const s = R("promptMaker.js"); assert.ok(!/require\(|document\.|window\.|fs\./.test(s.replace(/^\s*\/\/.*$/gm, "").replace(/typeof window[^;]*;/g, "").replace(/typeof module[^;]*;/g, ""))); });
+t("wiring: nav script, view script, viewmanager, overlay class list, index.html", () => {
+  assert.ok(R("renderer", "index.html").includes("prompt-nav.js") && R("renderer", "index.html").includes("styles-prompt-nav.css"));
+  assert.ok(R("renderer", "viewmanager.js").includes('id: "prompt"'));
+  assert.ok(R("renderer", "renderer.js").includes('"prompt-open"'));
+  assert.ok(R("renderer", "prompt-nav.js").includes("../promptMaker.js") && R("renderer", "prompt.js").includes("PromptMaker"));
+  assert.ok(R("renderer", "leftpane.js").includes("prompt:"));
+  assert.ok(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).scripts.test.includes("tests/promptMaker.test.js"));
+});
+console.log("\n" + (n - fails) + "/" + n + " passed"); process.exit(fails ? 1 : 0);

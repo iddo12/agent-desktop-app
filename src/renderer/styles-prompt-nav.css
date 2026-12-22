@@ -1,0 +1,18 @@
+/* Prompt sidebar entry (v1.208.0). Same look as the My Finance / Tools entries. The view's own styles are in styles-prompt.css, loaded on first open. */
+.prompt-nav {
+  margin: 0 12px 8px; padding: 9px 12px; display: flex; align-items: center; gap: 10px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel);
+  color: var(--text); font: inherit; cursor: pointer; text-align: left;
+}
+.prompt-nav:hover { background: var(--bg-hover); }
+.prompt-nav.active { border-color: var(--accent); background: var(--bg-active); }
+.prompt-nav-name { flex: 1; min-width: 0; font-weight: 700; letter-spacing: .06em; font-size: 13px; }
+body:not(.lp-on).argus-open .prompt-nav, body:not(.lp-on).iris-open .prompt-nav { display: none; }
+body.lp-f #systems-group .prompt-nav-name { flex: 1; min-width: 0; font-size: 13px; }
+.prompt-nav-short { display: none; }
+body.lp-c #systems-group .prompt-nav-name { display: none; }
+body.lp-c #systems-group .prompt-nav-short { display: block; flex: none; font-size: 12px; font-weight: 500; letter-spacing: .01em; line-height: 1.1; white-space: nowrap; max-width: 100%; }
+/* an opened Prompt hides the other views, exactly as My Finance does */
+body.prompt-open #chat-view, body.prompt-open #empty-state, body.prompt-open #library-view, body.prompt-open #argus-view,
+body.prompt-open #iris-view, body.prompt-open #memory-view, body.prompt-open #daily-view, body.prompt-open #health-view, body.prompt-open #tools-view,
+body.prompt-open #research-view, body.prompt-open #finance-view, body.prompt-open #xp-panel { display: none !important; }

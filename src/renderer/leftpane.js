@@ -38,6 +38,7 @@
     designs: [["rect", { x: "3", y: "3", width: "8", height: "8", rx: "1.5" }], ["rect", { x: "13", y: "3", width: "8", height: "8", rx: "1.5" }], ["rect", { x: "3", y: "13", width: "8", height: "8", rx: "1.5" }], ["circle", { cx: "17", cy: "17", r: "4" }]],
     products: [["path", { d: "M12 3l8 4.5v9L12 21l-8-4.5v-9z" }], ["path", { d: "M4 7.5l8 4.5 8-4.5M12 12v9" }]],
     music: [["path", { d: "M9 18V5l11-2v13" }], ["circle", { cx: 6.5, cy: 18, r: 2.5 }], ["circle", { cx: 17.5, cy: 16, r: 2.5 }]],
+    prompt: [["path", { d: "M4 5h16v11H9l-5 4z" }], ["path", { d: "M8 9h8M8 12h5" }]],
     secrets: [["circle", { cx: "8", cy: "15", r: "4" }], ["path", { d: "M11 12l9-9M17 6l3 3M14 9l2 2" }]],
     jobcosts: [["ellipse", { cx: "9", cy: "6", rx: "6", ry: "2.5" }], ["path", { d: "M3 6v4c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V6M3 10v4c0 1.4 2.7 2.5 6 2.5" }], ["circle", { cx: "16.5", cy: "16.5", r: "4.5" }], ["path", { d: "M16.5 14.5v2l1.5 1" }]],
     tools: [["path", { d: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z" }]],

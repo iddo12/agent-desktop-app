@@ -23,6 +23,7 @@
     { id: "designs", cls: "designs-open", nav: ".designs-nav", close: () => { if (window.designsView) window.designsView.close(); } },
     { id: "products", cls: "products-open", nav: ".products-nav", close: () => { if (window.productsView) window.productsView.close(); } },
     { id: "music", cls: "music-open", nav: ".music-nav", close: () => { if (window.musicView) window.musicView.close(); } },
+    { id: "prompt", cls: "prompt-open", nav: ".prompt-nav", close: () => { if (window.promptView) window.promptView.close(); } },
     { id: "jobcosts", cls: "jobcosts-open", nav: ".jobcosts-nav", close: () => { if (window.jobCostsView) window.jobCostsView.close(); } },
     { id: "secrets", cls: "secrets-open", nav: ".secrets-nav", close: () => { if (window.secretsView) window.secretsView.close(); } },
     { id: "setup",   cls: "setup-open",   nav: "#setup-nav",   close: () => { if (window.setupView) window.setupView.close(); } },

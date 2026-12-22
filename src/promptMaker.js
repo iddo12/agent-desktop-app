@@ -1,0 +1,63 @@
+// Prompt Maker (v1.208.0). Pure functions, no DOM, no fs: the prompt text is built here so the same module can move into the AD 2.0 plugin.
+// Loaded in the renderer as window.PromptMaker and by tests via require().
+(function (root) {
+  "use strict";
+  const MAX_TASK_CHARS = 6000, MAX_TASKS = 40, MIN_HOURS = 0.5, MAX_HOURS = 48;
+
+  // "1. foo", "- foo", "* foo", "[ ] foo" bullets are stripped; blank lines dropped; one task per line.
+  function parseTasks(text) {
+    return String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n")
+      .map((l) => l.replace(/^\s*(?:[-*\u2022]|\d{1,3}[.)]|\[[ xX]?\])\s+/, "").trim())
+      .filter(Boolean);
+  }
+  function parseHours(v) {
+    const s = String(v == null ? "" : v).trim().replace(",", ".");
+    if (!/^\d+(\.\d+)?$/.test(s)) return NaN;
+    return Number(s);
+  }
+  const pad = (n) => (n < 10 ? "0" : "") + n;
+  function clock(d) { return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function hoursWord(h) { return (Number.isInteger(h) ? String(h) : String(Math.round(h * 10) / 10)) + (h === 1 ? " hour" : " hours"); }
+
+  // validate -> { ok:true, tasks:[...], hours } or { ok:false, reason }
+  function validate(tasksText, hours) {
+    const tasks = parseTasks(tasksText);
+    if (!tasks.length) return { ok: false, reason: "Type at least one task." };
+    if (tasks.length > MAX_TASKS) return { ok: false, reason: "At most " + MAX_TASKS + " tasks." };
+    if (tasks.join("\n").length > MAX_TASK_CHARS) return { ok: false, reason: "The task list is too long (max " + MAX_TASK_CHARS + " characters)." };
+    const h = parseHours(hours);
+    if (!(h >= MIN_HOURS && h <= MAX_HOURS)) return { ok: false, reason: "Hours away must be a number from " + MIN_HOURS + " to " + MAX_HOURS + "." };
+    return { ok: true, tasks, hours: h };
+  }
+
+  // build -> { ok:true, prompt, until } or { ok:false, reason }. `now` (Date) is injectable for tests.
+  function build(tasksText, hours, now) {
+    const v = validate(tasksText, hours);
+    if (!v.ok) return v;
+    const start = now instanceof Date && !isNaN(now) ? now : new Date();
+    const end = new Date(start.getTime() + Math.round(v.hours * 3600000));
+    const dayDiff = Math.round((new Date(end.getFullYear(), end.getMonth(), end.getDate()) - new Date(start.getFullYear(), start.getMonth(), start.getDate())) / 86400000);
+    const until = clock(end) + (dayDiff === 1 ? " tomorrow" : dayDiff > 1 ? " (+" + dayDiff + " days)" : "");
+    const lines = [
+      "Autonomous run: Iddo is away for " + hoursWord(v.hours) + " (until about " + until + ", started " + clock(start) + "). Work on your own for the whole time.",
+      "",
+      "TASK LIST (work through it in this order):",
+    ].concat(v.tasks.map((t, i) => (i + 1) + ". " + t), [
+      "",
+      "RULES FOR THIS RUN",
+      "- Never ask Iddo anything and do not wait for an answer. Decide with sensible defaults, note the decision, and go on.",
+      "- Keep working through the task list. When one task is finished, start the next at once.",
+      "- A task that is blocked (needs his login, a decision, a sign-off or something only he can do) is PARKED: write PARKED + the reason in the task and in your handoff notes, then take the next task that needs no Iddo.",
+      "- Stop early only when every remaining item truly needs him. Then end with BLOCKED: <one-line reason>.",
+      "- Otherwise keep going until about " + until + ". If you run out of listed tasks before then, take the next unblocked task from your own backlog.",
+      "- Do not make live production changes that need his OK, never handle credentials, and do not spend money (paid GPU, API credit) unless the task says so.",
+      "- Post a one-line status at least every 2 minutes. Write your handoff note (what is done, parked, next step) every hour and at the end.",
+      "- Check results yourself before calling anything done. If you hit your context limit, hand off to a fresh copy of yourself and carry on.",
+      "- When the time is up or the work is finished, end with exactly one line: DONE: <summary> or BLOCKED: <reason>, and for Iddo's return a short table of done / parked / needs you.",
+    ]);
+    return { ok: true, prompt: lines.join("\n"), until, tasks: v.tasks.length };
+  }
+
+  const api = { parseTasks, parseHours, validate, build, MAX_TASK_CHARS, MAX_TASKS, MIN_HOURS, MAX_HOURS };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.PromptMaker = api;
+})(typeof window !== "undefined" ? window : this);
