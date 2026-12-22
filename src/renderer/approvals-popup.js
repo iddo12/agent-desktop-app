@@ -67,6 +67,7 @@
       const row = el("div", "ap-item"), top = el("div", "ap-top");
       top.append(el("span", "ap-name", it.name));
       if (it.tool) top.append(el("span", "ap-tool", it.tool));
+      if (it.risk === "read" || it.risk === "write" || it.risk === "destructive") top.append(el("span", "ap-risk ap-risk-" + it.risk, it.risk));
       top.append(el("span", "ap-wait", fmt(Date.now() - it.since)));
       row.append(top, el("div", "ap-act", it.action || it.needs));
       const btns = el("div", "ap-btns");

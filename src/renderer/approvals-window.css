@@ -8,6 +8,9 @@ html, body { margin: 0; height: 100%; background: #fff8f4; color: #3b1c10; font:
 #approvals-popup .ap-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
 #approvals-popup .ap-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
 #approvals-popup .ap-tool { background: #c96442; color: #fff; border-radius: 4px; padding: 0 5px; font-size: 11px; flex: 0 0 auto; }
+#approvals-popup .ap-risk { border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; font-size: 11px; flex: 0 0 auto; }
+#approvals-popup .ap-risk-read { opacity: .75; }
+#approvals-popup .ap-risk-destructive { background: #a4281f; border-color: #a4281f; color: #fff; font-weight: 700; }
 #approvals-popup .ap-wait { margin-left: auto; font-size: 11px; opacity: .7; flex: 0 0 auto; }
 #approvals-popup .ap-act { font-family: Consolas, monospace; font-size: 12px; margin: 2px 0 3px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
 #approvals-popup .ap-btns { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }

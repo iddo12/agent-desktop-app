@@ -9,6 +9,7 @@
 // PRIVACY RULE (enforced here, tested): a push carries the agent's name and one of three fixed phrases, nothing else. No question
 // text, no command, no file name, no answer. Everything else the user sees only after opening Agent Desktop.
 const crypto = require("crypto");
+const { TAGS: RISK_TAGS } = require("./riskTag");
 
 const DEFAULT_SERVER = "https://ntfy.sh";
 const FINISHED_MIN_WORK_MS = 90 * 1000;       // a turn shorter than this is not worth a buzz on the phone
@@ -29,12 +30,13 @@ function cleanName(name) {
   return s || "An agent";
 }
 // kind: needs | finished | test. The ONLY text that ever leaves the PC.
-function message(kind, agentName) {
+function message(kind, agentName, risk) {
   const k = PHRASE[kind] ? kind : "needs";
   const who = k === "test" ? "Agent Desktop" : cleanName(agentName);
+  const tag = k === "needs" && RISK_TAGS.includes(risk) ? " (" + risk + ")" : "";   // one of three fixed words, never request text
   return {
     title: "Agent Desktop",
-    message: k === "test" ? "Agent Desktop: test notification. Phone alerts work." : who + " " + PHRASE[k],
+    message: k === "test" ? "Agent Desktop: test notification. Phone alerts work." : who + " " + PHRASE[k] + tag,
     priority: k === "needs" ? 4 : 3,
     tags: [k === "needs" ? "raised_hand" : k === "finished" ? "white_check_mark" : "bell"],
   };
@@ -151,7 +153,7 @@ function createNotifier(deps) {
       while (sent.length && now - sent[0] > 3600 * 1000) sent.shift();
       if (sent.length >= HOURLY_CAP) { deps.log("phone-push: hourly cap reached, push skipped"); return { sent: false, why: "cap" }; }
     }
-    const body = Object.assign({ topic }, message(kind, agentName));
+    const body = Object.assign({ topic }, message(kind, agentName, o.risk));
     // reserve the slot BEFORE the await: several notify() calls started in the same tick must all see the cooldown and the cap
     if (kind !== "test") { last.set(key, now); sent.push(now); }
     let r = await send(p.server, body, o);
@@ -186,7 +188,7 @@ function approvalsDue(pending, fired, now) {
     if (now - p.since < APPROVAL_DELAY_MS) continue;
     if (fired.get(agentPath) === p.since) continue;   // once per request
     fired.set(agentPath, p.since);
-    out.push({ agentPath });
+    out.push(p.needs ? { agentPath, needs: String(p.needs) } : { agentPath });
   }
   return out;
 }

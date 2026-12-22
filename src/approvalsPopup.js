@@ -12,6 +12,7 @@
 //     edited line shows. The log is local app data, not the workspace.
 "use strict";
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
+const { riskTag } = require("./riskTag");
 
 const MAX_DECISIONS = 50, MAX_NEEDS = 300, NOT_ON_SCREEN_MS = 15000;
 
@@ -29,7 +30,7 @@ function buildItems(pending, onScreen, nameOf, now) {
   const rows = [];
   for (const [agentPath, p] of pending) {
     const pn = parseNeeds(p.needs);
-    rows.push({ agentPath, name: nameOf(agentPath), tool: pn.tool, action: pn.action.slice(0, 400), needs: String(p.needs).slice(0, 600), since: p.since, waitedMs: Math.max(0, now - p.since), answerable: !!onScreen(agentPath, p.needs) });
+    rows.push({ agentPath, name: nameOf(agentPath), tool: pn.tool, risk: riskTag(pn.tool, pn.action), action: pn.action.slice(0, 400), needs: String(p.needs).slice(0, 600), since: p.since, waitedMs: Math.max(0, now - p.since), answerable: !!onScreen(agentPath, p.needs) });
   }
   // a request whose prompt is not on the agent's screen is listed only after 15 s: right after an answer the daemon's job file still says "blocked" for a moment
   rows.splice(0, rows.length, ...rows.filter((r) => r.answerable || r.waitedMs >= NOT_ON_SCREEN_MS));

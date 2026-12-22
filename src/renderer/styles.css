@@ -2045,6 +2045,9 @@ button.danger:not(:disabled):hover { filter: brightness(1.1); }
 #approvals-popup .ap-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 #approvals-popup .ap-name { font-weight: 700; }
 #approvals-popup .ap-tool { background: #c96442; color: #fff; border-radius: 4px; padding: 0 6px; font-size: 11px; }
+#approvals-popup .ap-risk { border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; font-size: 11px; flex: 0 0 auto; }
+#approvals-popup .ap-risk-read { opacity: .75; }
+#approvals-popup .ap-risk-destructive { background: #a4281f; border-color: #a4281f; color: #fff; font-weight: 700; }
 #approvals-popup .ap-wait { margin-left: auto; font-size: 11px; opacity: .7; }
 #approvals-popup .ap-act { font-family: Consolas, monospace; font-size: 12px; margin: 4px 0; white-space: pre-wrap; word-break: break-word; max-height: 4.8em; overflow: auto; background: #fff; border: 1px solid #ecd2c6; border-radius: 4px; padding: 3px 6px; }
 #approvals-popup .ap-btns { display: flex; gap: 6px; align-items: center; }

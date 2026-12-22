@@ -3,6 +3,8 @@
 // only switch the feature off. Settings are per user (<userData>\phone-push.json, default OFF); the topic is wrapped with safeStorage.
 // Test mode (sandbox): nothing leaves the machine, pushes are appended to <userData>\phone-push-stub.jsonl, unless the sandbox is started with
 // AGENT_DESKTOP_PHONE_PUSH_LIVE=1 (used once to prove delivery to a real ntfy server with a throw-away topic).
+const { riskTag } = require("./riskTag");
+const { parseNeeds } = require("./approvalsPopup");
 const fs = require("fs");
 const path = require("path");
 const pp = require("./phonePush");
@@ -91,7 +93,7 @@ function init({ ipcMain, app, safeStorage, getMainWindow, testMode, openQuestion
   function onScan(pending, states, now) {
     if (!prefs.get().enabled) { firedApprovals.clear(); workTrack.clear(); workPrimed.primed = false; apprPrimed = false; return; }
     if (!apprPrimed) { apprPrimed = true; for (const [k, v] of pending) if (v && typeof v.since === "number") firedApprovals.set(k, v.since); }   // prompts already waiting when the app/switch came up are not new
-    for (const d of pp.approvalsDue(pending, firedApprovals, now)) notifier.notify("needs", agentName(d.agentPath));
+    for (const d of pp.approvalsDue(pending, firedApprovals, now)) { const n = parseNeeds(d.needs); notifier.notify("needs", agentName(d.agentPath), { risk: riskTag(n.tool, n.action) }); }
     const working = new Map(), blocked = new Set();
     for (const [p, e] of states || []) { working.set(p, !!e.working); if (e.blocked) blocked.add(p); }
     for (const d of pp.finishedDue(working, blocked, workTrack, now, workPrimed)) notifier.notify("finished", agentName(d.agentPath));
