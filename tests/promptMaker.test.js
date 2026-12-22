@@ -24,17 +24,22 @@ t("validate: empty tasks, hours out of range, too many tasks, too long", () => {
   assert.strictEqual(P.validate("a", 0.5).ok, true); assert.strictEqual(P.validate("a", 48).ok, true);
 });
 t("build: numbered tasks, hours, end time (next day), all required rules present", () => {
-  const r = P.build("fix A\n- fix B", "8", NOW); assert.ok(r.ok);
+  const r = P.build("fix A\n- fix B", "8", NOW, "Iddo"); assert.ok(r.ok);
   assert.strictEqual(r.until, "06:30 tomorrow");
   const p = r.prompt;
   assert.ok(p.includes("1. fix A\n2. fix B"));
   assert.ok(p.includes("away for 8 hours"));
-  for (const must of ["Never ask Iddo anything", "PARKED", "next task that needs no Iddo", "every remaining item truly needs him", "BLOCKED: <one-line reason>", "DONE: <summary>", "every 2 minutes", "about 06:30 tomorrow"]) assert.ok(p.includes(must), must);
+  for (const must of ["Never ask Iddo anything", "PARKED", "next task that needs no Iddo", "every remaining item truly needs Iddo", "Never publish, send, delete or merge", "BLOCKED: <one-line reason>", "DONE: <summary>", "every 2 minutes", "about 06:30 tomorrow"]) assert.ok(p.includes(must), must);
 });
 t("build: same-day end time, singular hour, 'days' for long runs", () => {
   assert.strictEqual(P.build("a", 1, new Date(2026, 11, 22, 9, 0)).until, "10:00");
   assert.ok(P.build("a", 1, NOW).prompt.includes("away for 1 hour "));
   assert.strictEqual(P.build("a", 30, new Date(2026, 11, 22, 9, 0)).until, "15:00 tomorrow");
+});
+t("QA fixes: bare bullets dropped, '- [ ] x' cleaned, 0.96 h is '1 hour', owner defaults neutral", () => {
+  assert.deepStrictEqual(P.parseTasks("1.\n*\n- [ ] x\n- [x] y\n[ ] z"), ["x", "y", "z"]);
+  assert.ok(P.build("a", "0.96", NOW).prompt.includes("away for 1 hour "));
+  const d = P.build("a", 2, NOW).prompt; assert.ok(d.includes("the owner is away") && d.includes("Never ask the owner anything") && !/Iddo/.test(d));
 });
 t("build refuses bad input with a reason and no prompt", () => { const r = P.build("", 5, NOW); assert.strictEqual(r.ok, false); assert.ok(r.reason); assert.strictEqual(r.prompt, undefined); });
 t("task text is passed through as plain text (no template expansion)", () => { const r = P.build("echo ${x} $(whoami) <b>", 2, NOW); assert.ok(r.prompt.includes("1. echo ${x} $(whoami) <b>")); });

@@ -30,7 +30,8 @@
   document.getElementById("main-panel").appendChild(view);
 
   let open = false, navEl = null, timer = null;
-  function current() { return PM.build(tasks.value, hours.value, new Date()); }
+  function ownerName() { try { return window.AppCfg && window.AppCfg.owner ? window.AppCfg.owner() : ""; } catch (e) { return ""; } }
+  function current() { return PM.build(tasks.value, hours.value, new Date(), ownerName()); }
   function paint() {
     const r = current();
     copy.disabled = !r.ok;
@@ -50,5 +51,8 @@
   function openView() { if (open) return; open = true; document.body.classList.add("prompt-open"); view.classList.remove("hidden"); if (navEl) navEl.classList.add("active"); document.addEventListener("keydown", onKey); paint(); }
   function close() { if (!open) return; open = false; document.removeEventListener("keydown", onKey); document.body.classList.remove("prompt-open"); view.classList.add("hidden"); if (navEl) navEl.classList.remove("active"); }
   closeBtn.addEventListener("click", close);
+  const agentList = document.getElementById("agent-list");
+  if (agentList) agentList.addEventListener("click", (e) => { if (e.target.closest(".agent-item")) close(); }, true);
+  if (window.AppCfg && window.AppCfg.ready) window.AppCfg.ready.then(paint, () => {});
   window.promptView = { toggle(nav) { navEl = nav || navEl; if (open) close(); else openView(); }, close };
 })();
