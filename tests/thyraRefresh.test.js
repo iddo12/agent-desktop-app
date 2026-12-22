@@ -178,7 +178,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "thyra-refresh-test-"));
     ok(/stale: await dockAsks\.listStale/.test(main) && /askedAt: \(id\) => asked\[id\]/.test(main), "list carries the stale list and the asked times");
     const css = rd("src/renderer/styles.css"), css2 = rd("src/renderer/approvals-window.css");
     ok([css, css2].every((c) => /\.ap-refresh\.ap-rf-ok/.test(c) && /\.ap-rfnote\.ap-rf-late/.test(c) && /\.ap-refresh-all/.test(c)), "styles in both CSS files");
-    ok(/"version": "1\.20[2-9]\.\d+"/.test(rd("package.json")) && /thyraRefresh\.test\.js/.test(rd("package.json")), "version bumped and test in npm test");
+    ok(/"version": "1\.(20[2-9]|2[1-9]\d)\.\d+"/.test(rd("package.json")) && /thyraRefresh\.test\.js/.test(rd("package.json")), "version bumped and test in npm test");
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temp */ } }
   console.log("thyraRefresh.test.js: " + n + " checks passed");
 })().catch((e) => { console.error("FAIL:", e && e.stack || e); process.exit(1); });
