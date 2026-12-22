@@ -66,4 +66,23 @@ t("wiring: preload exposes only the window's calls, main registers it, nav opens
   assert.ok(!/nodeIntegration: true/.test(R("promptMakerWindow.js")) && /sandbox: true/.test(R("promptMakerWindow.js")) && /contextIsolation: true/.test(R("promptMakerWindow.js")));
   assert.ok(R("renderer", "prompt-window.html").includes("prompt-window.js") && R("renderer", "prompt-window.html").includes("../promptMaker.js"));
 });
-setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* tmp */ } console.log("\n" + (n - fails) + "/" + n + " passed"); process.exit(fails ? 1 : 0); }, 300);
+t("run log location: PM_RUNS_LOG wins; else <scratch_root>/prompt_maker; else userData (never the Dropbox shared_state)", () => {
+  const W = require("../src/promptMakerWindow"), root = path.join(dir, "ws"); fs.mkdirSync(path.join(root, "shared_tools"), { recursive: true });
+  const saved = process.env.PM_RUNS_LOG; delete process.env.PM_RUNS_LOG;
+  try {
+    assert.strictEqual(W.runsLog(root, "UD"), path.join("UD", "prompt-maker-runs.jsonl"));
+    fs.writeFileSync(path.join(root, "shared_tools", "workspace_config.json"), JSON.stringify({ scratch_root: "SCR" }));
+    assert.strictEqual(W.runsLog(root, "UD"), path.join("SCR", "prompt_maker", "runs.jsonl"));
+    process.env.PM_RUNS_LOG = "X.jsonl"; assert.strictEqual(W.runsLog(root, "UD"), "X.jsonl");
+  } finally { if (saved === undefined) delete process.env.PM_RUNS_LOG; else process.env.PM_RUNS_LOG = saved; }
+  assert.ok(!/shared_state/.test(fs.readFileSync(path.join(__dirname, "..", "src", "promptMakerWindow.js"), "utf8").replace(/\/\/.*$/gm, "")));
+});
+t("report_outcome.py: 8 agents reporting at once leave 8 intact lines (file lock)", () => {
+  const live = process.env.PM_REPORT_PY; if (!live || !fs.existsSync(live)) { console.log("     (skipped: PM_REPORT_PY not set)"); return; }
+  const f = path.join(dir, "lock.jsonl"), ps = [];
+  for (let i = 0; i < 8; i++) ps.push(cp.spawn("python", [live, "--id", "c" + i, "--status", "done", "--note", "n".repeat(900), "--log", f]));
+  return Promise.all(ps.map((p) => new Promise((res) => p.on("close", res)))).then(() => {
+    const l = fs.readFileSync(f, "utf8").trim().split("\n"); assert.strictEqual(l.length, 8); l.forEach((x) => assert.strictEqual(JSON.parse(x).type, "outcome"));
+  });
+});
+setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* tmp */ } console.log("\n" + (n - fails) + "/" + n + " passed"); process.exit(fails ? 1 : 0); }, 2500);

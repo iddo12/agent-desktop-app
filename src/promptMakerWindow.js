@@ -9,13 +9,24 @@ const store = require("./promptMakerStore");
 const SIZE = { width: 420, height: 560 }, MIN = { width: 320, height: 380 };
 const MAX_AUDIO = 25 * 1024 * 1024;
 
+// The run log holds task text (may be private / client data): it lives under the workspace config's scratch_root (a local drive, never Dropbox/NAS),
+// the same key report_outcome.py reads. PM_RUNS_LOG overrides it; without a config it falls back to the app's own userData folder.
+function runsLog(root, userData) {
+  if (process.env.PM_RUNS_LOG) return process.env.PM_RUNS_LOG;
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(root, "shared_tools", "workspace_config.json"), "utf8").replace(/^﻿/, ""));
+    if (cfg && typeof cfg.scratch_root === "string" && cfg.scratch_root) return path.join(cfg.scratch_root, "prompt_maker", "runs.jsonl");
+  } catch (e) { /* no config: fall through */ }
+  return path.join(userData, "prompt-maker-runs.jsonl");
+}
+
 // workspace-relative locations (AD lives two folders below the workspace root; nothing is hard-coded to a machine)
 function paths(userData) {
   const root = path.join(__dirname, "..", "..");
   return {
     state: path.join(userData, "prompt-maker-window.json"),
     tmp: path.join(userData, "prompt-maker-tmp"),
-    log: path.join(root, "shared_state", "prompt_maker", "runs.jsonl"),
+    log: runsLog(root, userData),
     transcribe: path.join(root, "shared_tools", "transcribe", "transcribe.py"),
     report: path.join("shared_tools", "prompt_maker", "report_outcome.py"),
   };
@@ -109,4 +120,5 @@ function transcribe(P, req) {
     });
   });
 }
-module.exports = { register, transcribe, paths, SIZE, MIN };
+module.exports = {
+  runsLog, register, transcribe, paths, SIZE, MIN };

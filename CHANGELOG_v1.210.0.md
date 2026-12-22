@@ -6,10 +6,12 @@ Branch `feat/prompt-maker-window` (Security). Replaces the v1.208.0 sidebar pane
 
 **Voice:** Record -> webm -> temp file -> `shared_tools\transcribe\transcribe.py` (Parakeet; `--lang he` for Hebrew) -> text appended to the Tasks box, "for N hours" fills the hours. Audio and text temp files are deleted. Typing still works.
 
-**Run log:** Copy saves one line per prompt (task text, generated prompt, target agent, time, source voice/typed) to `shared_state\prompt_maker\runs.jsonl` (append-only JSONL). The prompt tells the agent to call `shared_tools\prompt_maker\report_outcome.py --id ... --status ... --done N --total M --minutes X --turns T --stuck ... --note ...` as its last action (and once with `--partial` at half time). The window shows recent runs: running / done / stuck / blocked / no report (nothing reported after hours + 1 h).
+**Run log:** Copy saves one line per prompt (task text, generated prompt, target agent, time, source voice/typed) to `<scratch_root>\prompt_maker\runs.jsonl` (a local drive from the workspace config, never Dropbox or the NAS: it holds task text and stays out of free cloud AI) (append-only JSONL). The prompt tells the agent to call `shared_tools\prompt_maker\report_outcome.py --id ... --status ... --done N --total M --minutes X --turns T --stuck ... --note ...` as its last action (and once with `--partial` at half time). The window shows recent runs: running / done / stuck / blocked / no report (nothing reported after hours + 1 h).
 
 **Shape:** logic in standalone modules (`promptMaker.js`, `promptMakerStore.js`, `promptMakerWindow.js`) so it can move into the AD 2.0 plugin. Removed `renderer/prompt.js` and `styles-prompt.css` (the panel).
 
 **Tests:** new `tests/promptMakerStore.test.js` (15, includes the real report script); `promptMaker.test.js` 11; no-hard-coded test covers the new files.
 
 Needs a full restart. Rollback: git revert.
+
+**Review follow-ups:** report_outcome.py takes its path from workspace_config.py (PM_RUNS_LOG overrides), appends under an OS file lock (8 simultaneous reports tested), and the prompt asks the agent to keep --stuck/--note to plain words in single quotes (no quotes, $, backticks, copied text).
