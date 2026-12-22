@@ -474,6 +474,49 @@
   // Also used by renderer.js's header "% context" pill (same stale-usage problem).
   window.guardUsageIsStale = (ap, usage) => !!(usage && usage.timestamp && resetAt.has(ap) && new Date(usage.timestamp).getTime() < resetAt.get(ap));
   let ctxTokens = null;
+  let clockState = null;            // facts for CacheClock.decide about the ACTIVE agent (refreshed by tick)
+  const clockDismissed = new Map(); // agentPath -> "lastResponseMs:kind" when "Later" was clicked
+
+  async function readClockState(ap, usage) {
+    if (!window.CacheClock || ctxTokens === null || ctxTokens < window.CacheClock.BIG_TOKENS || !usage.timestamp) return null;
+    const [act, subs, handoff] = await Promise.all([
+      window.api.getSessionActivity(ap).catch(() => null),
+      window.api.getLiveSubagents(ap).catch(() => null),
+      window.api.getHandoffInfo(ap).catch(() => null),
+    ]);
+    return { ap, tokens: ctxTokens, lastResponseMs: new Date(usage.timestamp).getTime(), transcriptBusy: !act || !!(act.working || act.pendingToolUse),
+      liveSubagents: subs && typeof subs.count === "number" ? subs.count + (subs.recent || 0) : null, handoff };
+  }
+  function clockDecision(ap) {
+    if (!ap || !clockState || clockState.ap !== ap) return null;
+    const se = terminals.get(ap);
+    const busy = clockState.transcriptBusy || !!(se && (se.busy || (se.sendQueue && se.sendQueue.length)));
+    return window.CacheClock.decide(Object.assign({}, clockState, { now: Date.now(), busy }));
+  }
+  // "Reset from the saved handoff": no new save turn, so no full re-read. Facts are re-read at click time.
+  async function resetFromSaved(ap) {
+    let flow = null;
+    try {
+      if (!ap || flows.has(ap)) return;
+      const usage = await window.api.getContextUsage(ap);
+      clockState = usage ? await readClockState(ap, usage) : null;
+      const d = clockDecision(ap);
+      if (!d || d.action !== "saved") { render(); return; }
+      if (window.api.foreignOwnerCheck) {
+        const elsewhere = await window.api.foreignOwnerCheck(ap).catch(() => null);
+        if (elsewhere) { alert(elsewhere.message); return; }
+      }
+      if (flows.has(ap)) return;
+      flow = { phase: "saving", advancing: true, startedAt: Date.now(), error: null, quietPolls: 0, trigger: "cache-clock-saved-handoff" };
+      flows.set(ap, flow);
+      parkQueue(ap, "reset from the saved handoff");
+      await runReset(ap, flow);
+    } catch (e) {
+      if (flow) { flow.phase = "failed"; flow.error = "Handoff/reset stopped: " + e.message; }
+      window.autoHandoffLog("flow FAILED for " + agentName(ap) + ": " + e.message);
+      render();
+    }
+  }
 
   function el(id, cls) {
     const d = document.createElement("div");
@@ -1127,6 +1170,17 @@
           }
           show(ctxBanner, "guard-red", flow.error || "Handoff failed.", btns);
         }
+      } else if (clockDecision(ap)) {
+        // Replaces the plain context banner's text (never two stacked banners).
+        const d = clockDecision(ap);
+        const key = clockState.lastResponseMs + ":" + d.kind;
+        if (clockDismissed.get(ap) === key) ctxBanner.className = "guard-banner hidden";
+        else {
+          const btns = [{ label: "Later", onClick: () => { clockDismissed.set(ap, key); render(); } }];
+          if (d.action === "save") btns.unshift({ label: "Save handoff & reset", onClick: () => startFlow(ap, false, "cache-clock-banner") });
+          if (d.action === "saved") btns.unshift({ label: "Reset from the saved handoff", onClick: () => resetFromSaved(ap) });
+          show(ctxBanner, "guard-amber", d.text, btns);
+        }
       } else if (ap && ctxTokens !== null && ctxTokens >= CONTEXT_WARN_TOKENS && !(dismissedAt.has(ap) && ctxTokens < dismissedAt.get(ap) + REDISMISS_GROWTH_TOKENS)) {
         show(
           ctxBanner,
@@ -1160,6 +1214,9 @@
       // After a reset the newest assistant entry on disk is still the OLD session's until the
       // new session replies - ignore any usage stamped before the reset (stale 204K banner bug).
       if (ctxTokens !== null && window.guardUsageIsStale(ap, usage)) ctxTokens = null;
+      const state = usage ? await readClockState(ap, usage) : null;
+      if (ap !== activeAgentPath) return;
+      clockState = state;
       lastLimit = lim;
       render();
     } catch (e) {

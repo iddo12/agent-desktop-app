@@ -2747,6 +2747,7 @@ async function refreshContextUsage(agentPath) {
   const session = terminals.get(agentPath);
   if (session) {
     session.lastResponseAt = usage && usage.timestamp ? new Date(usage.timestamp) : null;
+    session.contextTokens = usage && typeof usage.contextTokens === "number" ? usage.contextTokens : null;
     updateCacheStatus();
   }
 }
@@ -2781,6 +2782,13 @@ function formatCacheDuration(ms) {
   const hours = Math.floor(totalMinutes / 60);
   const mins = totalMinutes % 60;
   return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+}
+
+// A model switch re-reads the whole conversation: ask first once it is big enough to matter.
+function confirmModelSwitch() {
+  const session = activeAgentPath && terminals.get(activeAgentPath);
+  if (!session || !window.CacheClock || !window.CacheClock.needsSwitchConfirm(session.contextTokens)) return true;
+  return confirm(`Switching model re-reads the whole conversation (about ${Math.round(session.contextTokens / 1000)}K tokens). Switch?`);
 }
 
 function updateCacheStatus() {
@@ -5849,7 +5857,7 @@ if (!CONVERSATION_SWITCH_ENABLED) {
 // arrow-key picker it opens works immediately, without you ever typing
 // anything yourself.
 modelPickerBtn.addEventListener("click", () => {
-  if (!activeAgentPath) return;
+  if (!activeAgentPath || !confirmModelSwitch()) return;
   if (!historyViewEl.classList.contains("hidden")) {
     setHistoryMode(false);
   }
@@ -6035,6 +6043,7 @@ modelBadgeEl.addEventListener("click", (ev) => {
     b.addEventListener("click", async (e) => {
       e.stopPropagation();
       const agentPath = activeAgentPath;
+      if (!cur.includes(id) && !confirmModelSwitch()) return;
       b.textContent = "Saving…"; b.disabled = true;
       try {
         await window.api.setAgentModel(agentPath, id);
