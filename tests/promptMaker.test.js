@@ -1,4 +1,4 @@
-// node tests/promptMaker.test.js - Prompt Maker (v1.208.0): prompt builder, validation, wiring. Pure, no temp files.
+// node tests/promptMaker.test.js - Prompt Maker (v1.208.0, window v1.210.0): prompt builder, validation, wiring. Pure, no temp files.
 "use strict";
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const P = require("../src/promptMaker");
@@ -44,12 +44,13 @@ t("QA fixes: bare bullets dropped, '- [ ] x' cleaned, 0.96 h is '1 hour', owner 
 t("build refuses bad input with a reason and no prompt", () => { const r = P.build("", 5, NOW); assert.strictEqual(r.ok, false); assert.ok(r.reason); assert.strictEqual(r.prompt, undefined); });
 t("task text is passed through as plain text (no template expansion)", () => { const r = P.build("echo ${x} $(whoami) <b>", 2, NOW); assert.ok(r.prompt.includes("1. echo ${x} $(whoami) <b>")); });
 t("module has no DOM/fs/require use", () => { const s = R("promptMaker.js"); assert.ok(!/require\(|document\.|window\.|fs\./.test(s.replace(/^\s*\/\/.*$/gm, "").replace(/typeof window[^;]*;/g, "").replace(/typeof module[^;]*;/g, ""))); });
-t("wiring: nav script, view script, viewmanager, overlay class list, index.html", () => {
+t("wiring: nav button, window opener, overlay list no longer holds the old panel, index.html", () => {
   assert.ok(R("renderer", "index.html").includes("prompt-nav.js") && R("renderer", "index.html").includes("styles-prompt-nav.css"));
-  assert.ok(R("renderer", "viewmanager.js").includes('id: "prompt"'));
-  assert.ok(R("renderer", "renderer.js").includes('"prompt-open"'));
-  assert.ok(R("renderer", "prompt-nav.js").includes("../promptMaker.js") && R("renderer", "prompt.js").includes("PromptMaker"));
+  assert.ok(!R("renderer", "viewmanager.js").includes('id: "prompt"'));
+  assert.ok(!R("renderer", "renderer.js").includes('"prompt-open"'));
+  assert.ok(R("renderer", "prompt-nav.js").includes("promptMakerOpen") && R("renderer", "prompt-window.html").includes("../promptMaker.js"));
   assert.ok(R("renderer", "leftpane.js").includes("prompt:"));
-  assert.ok(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).scripts.test.includes("tests/promptMaker.test.js"));
+  const sc = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).scripts.test;
+  assert.ok(sc.includes("tests/promptMaker.test.js") && sc.includes("tests/promptMakerStore.test.js"));
 });
 console.log("\n" + (n - fails) + "/" + n + " passed"); process.exit(fails ? 1 : 0);

@@ -31,7 +31,8 @@
   }
 
   // build -> { ok:true, prompt, until } or { ok:false, reason }. `now` (Date) is injectable for tests.
-  function build(tasksText, hours, now, owner) {
+  // extra (optional, v2): { runId, reportCmd } adds the outcome-report rule so the run can write back to the Prompt Maker log.
+  function build(tasksText, hours, now, owner, extra) {
     const who = String(owner == null ? "" : owner).trim() || "the owner";
     const v = validate(tasksText, hours);
     if (!v.ok) return v;
@@ -56,6 +57,13 @@
       "- Check results yourself before calling anything done. If you hit your context limit, hand off to a fresh copy of yourself and carry on.",
       "- When the time is up or the work is finished, end with exactly one line: DONE: <summary> or BLOCKED: <reason>, and for " + who + "'s return a short table of done / parked / needs you.",
     ]);
+    if (extra && extra.runId && extra.reportCmd) {
+      lines.push(
+        "- REPORT BACK (run id " + extra.runId + "): as your very last action, and once at the half-way point, run this one command with real values (status is done, partial, stuck, stopped or blocked; add --partial for the half-way one):",
+        "  " + extra.reportCmd + " --id " + extra.runId + " --status <status> --done <tasks finished> --total " + v.tasks.length + " --minutes <minutes worked> --turns <turns used> --stuck \"<where you got stuck, or empty>\" --note \"<one line on result quality>\"",
+        "  It only appends one line to a log; it changes nothing else."
+      );
+    }
     return { ok: true, prompt: lines.join("\n"), until, tasks: v.tasks.length };
   }
 

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src data:; media-src blob:; script-src 'self' file:">
+<title>Prompt Maker</title>
+<link rel="stylesheet" href="prompt-window.css">
+</head>
+<body>
+  <header id="pw-bar"><span class="pw-title">Prompt Maker</span><span class="pw-sp"></span>
+    <button id="pw-top" type="button" title="Keep this window above the others">Pin</button>
+    <button id="pw-close" type="button" title="Close (the run list is kept)">&times;</button></header>
+  <main>
+    <div class="pw-row">
+      <button id="pw-rec" type="button" title="Click, say what the agent should do, click again">&#9679; Record</button>
+      <span id="pw-status" aria-live="polite"></span>
+    </div>
+    <label class="pw-lbl">Tasks (one per line; speak or type)</label>
+    <textarea id="pw-tasks" rows="6" spellcheck="false" placeholder="1. First task&#10;2. Second task"></textarea>
+    <div class="pw-row">
+      <label>Hours away <input id="pw-hours" type="text" inputmode="decimal" size="4" value="8"></label>
+      <label>For agent <input id="pw-agent" type="text" size="14" placeholder="any"></label>
+      <label>Speech <select id="pw-lang"><option value="en">English</option><option value="he">Hebrew</option></select></label>
+    </div>
+    <label class="pw-lbl">Prompt (what gets copied)</label>
+    <pre id="pw-preview" class="pw-preview"></pre>
+    <div class="pw-row"><button id="pw-copy" type="button" class="pw-primary">Copy prompt</button><span id="pw-msg" aria-live="polite"></span></div>
+    <label class="pw-lbl">Recent runs</label>
+    <div id="pw-runs" class="pw-runs"></div>
+  </main>
+  <script src="../promptMaker.js"></script>
+  <script src="prompt-window.js"></script>
+</body>
+</html>

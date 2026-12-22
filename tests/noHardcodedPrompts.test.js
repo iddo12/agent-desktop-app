@@ -10,7 +10,7 @@ let n = 0, fails = 0;
 const t = (name, fn) => { n++; try { fn(); console.log("ok   " + name); } catch (e) { fails++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); } };
 
 const FILES = [
-  "src/promptMaker.js", "src/research/write.js", "src/wakeAgentMain.js", "src/renderer/app-cfg.js", "src/renderer/guards.js", "src/renderer/keepgoing.js", "src/renderer/waiting-queue.js", "src/renderer/renderer.js",
+  "src/promptMaker.js", "src/promptMakerStore.js", "src/promptMakerWindow.js", "src/renderer/prompt-window.js", "src/research/write.js", "src/wakeAgentMain.js", "src/renderer/app-cfg.js", "src/renderer/guards.js", "src/renderer/keepgoing.js", "src/renderer/waiting-queue.js", "src/renderer/renderer.js",
   "src/predict.js", "src/predictMain.js", "src/research/summary.js", "src/tools/schema.js", "src/tools/model.js", // names round
   "tools/make-fixtures.js", "tools/research-aggregate.js", "tools/health-pane-sandbox.cjs", "Start-TestDesktop.bat", "INSTALL_AND_USE_FOR_CLAUDE.md",
 ];

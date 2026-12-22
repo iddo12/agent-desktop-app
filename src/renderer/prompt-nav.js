@@ -1,5 +1,4 @@
-// Prompt Maker sidebar entry (v1.208.0). The ONLY Prompt Maker code that runs at startup: one button. The view (prompt.js), the builder
-// (../promptMaker.js) and the stylesheet load on the first click. No timers, no polling, no IPC.
+// Prompt Maker sidebar entry (v1.208.0). The ONLY Prompt Maker code that runs at startup: one button. A click opens the separate Prompt Maker window (v1.210.0, src/promptMakerWindow.js). No timers, no polling.
 (function () {
   "use strict";
   const agentList = document.getElementById("agent-list");
@@ -14,19 +13,5 @@
   if (anchor && anchor.parentNode === agentList.parentNode) agentList.parentNode.insertBefore(nav, anchor.nextSibling);
   else agentList.parentNode.insertBefore(nav, document.getElementById("library-nav") || agentList);
 
-  let loading = null;
-  function addScript(src) { return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = () => res(); s.onerror = () => rej(new Error("load failed")); document.body.appendChild(s); }); }
-  function ensure() {
-    if (window.promptView) return Promise.resolve(window.promptView);
-    if (loading) return loading;
-    loading = (async () => {
-      if (!document.querySelector('link[href="styles-prompt.css"]')) { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "styles-prompt.css"; document.head.appendChild(l); }
-      if (!window.PromptMaker) await addScript("../promptMaker.js");
-      await addScript("prompt.js");
-      if (!window.promptView) throw new Error("no view");
-      return window.promptView;
-    })().catch((e) => { loading = null; throw e; });
-    return loading;
-  }
-  nav.addEventListener("click", () => { ensure().then((v) => v.toggle(nav)).catch(() => { nav.title = "Prompt Maker could not load. Reload the window to try again."; }); });
+  nav.addEventListener("click", () => { Promise.resolve(window.api && window.api.promptMakerOpen && window.api.promptMakerOpen()).catch(() => { nav.title = "Prompt Maker could not open. Reload the window to try again."; }); });
 })();

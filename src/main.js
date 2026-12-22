@@ -4188,6 +4188,8 @@ ipcMain.handle("approvals-window", (event, { action }) => {
 });
 // sandbox only: fake waiting agents (see src/approvalsTestHook.js); does nothing unless the test mode and AGENT_DESKTOP_FAKE_APPROVALS are both set
 require("./approvalsTestHook").install({ testMode, ptySessions, dialogTails, dialogLongTails, trackDialog });
+// v1.210.0 Prompt Maker window (separate small window, voice, run log): all logic in src/promptMakerWindow.js
+require("./promptMakerWindow").register({ app, BrowserWindow, ipcMain, screen, session: require("electron").session, getMain: () => mainWindow, owner: () => { try { return require("./appConfig").get("ownerName") || ""; } catch (e) { return ""; } } });
 ipcMain.handle("approvals-list", (event) => {
   if (!isApprovalsSender(event)) return { ok: false, items: [] };
   return { ok: true, items: approvalItems(), docked: !!(approvalsWin && !approvalsWin.isDestroyed() && approvalsWin.isVisible()) };

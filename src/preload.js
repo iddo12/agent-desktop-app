@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld("api", {
   approvalPending: (agentPath) => ipcRenderer.invoke("approval-pending-get", { agentPath }),
   approvalAnswer: (agentPath, answer, since) => ipcRenderer.invoke("approval-answer", { agentPath, answer, since }),
   approvalsWindow: (action) => ipcRenderer.invoke("approvals-window", { action }),   // v1.153.0 dock window: "open" | "toggle" | "state"
+  promptMakerOpen: () => ipcRenderer.invoke("pm-open"),   // v1.210.0 opens the separate Prompt Maker window
   approvalsList: () => ipcRenderer.invoke("approvals-list"),   // v1.153.0 Approvals pop-up
   approvalsDecide: (decisions, via) => ipcRenderer.invoke("approvals-decide", { decisions, via }),
   dockAsksList: () => ipcRenderer.invoke("dock-asks-list"),   // v1.154.0 "Questions for you" in the THYRA dock / pop-up
