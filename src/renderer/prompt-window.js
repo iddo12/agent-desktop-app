@@ -38,10 +38,7 @@
   }
 
   // ---- voice ----
-  function pickHours(text) {
-    const m = /\b(?:for|away|gone)\s+(?:about\s+)?(\d+(?:[.,]\d+)?)\s*(?:hours?|hrs?)\b/i.exec(text);
-    return m ? m[1].replace(",", ".") : null;
-  }
+  const pickHours = (text) => PM.pickHours(text);
   async function startRec() {
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { say(els.status, "Microphone not available."); return; }
     chunks = []; rec = new MediaRecorder(stream);

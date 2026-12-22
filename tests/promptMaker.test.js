@@ -53,4 +53,12 @@ t("wiring: nav button, window opener, overlay list no longer holds the old panel
   const sc = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).scripts.test;
   assert.ok(sc.includes("tests/promptMaker.test.js") && sc.includes("tests/promptMakerStore.test.js"));
 });
+t("pickHours: digits, number words one..twenty-four, and nothing else", () => {
+  assert.strictEqual(P.pickHours("I will be away for three hours."), "3");
+  assert.strictEqual(P.pickHours("gone for about 2.5 hours"), "2.5");
+  assert.strictEqual(P.pickHours("away for twenty-four hours"), "24");
+  assert.strictEqual(P.pickHours("for twenty two hrs"), "22");
+  assert.strictEqual(P.pickHours("for some hours"), null);
+  assert.strictEqual(P.pickHours("check the NAS"), null);
+});
 console.log("\n" + (n - fails) + "/" + n + " passed"); process.exit(fails ? 1 : 0);

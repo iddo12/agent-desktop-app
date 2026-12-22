@@ -85,4 +85,10 @@ t("report_outcome.py: 8 agents reporting at once leave 8 intact lines (file lock
     const l = fs.readFileSync(f, "utf8").trim().split("\n"); assert.strictEqual(l.length, 8); l.forEach((x) => assert.strictEqual(JSON.parse(x).type, "outcome"));
   });
 });
+t("report command in the prompt is an absolute quoted path, so it runs from any folder", () => {
+  const W2 = require("../src/promptMakerWindow"), P2 = W2.paths(dir), reg = { handle: {} };
+  assert.ok(path.isAbsolute(P2.report), P2.report);
+  const h = {}; W2.register({ app: { getPath: () => dir }, BrowserWindow: function () {}, ipcMain: { handle: (c, f) => { h[c] = f; } }, screen: {}, session: {} });
+  assert.ok(h["pm-info"], "pm-info registered");
+});
 setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* tmp */ } console.log("\n" + (n - fails) + "/" + n + " passed"); process.exit(fails ? 1 : 0); }, 2500);

@@ -15,3 +15,8 @@ Branch `feat/prompt-maker-window` (Security). Replaces the v1.208.0 sidebar pane
 Needs a full restart. Rollback: git revert.
 
 **Review follow-ups:** report_outcome.py takes its path from workspace_config.py (PM_RUNS_LOG overrides), appends under an OS file lock (8 simultaneous reports tested), and the prompt asks the agent to keep --stuck/--note to plain words in single quotes (no quotes, $, backticks, copied text).
+
+## QA fixes (6a26e3a FAIL, 2026-12-22)
+- H1: the REPORT BACK command now holds the full quoted path of report_outcome.py (agents run from their own folder).
+- M2: spoken numbers one..twenty-four ("for three hours") now fill Hours (PromptMaker.pickHours, tested).
+- M1: when the Hebrew engine (faster-whisper) is missing the window now says so instead of "no text came back". The engine itself is a shared-tool matter (LOGOS bd18468 finds a Python that has it), not fixed here.

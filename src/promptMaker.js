@@ -67,6 +67,16 @@
     return { ok: true, prompt: lines.join("\n"), until, tasks: v.tasks.length };
   }
 
-  const api = { parseTasks, parseHours, validate, build, MAX_TASK_CHARS, MAX_TASKS, MIN_HOURS, MAX_HOURS };
+  // spoken hours: "for 3 hours" or "for three hours" (one..twenty-four) -> "3", else null
+  const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 };
+  function pickHours(text) {
+    const m = /\b(?:for|away|gone)\s+(?:about\s+)?(\d+(?:[.,]\d+)?|twenty[\s-]+(?:one|two|three|four)|[a-z]+)\s*(?:hours?|hrs?)\b/i.exec(String(text || ""));
+    if (!m) return null;
+    const w = m[1].toLowerCase().replace(/[\s-]+/g, " ");
+    if (/^\d/.test(w)) return w.replace(",", ".");
+    if (w.indexOf("twenty ") === 0) { const u = NUM[w.slice(7)]; return u ? String(20 + u) : null; }
+    return NUM[w] ? String(NUM[w]) : null;
+  }
+  const api = { parseTasks, parseHours, pickHours, validate, build, MAX_TASK_CHARS, MAX_TASKS, MIN_HOURS, MAX_HOURS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.PromptMaker = api;
 })(typeof window !== "undefined" ? window : this);

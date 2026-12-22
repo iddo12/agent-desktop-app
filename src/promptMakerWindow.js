@@ -28,7 +28,7 @@ function paths(userData) {
     tmp: path.join(userData, "prompt-maker-tmp"),
     log: runsLog(root, userData),
     transcribe: path.join(root, "shared_tools", "transcribe", "transcribe.py"),
-    report: path.join("shared_tools", "prompt_maker", "report_outcome.py"),
+    report: path.join(root, "shared_tools", "prompt_maker", "report_outcome.py"),   // absolute: agents run from their own folder
   };
 }
 
@@ -83,7 +83,7 @@ function register(deps) {
   ipcMain.handle("pm-info", (e) => {
     if (!mine(e)) return { ok: false };
     let owner = ""; try { owner = String(deps.owner ? deps.owner() : "") || ""; } catch (x) { /* none */ }
-    return { ok: true, owner, reportCmd: "python " + P.report, runId: store.newId(new Date()) };
+    return { ok: true, owner, reportCmd: 'python "' + P.report + '"', runId: store.newId(new Date()) };
   });
   ipcMain.handle("pm-save-run", (e, rec) => {
     if (!mine(e) || !rec || typeof rec !== "object") return { ok: false };
@@ -110,13 +110,14 @@ function transcribe(P, req) {
     let done = false;
     const finish = (r) => { if (done) return; done = true; clean(); resolve(r); };
     let child;
-    try { child = cp.spawn("python", args, { windowsHide: true, stdio: ["ignore", "ignore", "ignore"] }); } catch (e) { return finish({ ok: false, error: "python not available" }); }
+    try { child = cp.spawn("python", args, { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] }); } catch (e) { return finish({ ok: false, error: "python not available" }); }
     const timer = setTimeout(() => { try { child.kill(); } catch (e) { /* gone */ } finish({ ok: false, error: "transcription timed out" }); }, 120000);
+    let err = ""; if (child.stderr) child.stderr.on("data", (d) => { if (err.length < 4000) err += d; });
     child.on("error", () => { clearTimeout(timer); finish({ ok: false, error: "python not available" }); });
     child.on("close", () => {
       clearTimeout(timer);
       let text = ""; try { text = fs.readFileSync(txt, "utf8").trim(); } catch (e) { /* none */ }
-      finish(text ? { ok: true, text } : { ok: false, error: "no text came back" });
+      finish(text ? { ok: true, text } : { ok: false, error: /faster_whisper/.test(err) ? "the Hebrew engine (faster-whisper) is not installed for this Python; use English or type" : "no text came back" });
     });
   });
 }
