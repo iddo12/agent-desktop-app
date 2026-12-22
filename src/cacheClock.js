@@ -16,8 +16,8 @@
     const left = WINDOW_MS - (s.now - s.lastResponseMs);
     if (left > WARN_MS) return null;
     // A reset kills background sub-agents: unknown (not a number) counts as "may be running".
-    const mayReset = s.liveSubagents === 0;
-    const wait = " Background sub-agents may still be running, so no reset is offered.";
+    const mayReset = s.liveSubagents === 0 && !(s.bgRunning > 0);
+    const wait = " Background work may still be running, so no reset is offered.";
     if (left > 0) {
       const min = Math.max(1, Math.ceil(left / 60000));
       return { kind: "before", action: mayReset ? "save" : null,
@@ -34,9 +34,29 @@
     return { kind: "after", action: mayReset ? (saved ? "saved" : "save") : null, text };
   }
 
+  // Transcript tail: was anything asked or done after sinceMs? truncated = the tail does not start at the file's start.
+  function workAfter(jsonlText, sinceMs, truncated) {
+    const limit = sinceMs + 2000;
+    let first = null;
+    for (const line of String(jsonlText || "").split("\n")) {
+      let e;
+      try { e = JSON.parse(line); } catch (err) { continue; }
+      const t = e && Date.parse(e.timestamp);
+      if (!(t > 0)) continue;
+      if (first === null) first = t;
+      if (t <= limit || e.isMeta || e.isSidechain) continue;
+      const content = e.message && e.message.content;
+      const blocks = Array.isArray(content) ? content : [];
+      const has = (type) => blocks.some((b) => b && b.type === type);
+      if (e.type === "user" && !has("tool_result") && (typeof content === "string" || has("text") || has("image"))) return true;
+      if (e.type === "assistant" && has("tool_use")) return true;
+    }
+    return !!truncated && !(first !== null && first <= limit);   // cannot see back far enough: assume yes
+  }
+
   function needsSwitchConfirm(tokens) { return tokens >= SWITCH_CONFIRM_TOKENS; }
 
-  const api = { decide, needsSwitchConfirm, BIG_TOKENS, SWITCH_CONFIRM_TOKENS, WINDOW_MS, WARN_MS };
+  const api = { decide, workAfter, needsSwitchConfirm, BIG_TOKENS, SWITCH_CONFIRM_TOKENS, WINDOW_MS, WARN_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.CacheClock = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

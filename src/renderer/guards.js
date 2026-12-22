@@ -473,19 +473,25 @@
   const resetAt = new Map(); // agentPath -> ms time of our last handoff reset
   // Also used by renderer.js's header "% context" pill (same stale-usage problem).
   window.guardUsageIsStale = (ap, usage) => !!(usage && usage.timestamp && resetAt.has(ap) && new Date(usage.timestamp).getTime() < resetAt.get(ap));
+  window.guardsNoteReset = (ap) => { resetAt.set(ap, Date.now()); if (clockState && clockState.ap === ap) clockState = null; ctxTokens = null; render(); };
   let ctxTokens = null;
   let clockState = null;            // facts for CacheClock.decide about the ACTIVE agent (refreshed by tick)
   const clockDismissed = new Map(); // agentPath -> "lastResponseMs:kind" when "Later" was clicked
 
   async function readClockState(ap, usage) {
     if (!window.CacheClock || ctxTokens === null || ctxTokens < window.CacheClock.BIG_TOKENS || !usage.timestamp) return null;
+    const lastResponseMs = new Date(usage.timestamp).getTime();
+    if (window.CacheClock.WINDOW_MS - (Date.now() - lastResponseMs) > window.CacheClock.WARN_MS) return null;
     const [act, subs, handoff] = await Promise.all([
       window.api.getSessionActivity(ap).catch(() => null),
       window.api.getLiveSubagents(ap).catch(() => null),
       window.api.getHandoffInfo(ap).catch(() => null),
     ]);
-    return { ap, tokens: ctxTokens, lastResponseMs: new Date(usage.timestamp).getTime(), transcriptBusy: !act || !!(act.working || act.pendingToolUse),
-      liveSubagents: subs && typeof subs.count === "number" ? subs.count + (subs.recent || 0) : null, handoff };
+    // A handoff only counts as saved if nothing was asked or done after it was written.
+    if (handoff && handoff.ready) handoff.ready = (await window.api.handoffCoversLatest(ap, handoff.mtimeMs).catch(() => false)) === true;
+    return { ap, tokens: ctxTokens, lastResponseMs, transcriptBusy: !act || !!(act.working || act.pendingToolUse),
+      bgRunning: act ? Number(act.bgRunning) || 0 : 0,
+      liveSubagents: subs && !subs.error && typeof subs.count === "number" ? subs.count + (subs.recent || 0) : null, handoff };
   }
   function clockDecision(ap) {
     if (!ap || !clockState || clockState.ap !== ap) return null;
@@ -509,6 +515,7 @@
       if (flows.has(ap)) return;
       flow = { phase: "saving", advancing: true, startedAt: Date.now(), error: null, quietPolls: 0, trigger: "cache-clock-saved-handoff" };
       flows.set(ap, flow);
+      try { syncKeepGoing(); } catch (e) {}
       parkQueue(ap, "reset from the saved handoff");
       await runReset(ap, flow);
     } catch (e) {
@@ -823,7 +830,7 @@
           pendingResume.delete(ap);
           if (flow) {
             flow.phase = "done";
-            recordHandoffDuration((Date.now() - flow.startedAt) / 1000);
+            if (flow.trigger !== "cache-clock-saved-handoff") recordHandoffDuration((Date.now() - flow.startedAt) / 1000);
             window.autoHandoffLog("flow finished OK for " + agentName(ap));
             render();
             setTimeout(() => {

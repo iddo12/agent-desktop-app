@@ -30,6 +30,17 @@ for (const ago of [52, 70]) {
 }
 assert.strictEqual(C.decide(s(52, { lastResponseMs: 0 })), null);
 
+// background shell jobs block the reset too
+assert.strictEqual(C.decide(s(52, { bgRunning: 1 })).action, null);
+const line = (type, ago, content) => JSON.stringify({ type, timestamp: new Date(now - ago * min).toISOString(), message: { content } });
+const wrote = now - 65 * min;
+const reply = line("assistant", 64, [{ type: "text", text: "Handoff saved" }]);
+const result = line("user", 64.5, [{ type: "tool_result" }]);
+assert.strictEqual(C.workAfter([line("assistant", 66, [{ type: "tool_use" }]), result, reply].join("\n"), wrote, false), false);
+assert.strictEqual(C.workAfter([reply, line("user", 63, "one more thing")].join("\n"), wrote, false), true);
+assert.strictEqual(C.workAfter([reply, line("assistant", 63, [{ type: "tool_use" }])].join("\n"), wrote, false), true);
+assert.strictEqual(C.workAfter(reply, wrote, true), true);
+
 assert.strictEqual(C.needsSwitchConfirm(50000), true);
 assert.strictEqual(C.needsSwitchConfirm(49999), false);
 assert.strictEqual(C.needsSwitchConfirm(undefined), false);

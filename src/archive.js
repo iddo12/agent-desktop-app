@@ -906,7 +906,7 @@ function countLiveSubagents(sessionCwd, nowMs, windowMs, toolWindowMs, graceMs, 
     if (!strict && !newest) return out;
     const dir = path.join(strict ? path.join(projectDirFor(sessionCwd), sessionId) : newest.jsonlPath.slice(0, -".jsonl".length), "subagents");
     let names;
-    try { names = fs.readdirSync(dir); } catch (e) { return strict && e.code !== "ENOENT" ? null : out; }
+    try { names = fs.readdirSync(dir); } catch (e) { if (e.code !== "ENOENT") out.error = true; return strict && out.error ? null : out; }
     for (const n of names) {
       if (!n.endsWith(".jsonl")) continue;
       const fp = path.join(dir, n);
@@ -929,9 +929,9 @@ function countLiveSubagents(sessionCwd, nowMs, windowMs, toolWindowMs, graceMs, 
         out.files.push(short + ":" + state + " " + ageS + "s");
         out.count++;
         if (out.newestMs == null || st.mtimeMs > out.newestMs) out.newestMs = st.mtimeMs;
-      } catch (e) { if (strict) throw e; /* gone or unreadable */ }
+      } catch (e) { if (strict) throw e; if (e.code !== "ENOENT") out.error = true; /* gone or unreadable */ }
     }
-  } catch (e) { return strict ? null : { count: 0, newestMs: null, recent: 0, files: [] }; }
+  } catch (e) { return strict ? null : { count: 0, newestMs: null, recent: 0, files: [], error: true }; }
   return out;
 }
 

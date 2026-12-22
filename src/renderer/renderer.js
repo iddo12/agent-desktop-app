@@ -5788,6 +5788,7 @@ async function switchToConversation(agentPath, opts, label) {
   try {
     const result = await window.api.switchConversation(agentPath, opts);
     if (result && result.agentId) pendingKnownAgentIdByPath.set(agentPath, result.agentId);
+    if (opts && opts.newConversation && window.guardsNoteReset) window.guardsNoteReset(agentPath);
     // Tear the local view down to the same state a cold app start would be
     // in for this agent, then let selectAgent rebuild it - which re-runs
     // start-terminal, attaching to the freshly dispatched bg session (see
@@ -5971,6 +5972,7 @@ async function performSessionReset(agentPath, opts = {}) {
     // v1.141.1: the trigger is logged by main; a duplicate reset (one already ran within 90 s) comes back deduped, no new copy
     result = await window.api.switchConversation(agentPath, { newConversation: true, initialPrompt: opts.initialPrompt, trigger: opts.trigger || "unspecified" });
     if (result && result.agentId) pendingKnownAgentIdByPath.set(agentPath, result.agentId);
+    if (window.guardsNoteReset) window.guardsNoteReset(agentPath);   // the old conversation's usage is stale now
     // Same teardown the Chats panel uses: drop the cached terminal so the next
     // showTerminalFor() builds a fresh one and attaches to the new bg process.
     reloadAgentSessionView(agentPath);
