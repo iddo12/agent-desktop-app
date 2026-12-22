@@ -6015,7 +6015,7 @@ function hideRestartStatusBannerSoon(delayMs) {
 
 // v1.157.0: the model chip is a dropdown. Picking a model saves it for this agent (agent-model.json, the file
 // pinnedModelFor() reads) and then runs the normal Restart Session flow so it takes effect; the chip follows the latest turn.
-const MODEL_CHOICES = [["sonnet", "Sonnet 5.5"], ["opus", "Opus 5.5"], ["fable", "Fable 5.1"], ["haiku", "Haiku 5.5"]];
+const MODEL_CHOICES = [["sonnet", "Sonnet 5.6"], ["opus", "Opus 5.6"], ["fable", "Fable 5.2"], ["haiku", "Haiku 5.5"]];
 const EFFORT_CHOICES = [["default", "Default"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]];
 let modelMenuEl = null;
 function closeModelMenu() { if (modelMenuEl) { modelMenuEl.remove(); modelMenuEl = null; } }

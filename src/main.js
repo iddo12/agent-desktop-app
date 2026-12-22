@@ -26,7 +26,7 @@ const { readJsonFile } = require("./jsonfile");
 const https = require("https");
 const { execSync, execFileSync, execFile, spawn } = require("child_process");
 const pty = require("node-pty");
-const { updateCliAlongsideApp } = require("./oneRestartUpdate");
+const { updateCliAlongsideApp, updateCliAtStart } = require("./oneRestartUpdate");
 const { listAgents, createAgent, updateAgent, deleteAgent, setAgentPaused: setAgentPausedRaw, isAgentPaused } = require("./agents");
 // v1.110.0: every pause/resume made in the main process (Pause button, the sandbox budget guard) is announced to the window,
 // so the renderer's agent list (and the message outbox) never goes on believing an agent is running when it is paused.
@@ -206,10 +206,16 @@ function privateCliReady() {
     const readJson = (p) => JSON.parse(fs.readFileSync(p, "utf-8").replace(/^ï»¿/, ""));
     const marker = readJson(privateCliMarker());
     const pkg = readJson(privateCliPackageJson());
-    return !!(marker && marker.version && pkg && pkg.version);
+    if (!(marker && marker.version && pkg && pkg.version)) return false;
+    // v1.204.2 (QA FAIL 1): an interrupted install can leave a package.json but no launcher; ready means the launcher is really there
+    return fs.statSync(privateCliCmd()).size > 0;
   } catch (e) {
     return false;
   }
+}
+// v1.204.2: present from before npm starts until the new CLI is verified; if it is still there at the next start the install was interrupted.
+function privateCliInstallingFlag() {
+  return path.join(privateCliDir(), "agent-desktop-cli.installing");
 }
 
 // v1.121.0: where to find the programs Agent Desktop starts (Claude Code, Node, npm, git) lives in src/launchEnv.js: the person's own
@@ -709,6 +715,13 @@ async function installPrivateCli({ progress } = {}) {
   }
   ptySessions.clear();
 
+  // v1.204.2 (QA FAIL 1): npm swaps files in place, so an interruption leaves a broken CLI that privateCliReady() used to call ready.
+  // Take the marker away BEFORE npm runs (agents fall back to the other Claude Code meanwhile) and leave a flag the next start repairs from.
+  let oldMarker = null;
+  try { oldMarker = fs.readFileSync(privateCliMarker(), "utf-8"); } catch (e) {}
+  try { fs.writeFileSync(privateCliInstallingFlag(), new Date().toISOString(), "utf-8"); } catch (e) {}
+  try { fs.rmSync(privateCliMarker(), { force: true }); } catch (e) {}
+  try {
   // 2. Install @latest into the private prefix (works where a default-prefix
   //    -g install silently no-ops against the bundled copy).
   cliProg("downloading and installing the new version");
@@ -745,7 +758,21 @@ async function installPrivateCli({ progress } = {}) {
     JSON.stringify({ version, installedAt: new Date().toISOString() }, null, 2),
     "utf-8"
   );
+  try { fs.rmSync(privateCliInstallingFlag(), { force: true }); } catch (e) {}
   return version;
+  } catch (err) {
+    // a failed install that left the old CLI working (e.g. offline, npm exit 1) gets its marker back and no repair flag
+    try {
+      if (oldMarker && fs.statSync(privateCliCmd()).size > 0) {
+        const out = await runClaudeCommand(privateCliCmd(), ["--version"], { env: { ...process.env, DISABLE_AUTOUPDATER: "1" }, timeoutMs: 30 * 1000 }, 1, 0);
+        if (/\d+\.\d+\.\d+/.test(String(out))) {
+          fs.writeFileSync(privateCliMarker(), oldMarker, "utf-8");
+          fs.rmSync(privateCliInstallingFlag(), { force: true });
+        }
+      }
+    } catch (e2) { /* leave the flag: the next start repairs */ }
+    throw err;
+  }
 }
 
 ipcMain.handle("update-claude-cli", async () => {
@@ -1447,7 +1474,8 @@ if (!gotSingleInstanceLock) {
       markStartupSweepDone(false);
     }, 100000).unref();
     setTimeout(() => {
-      ensureAllAgentsBackgrounded(startupProgress)
+      startupCliUpdate() // v1.204.2: newest Claude Code BEFORE the first dispatch (never rejects)
+        .then(() => ensureAllAgentsBackgrounded(startupProgress))
         .then((result) => markStartupSweepDone(!!(result && result.measured)))
         .catch((e) => {
           logStuckWatchdog(`ensureAllAgentsBackgrounded startup error: ${e.message}`);
@@ -2548,6 +2576,9 @@ function dispatchedRecently(sessionCwd) {
 // queued/running. A forced-fresh / resume start, or an urgent one over a queued non-urgent start, goes ahead
 // (the queued one re-checks that the agent is not up yet once its slot is granted).
 function dispatchBackgroundAgent(shell, spawnEnv, sessionCwd, opts = {}) {
+  if (startupCliPromise) { // v1.204.2 (QA FAIL 2): never start a CLI while the start-up install swaps its files
+    return startupCliPromise.catch(() => {}).then(() => dispatchBackgroundAgent(shell, spawnEnv, sessionCwd, opts));
+  }
   const k = dispatchKey(sessionCwd);
   const plain = !opts.forceFresh && !opts.resumeSessionId;
   const cur = startsInFlight.get(k);
@@ -2936,7 +2967,44 @@ const ENSURE_AGENTS_ALIVE_STAGGER_MS = 2000; // don't launch every configured ag
 // v1.66.1: one sweep at a time. With starts queued behind a CPU hold a sweep can take minutes; the 15-min timer
 // must not stack a second sweep on top of it.
 let sweepRunning = false;
+// v1.204.2: on every start the private Claude Code CLI is brought up to the latest npm version before agents are dispatched.
+let startupCliUpdating = false;
+let startupCliPromise = null; // QA FAIL 2: other start paths await this
+function startupCliUpdate() {
+  const p = startupCliUpdateImpl();
+  startupCliPromise = p.finally(() => { if (startupCliPromise === p2) startupCliPromise = null; });
+  const p2 = startupCliPromise;
+  return startupCliPromise;
+}
+async function startupCliUpdateImpl() {
+  startupCliUpdating = true;
+  try {
+    return await updateCliAtStart({
+      testMode: testMode.TEST_MODE, platform: process.platform, isVersionNewer, privateReady: privateCliReady,
+      needsRepair: () => { try { return fs.existsSync(privateCliInstallingFlag()); } catch (e) { return false; } },
+      getInstalled: getInstalledClaudeCodeVersion, getLatest: getLatestClaudeCodeVersion,
+      anyLiveAgents: async () => {
+        let shell;
+        try { shell = resolveClaudeExecutable(); } catch (e) { return false; } // v1.204.3 (QA): no CLI resolves (broken install, no other Claude Code) = no live agents; repair must run
+        const spawnEnv = { ...process.env, CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: "1", ...CLAUDE_AUTOUPDATER_DISABLE_ENV };
+        const cwds = new Set(listAgents().map((a) => path.resolve(sessionCwdFor(a.path))));
+        const list = await listBackgroundAgents(shell, spawnEnv, {});
+        return list.some((a) => a.kind === "background" && a.pid && cwds.has(path.resolve(a.cwd || "")));
+      },
+      installCli: installPrivateCli, log: logStuckWatchdog,
+    });
+  } catch (e) {
+    try { logStuckWatchdog(`startup CLI update: ${e.message}`); } catch (e2) {}
+    return { attempted: false, reason: "error" };
+  } finally {
+    startupCliUpdating = false;
+  }
+}
+
 async function ensureAllAgentsBackgrounded(progress) {
+  if (startupCliUpdating) { // v1.204.2: never dispatch while the start-up CLI install is swapping files
+    return { measured: false, skipped: true };
+  }
   if (sweepRunning) {
     logStuckWatchdog("ensureAllAgentsBackgrounded: previous sweep still running - skipping this one");
     return { measured: false, skipped: true };
@@ -5517,6 +5585,10 @@ async function startTerminalSessionInner(agentPath, sessionCwd, cols, rows, know
 }
 
 ipcMain.handle("start-terminal", async (event, { agentPath, cols, rows, knownAgentId }) => {
+  if (ptySessions.has(agentPath)) {
+    return { alreadyRunning: true };
+  }
+  if (startupCliPromise) { try { await startupCliPromise; } catch (e) {} } // v1.204.2 (QA FAIL 2)
   if (ptySessions.has(agentPath)) {
     return { alreadyRunning: true };
   }
