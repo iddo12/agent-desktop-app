@@ -160,13 +160,15 @@ contextBridge.exposeInMainWorld("api", {
     consent: (featureId) => ipcRenderer.invoke("config-consent", { featureId }),
     agentInstructions: (featureId) => ipcRenderer.invoke("config-agent-instructions", featureId === undefined ? undefined : { featureId }),
   },
-  bugReport: { // v1.123.0 "Report a problem" (src/bugReportMain.js). Nothing here can send anything anywhere; the files are written where the person chooses.
+  bugReport: { // v1.123.0 "Report a problem" (src/bugReportMain.js). Files are written where the person chooses; v1.169.0 send() uploads the written report only after the consent screen, and main holds the address and the bytes.
     info: () => ipcRenderer.invoke("bug-report-info"),
     pickFolder: () => ipcRenderer.invoke("bug-report-pick-folder"),
     pickScreenshot: (clear) => ipcRenderer.invoke("bug-report-pick-screenshot", clear ? { clear: true } : {}),
     preview: (form) => ipcRenderer.invoke("bug-report-preview", form),
     create: (form) => ipcRenderer.invoke("bug-report-create", form),
     openFolder: () => ipcRenderer.invoke("bug-report-open-folder", {}),
+    sendInfo: (token) => ipcRenderer.invoke("bug-report-send-info", { token }),   // v1.169.0: only when Setup has reportIntakeUrl
+    send: (token) => ipcRenderer.invoke("bug-report-send", { token, confirm: true }),
   },
   knownProblems: { // v1.165.0 Known problems (src/knownProblemsMain.js): only catalog ids go out; the fix address is chosen in main.
     current: () => ipcRenderer.invoke("known-problems-current", {}),

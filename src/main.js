@@ -480,6 +480,8 @@ try {
   require("./bugReportMain").register({
     ipcMain, dialog, shell, getMainWindow: () => mainWindow, userDataDir: app.getPath("userData"), appVersion: app.getVersion(),
     reportProblem: (sig) => reportKnownProblem(sig),
+    intakeUrl: () => { try { return appConfigBr.get("reportIntakeUrl"); } catch (e) { return null; } },   // v1.169.0 optional Send to LensVid
+    httpPost: (url, init) => globalThis.fetch(url, init),   // v1.169.0: used only by bug-report-send, after the consent screen
     desktopDir: () => { try { return app.getPath("desktop"); } catch (e) { return app.getPath("home"); } },
     listAgents: () => listAgents({ noAvatar: true }),
     terminalTail: (agentPath) => String(dialogTails.get(agentPath) || ""),
@@ -4569,8 +4571,8 @@ let keepGoingAttach = null;
 try {
   keepGoingAttach = require("./keepGoingAttach").create({
     log: (line) => logStuckWatchdog(line),
-    fleet: () => { const s = keepGoing && keepGoing.getSettings(); return !!(s && s.relentless && s.relentless.fleet); },
-    relentlessAgents: () => { const s = keepGoing && keepGoing.getSettings(); return (s && s.relentless && s.relentless.agents) || []; },
+    fleet: () => { const s = keepGoing && keepGoing.relentlessState(); return !!(s && s.fleet); }, // 2026-12-20 (A1): no snapshots, no owner-record reads
+    relentlessAgents: () => { const s = keepGoing && keepGoing.relentlessState(); return (s && s.agents) || []; },
     listed: () => listAgents().map((a) => a.path),
     attachedSet: () => new Set(ptySessions.keys()),
     // v1.141.1: an agent in the middle of (or just after) a reset counts as spawning - keepgoing-attach attaching to the OLD copy
