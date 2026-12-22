@@ -480,6 +480,8 @@ try {
   require("./bugReportMain").register({
     ipcMain, dialog, shell, getMainWindow: () => mainWindow, userDataDir: app.getPath("userData"), appVersion: app.getVersion(),
     reportProblem: (sig) => reportKnownProblem(sig),
+    intakeUrl: () => { try { return appConfigBr.get("reportIntakeUrl"); } catch (e) { return null; } },   // v1.169.0 optional Send to LensVid
+    httpPost: (url, init) => globalThis.fetch(url, init),   // v1.169.0: used only by bug-report-send, after the consent screen
     desktopDir: () => { try { return app.getPath("desktop"); } catch (e) { return app.getPath("home"); } },
     listAgents: () => listAgents({ noAvatar: true }),
     terminalTail: (agentPath) => String(dialogTails.get(agentPath) || ""),

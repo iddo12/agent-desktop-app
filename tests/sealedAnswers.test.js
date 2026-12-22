@@ -295,7 +295,7 @@ pyCase("1.194.4 LOW-5: add --also-to uses the shared normaliser (clean + dedupe,
   const ws = path.join(m.dir, "ws");
   for (const n of ["SEO", "A", "B", "C", "D", "Software Engineering"]) { fs.mkdirSync(path.join(ws, n, ".claude-session"), { recursive: true }); fs.writeFileSync(path.join(ws, n, "CLAUDE.md"), "test"); }
   const r = py(["add", "--agent", "Software Engineering", "--question", "low5 check?", "--also-to", "SEO,S­EO,A,B,C,D,software engineering"], Object.assign({}, env, { PUBDIR: "", WS_WORKSPACE_ROOT: ws }));
-  assert.strictEqual(r.status, 0, r.stderr); const id = r.stdout.trim().split(/\s+/).pop();
+  assert.strictEqual(r.status, 0, r.stderr); const id = r.stdout.match(/\d{8}-\d{6}-[0-9a-f]{4}/)[0]; // add prints the XX-XX card name too
   const d = JSON.parse(fs.readFileSync(path.join(m.q, id + ".json"), "utf8")); assert.deepStrictEqual(d.also_to, ["SEO", "A", "B", "C", "D"]);
 });
 pyCase("unknown / malformed id",(m, env) => { assert.strictEqual(py(["verify", "20261101-000000-0000"], env).status, 2); assert.strictEqual(py(["verify", "../../x"], env).status, 2); });

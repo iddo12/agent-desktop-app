@@ -85,6 +85,7 @@ const KEYS = {
   exchangeOutboxName: { kind: "text", segment: true, label: "Mailbox sub-folder for notes FROM you", derive: () => "from_me" },
   leadRole: { kind: "text", label: "Role name of the agent that talks to the other side (for example COO)", derive: () => null },
   ownerName: { kind: "text", label: "Your name", derive: () => null },
+  reportIntakeUrl: { kind: "text", label: "Problem reports: address that receives reports you choose to send (https://.../v1/report). Empty = no Send button", derive: () => null },
   hiddenAgents: { kind: "text", max: 2000, label: "Agents hidden from the sidebar, pickers and fleet views (folder names, separated by ;). They keep running.", derive: () => null },   // v1.140.0 (src/hiddenAgents.js)
   partnerName: { kind: "text", label: "Partner's name (for the fleet and shared calendar)", derive: () => null },
   memoryStatsFile: { kind: "file", label: "Memory statistics file (memory_stats.json)", derive: () => null },

@@ -1,19 +1,20 @@
 "use strict";
-// Main-process side of "Report a problem" (v1.123.0). Six IPC handlers, ALL main-window only (same sender check as src/setupMain.js,
+// Main-process side of "Report a problem" (v1.123.0). Eight IPC handlers (two added in v1.169.0 for the optional Send), ALL main-window only (same sender check as src/setupMain.js,
 // plus the frame must be the window's main frame). The renderer never sends a path: the screenshot and the destination folder come from
 // the file dialogs here (the folder defaults to the Desktop, resolved here), the terminal from an agent id that must match the current agent
-// list. Nothing is uploaded. The collecting/scrubbing/writing itself is src/bugReport.js (pure).
+// list. Nothing is uploaded unless the person presses Send on the consent screen (v1.169.0, src/reportSend.js), and only when Setup has a reportIntakeUrl. The collecting/scrubbing/writing itself is src/bugReport.js (pure).
 
 const os = require("os");
 const path = require("path");
 const br = require("./bugReport");
+const rs = require("./reportSend");   // v1.169.0 optional "Send to LensVid" (off unless reportIntakeUrl is set)
 
 const bad = (error) => ({ ok: false, error });
 const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
 
 function register(deps) {
   const { ipcMain, dialog, shell, getMainWindow } = deps;
-  const state = { shot: null, bundle: null, bundleKey: null, previewId: 0, lastDir: null, destDir: null, term: null };
+  const state = { shot: null, bundle: null, bundleKey: null, previewId: 0, lastDir: null, destDir: null, term: null, sendable: null, sendSeq: 0 };
 
   function fromMainWindow(event) {
     try {
@@ -31,6 +32,9 @@ function register(deps) {
   const aliasesOf = (list) => { const out = []; list.slice().sort((x, y) => x.id.localeCompare(y.id)).forEach((a, i) => { out.push([a.id, "agent-" + (i + 1)]); if (a.name !== a.id) out.push([a.name, "agent-" + (i + 1)]); }); return out; };
   const aliasOf = (list, id) => { const p = aliasesOf(list).find((x) => x[0] === id); return p ? p[1] : "agent"; };
   const destNow = () => state.destDir || deps.desktopDir();
+  const intakeUrl = () => { try { return typeof deps.intakeUrl === "function" ? deps.intakeUrl() : null; } catch (e) { return null; } };
+  // v1.169.0: the report just written may be offered for sending, once. Only the exact bytes written are kept for that.
+  const offer = (bundle) => { state.sendable = { files: bundle.files.map((f) => ({ name: f.name, data: f.data })), token: ++state.sendSeq, sent: false }; return state.sendable.token; };
 
   // terminal text: from the preview the person saw (state.term) when fromPreview, never a fresh read at create time
   async function makeEnv(a, inc, list) {
@@ -73,10 +77,10 @@ function register(deps) {
   }
 
   handle("bug-report-info", async () => {
-    state.destDir = null; state.term = null; state.shot = null; state.bundle = null; state.bundleKey = null;   // each time the dialog opens: nothing carries over
+    state.destDir = null; state.term = null; state.shot = null; state.bundle = null; state.bundleKey = null; state.sendable = null;   // each time the dialog opens: nothing carries over
     return {
       ok: true, defaultDir: deps.desktopDir(), version: deps.appVersion,
-      agents: agentList().map((x) => ({ id: x.id, name: x.name })), items: br.ITEMS.map((i) => ({ id: i.id, always: i.always, files: i.files })),
+      canSend: !!rs.endpointOf(intakeUrl()), agents: agentList().map((x) => ({ id: x.id, name: x.name })), items: br.ITEMS.map((i) => ({ id: i.id, always: i.always, files: i.files })),
     };
   });
 
@@ -127,18 +131,39 @@ function register(deps) {
         const own = path.join(deps.userDataDir, "bug-reports");
         (deps.fs || require("fs")).mkdirSync(own, { recursive: true });
         const w2 = br.write(bundle, own, { fs: deps.fs });
-        if (w2.ok) { state.lastDir = w2.dir; try { if (deps.reportProblem) deps.reportProblem({ source: "write", code: "EPERM", protectedFolder: true }); } catch (e) { /* v1.165.0 banner is optional */ } return { ok: true, dir: w2.dir, zip: w2.zip, files: w2.files, fellBack: true, reason: "desktop-blocked" }; }
+        if (w2.ok) { state.lastDir = w2.dir; const sendToken = offer(bundle); try { if (deps.reportProblem) deps.reportProblem({ source: "write", code: "EPERM", protectedFolder: true }); } catch (e) { /* v1.165.0 banner is optional */ } return { ok: true, dir: w2.dir, zip: w2.zip, files: w2.files, fellBack: true, reason: "desktop-blocked", sendToken }; }
       } catch (e) { /* fall through to the original error */ }
     }
     if (!w.ok) return w.error === "cannot-write" ? { ok: false, error: "cannot-write", hint: w.hint || (state.destDir ? "blocked-by-windows" : undefined) } : w;   // an explicitly picked folder never falls back silently
     state.lastDir = w.dir;
-    return { ok: true, dir: w.dir, zip: w.zip, files: w.files };
+    const sendToken = offer(bundle);
+    return { ok: true, dir: w.dir, zip: w.zip, files: w.files, sendToken };
   });
 
   handle("bug-report-open-folder", async () => {
     if (!state.lastDir) return bad("invalid-arguments");
     try { shell.showItemInFolder(state.lastDir); } catch (e) { return bad("internal"); }
     return { ok: true };
+  });
+  // v1.169.0 consent screen: every file that would be sent, with sizes, plus the screenshot itself, and the host it goes to.
+  handle("bug-report-send-info", async (a) => {
+    const url = rs.endpointOf(intakeUrl());
+    if (!url) return bad("not-configured");
+    const s = state.sendable;
+    if (!s || a.token !== s.token) return bad("nothing-to-send");
+    if (s.sent) return bad("already-sent");
+    return { ok: true, host: new URL(url).host, files: rs.consentOf(s.files), total: s.files.reduce((n, f) => n + f.data.length, 0) };
+  });
+
+  // v1.169.0 one click = one report: marked sent before the request goes out, so a second click (or a failure) never sends again.
+  handle("bug-report-send", async (a) => {
+    const url = rs.endpointOf(intakeUrl());
+    if (!url) return bad("not-configured");
+    const s = state.sendable;
+    if (a.confirm !== true || !s || a.token !== s.token) return bad("nothing-to-send");
+    if (s.sent) return bad("already-sent");
+    s.sent = true;
+    return rs.send({ endpoint: url, files: s.files, installId: rs.installId(deps.userDataDir, deps.fs), appVersion: deps.appVersion, post: deps.httpPost });   // the one network call, handed in by main.js
   });
   return { state };
 }

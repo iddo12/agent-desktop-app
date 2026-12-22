@@ -175,9 +175,13 @@ t("destination: no '..', must exist and be a folder, no UNC, no device path", ()
 t("no network: bugReport.js, bugReportMain.js and appLogRing.js never load http/https/net/tls/dgram/dns/child_process/electron or call fetch/XHR/WebSocket", () => {
   for (const f of ["bugReport.js", "bugReportMain.js", "appLogRing.js"]) {
     const s = strip(rd(f));
-    for (const m of s.match(/require\(\s*["'][^"']+["']\s*\)/g) || []) assert.ok(/^require\(\s*["'](?:fs|path|os|zlib|util|\.\/bugReport|\.\/appLogRing)["']\s*\)$/.test(m), f + ": " + m);
+    for (const m of s.match(/require\(\s*["'][^"']+["']\s*\)/g) || []) assert.ok(/^require\(\s*["'](?:fs|path|os|zlib|util|\.\/bugReport|\.\/appLogRing|\.\/reportSend)["']\s*\)$/.test(m), f + ": " + m);
     assert.ok(!/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b|\bimport\s*\(|\bhttps?\b\s*\.|net\.connect|child_process/.test(s), f);
   }
+  // v1.169.0: reportSend.js may only use the httpPost main.js hands in (opts.post), never a network module or a global fetch of its own
+  const rsrc = strip(rd("reportSend.js"));
+  for (const m of rsrc.match(/require\(\s*["'][^"']+["']\s*\)/g) || []) assert.ok(/^require\(\s*["'](?:fs|path|crypto|\.\/bugReport)["']\s*\)$/.test(m), "reportSend.js: " + m);
+  assert.ok(!/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b|\bimport\s*\(|\bhttps?\b\s*\.|net\.connect|child_process|globalThis/.test(rsrc), "reportSend.js");
 });
 t("main.js hands the module only what it needs: bug-report channels exist, nothing sends the report anywhere", () => {
   const m = rd("bugReportMain.js");

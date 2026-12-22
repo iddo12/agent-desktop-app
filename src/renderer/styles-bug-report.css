@@ -26,3 +26,7 @@
 #bugreport-dialog .br-msg { min-height: 20px; margin-top: 8px; }
 #bugreport-dialog .br-bad { color: #7e1f1b; }
 #bugreport-dialog :focus-visible { outline: 3px solid #2f6fc0; outline-offset: 2px; }
+/* v1.169.0 Send consent screen */
+#bugreport-dialog .br-sendlist { margin: 8px 0; padding-inline-start: 18px; }
+#bugreport-dialog .br-sendlist li { margin: 4px 0; overflow-wrap: anywhere; }
+#bugreport-dialog .br-sendshot { display: block; max-width: 100%; max-height: 260px; margin-top: 6px; border: 1px solid #8884; border-radius: 4px; }
