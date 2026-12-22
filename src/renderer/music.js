@@ -23,7 +23,7 @@
   view.append(headHost, split);
   document.getElementById("main-panel").appendChild(view);
 
-  const S = { items: null, shown: null, reason: "", loading: false, openId: null, tab: "library", f: { q: "", favOnly: false, minRating: 0, sort: "file" }, playUrl: null, playId: null, msg: "" };
+  const S = { items: null, shown: null, reason: "", loading: false, openId: null, tab: "library", f: { q: "", favOnly: false, minRating: 0, sort: "file" }, playUrl: null, playId: null, msg: "", fresh: false, resume: null, draft: {} };
   let open = false, navEl = null, qTimer = null, playToken = 0;
 
   function dropAudio() { playToken++; if (S.playUrl) { try { URL.revokeObjectURL(S.playUrl); } catch (e) { /* ignore */ } } S.playUrl = null; S.playId = null; }
@@ -33,23 +33,28 @@
     api.audio(id).then((r) => {
       if (token !== playToken || !open) return;
       if (!r || !r.ok) { S.msg = "This track has no playable audio file (" + ((r && r.reason) || "unknown") + ")."; paintPanel(); return; }
-      S.playUrl = URL.createObjectURL(new Blob([r.data], { type: r.mime })); S.msg = ""; if (after) after(); else paintPanel();
+      S.playUrl = URL.createObjectURL(new Blob([r.data], { type: r.mime })); S.msg = ""; S.fresh = true; S.resume = null; if (after) after(); else paintPanel();
     }).catch(() => { if (token === playToken) { S.msg = "Audio could not be loaded."; paintPanel(); } });
   }
   function audioNode(id, autoplay) {
     const box = el("div");
-    if (S.playId === id && S.playUrl) { const a = el("audio", "mu-audio"); a.controls = true; a.src = S.playUrl; if (autoplay) a.autoplay = true; box.appendChild(a); }
+    if (S.playId === id && S.playUrl) { const a = el("audio", "mu-audio"); a.controls = true; a.src = S.playUrl; box.appendChild(a);
+      // autoplay only right after the user pressed Play; a later redraw (star, heart, note) keeps position and paused state instead
+      if (S.fresh) { S.fresh = false; a.autoplay = true; }
+      else if (S.resume && S.resume.id === id) { const rs = S.resume; S.resume = null; a.addEventListener("loadedmetadata", () => { try { a.currentTime = rs.t; } catch (e) { /* ignore */ } if (!rs.paused) { const p = a.play(); if (p && p.catch) p.catch(() => {}); } }); } }
     else { box.appendChild(btn("Play", "mu-btn", () => loadAudio(id, () => { paintPanel(); if (S.tab === "rating") paintBody(); }))); if (S.playId === id && S.msg) box.appendChild(el("div", "mu-sub", S.msg)); }
     return box;
   }
   function stars(e) {
     const w = el("span", "mu-stars");
-    for (let i = 1; i <= 5; i++) { const s = el("button", "mu-star" + (i <= e.rating ? " mu-lit" : ""), "★"); s.type = "button"; s.setAttribute("aria-label", i + " stars"); s.addEventListener("click", (ev) => { ev.stopPropagation(); setField(e, { rating: e.rating === i ? 0 : i }); }); w.appendChild(s); }
+    for (let i = 1; i <= 5; i++) { const s = el("button", "mu-star" + (i <= e.rating ? " mu-lit" : ""), "★"); s.type = "button"; s.setAttribute("aria-label", i + " stars"); s.addEventListener("click", (ev) => { ev.stopPropagation(); const p = { rating: e.rating === i ? 0 : i }; if (S.tab === "rating" && S.draft[e.id] !== undefined) p.note = S.draft[e.id]; setField(e, p); }); w.appendChild(s); }
     return w;
   }
+  function snapAudio() { const a = document.querySelector("#music-view audio"); S.resume = a && S.playId ? { id: S.playId, t: a.currentTime || 0, paused: a.paused } : null; }
   function setField(e, patch) {
     api.set(e.id, patch).then((r) => {
-      if (r && r.ok) { if (patch.rating !== undefined) e.rating = patch.rating; if (patch.favorite !== undefined) e.favorite = patch.favorite; if (patch.note !== undefined) e.note = patch.note; S.msg = ""; }
+      snapAudio();
+      if (r && r.ok) { if (patch.rating !== undefined) e.rating = patch.rating; if (patch.favorite !== undefined) e.favorite = patch.favorite; if (patch.note !== undefined) { e.note = patch.note; delete S.draft[e.id]; } S.msg = ""; }
       else window.alert("Could not save (" + ((r && r.reason) || "unknown") + ").");
       render();
     }).catch(() => window.alert("Could not save."));
@@ -110,7 +115,7 @@
     c.append(el("b", "", e.title), el("p", "mu-sub", todo.length + " left to rate. " + [e.kind, e.bpm ? e.bpm + " BPM" : ""].filter(Boolean).join(" · ")));
     if (e.prompt) c.appendChild(el("p", "", e.prompt));
     c.appendChild(audioNode(e.id, true)); c.appendChild(stars(e));
-    const note = el("textarea", "mu-note"); note.placeholder = "Optional note"; note.value = e.note; note.setAttribute("aria-label", "Note"); c.appendChild(note);
+    const note = el("textarea", "mu-note"); note.placeholder = "Optional note"; note.value = S.draft[e.id] !== undefined ? S.draft[e.id] : e.note; note.setAttribute("aria-label", "Note"); note.addEventListener("input", () => { S.draft[e.id] = note.value; }); c.appendChild(note);
     const row = el("div"); row.append(btn("Save note", "mu-btn", () => setField(e, { note: note.value })), btn("Skip", "mu-btn", () => { S.items.push(S.items.splice(S.items.indexOf(e), 1)[0]); dropAudio(); render(); }));
     c.appendChild(row); bodyHost.appendChild(c);
   }
@@ -128,7 +133,7 @@
     const msg = el("div", "mu-sub");
     panelHost.appendChild(btn("Copy dispute pack", "mu-btn", () => {
       api.dispute(e.id).then((r) => { if (!r || !r.ok) { msg.textContent = "Could not build the pack (" + ((r && r.reason) || "unknown") + ")."; return; }
-        return navigator.clipboard.writeText(r.text).then(() => { msg.textContent = "Copied: licence, proof file and generation log row."; }, () => { msg.textContent = "The clipboard refused the text."; }); }).catch(() => { msg.textContent = "Could not build the pack."; });
+        return navigator.clipboard.writeText(r.text).then(() => { msg.textContent = e.hasProof ? "Copied: licence, proof file and generation log row." : "Copied: licence and generation log row (no proof file on record)."; }, () => { msg.textContent = "The clipboard refused the text."; }); }).catch(() => { msg.textContent = "Could not build the pack."; });
     }));
     panelHost.append(msg, el("div", "mu-sub", S.playId === e.id ? S.msg : "")); panelHost.classList.remove("hidden");
   }
@@ -154,7 +159,7 @@
     if (!open) return; open = false; clearTimeout(qTimer); dropAudio();
     document.removeEventListener("keydown", onDocKey);
     document.body.classList.remove("music-open"); view.classList.add("hidden"); if (navEl) navEl.classList.remove("active");
-    S.items = null; S.shown = null; S.openId = null; S.reason = ""; S.msg = "";
+    S.items = null; S.shown = null; S.openId = null; S.reason = ""; S.msg = ""; S.draft = {}; S.resume = null; S.fresh = false;
     headHost.textContent = ""; tabHost.textContent = ""; filterHost.textContent = ""; bodyHost.textContent = ""; panelHost.textContent = "";
   }
   window.musicView = { toggle(nav) { if (nav) navEl = nav; open ? close() : openView(); }, close };
