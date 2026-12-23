@@ -105,12 +105,15 @@ function create(deps) {
     return { best, byAgent };
   }
   // The attached agents and the facts about each. mailName = the sub-folder of the mail dir (the agent's folder name).
-  function gather(nowMs, cfgW) {
+  // Async only to yield between agents: one agent's facts can cost hundreds of ms of cold file stats, and all of them in one
+  // block froze the window for seconds (stall-watch 2026-12-23).
+  async function gather(nowMs, cfgW) {
     const mailDir = d.mailDir && d.mailDir();
     const agents = {}, byName = {}, recent = [];
     if (!mailDir) return { agents, byName, recent };
     for (const a of (d.agents ? d.agents() : [])) {
       const name = a.name; if (!name) continue;
+      await new Promise((r) => setImmediate(r));
       const markers = readMarkers(path.join(mailDir, name), nowMs, WW.DEFAULTS.markerMaxAgeMs);
       for (const m of markers) recent.push({ from: m.from, to: name, ts: m.ts });
       let f = {}; try { f = d.facts(a) || {}; } catch (e) { f = { working: true }; }   // unreadable facts = treat as busy
@@ -147,7 +150,7 @@ function create(deps) {
       loadMem();
       const t = now(), cfgW = wwConfig(), dry = settings().dryRun === true;
       if (d.testBlocked && d.testBlocked()) return { skipped: "test-mode" };
-      const g = gather(t, cfgW);
+      const g = await gather(t, cfgW);
       baselineNew(g.agents);
       let throttle = "unknown"; try { throttle = String((d.throttle && d.throttle()) || "unknown").toLowerCase(); } catch (e) { /* unknown holds */ }
       const lp = ledgerProgress();
