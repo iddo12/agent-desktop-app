@@ -2,7 +2,7 @@
 NOT LIVE (branch sec/turn-gate; needs QA Verifier, Iddo's merge yes and a full restart). Off by default.
 - Why: every load-governor wait is time-bounded and then released, so under a full cap everything got through anyway
 - New src/turnGate.js: non-exempt starts, keep-going nudges, hand-offs and wake requests are held until a slot is free (30 min ceiling), first come first served, one release per 5 s; the owner's own actions and dictation pass
-- A held wake is answered "queued" at once, saved encrypted to <userData>\gate-queue.bin (at most 20), checked again and delivered later (dropped after 24 h); log: <userData>\gate.log
+- A held wake is answered "queued" at once, saved encrypted to <userData>\gate-queue.bin (at most 20), checked again and delivered later (dropped after 24 h); log: <userData>\gate.log. Only the agent's name is saved: after a restart a held wake arrives as a fixed note without its original text.
 - Start limiter: an exempt agent no longer waits behind a held one
 - Not covered: agent-to-agent messages and cron wakes inside Claude Code do not pass through Agent Desktop
 - New settings governorGateHard, governorAlwaysAllow, governorMaxRotating (SETUP.md regenerated). Test tests/turnGate.test.js

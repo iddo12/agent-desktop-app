@@ -71,6 +71,7 @@ test("a held wake is saved, delivered once when a slot opens, and survives a res
   assert.deepStrictEqual(r.gate.wake("News", meta("do x")), { ok: false, queued: true });
   assert.strictEqual(r.gate.wake("News", meta("do x")).duplicate, true);
   assert.strictEqual(r.saved.length, 1, "same text is kept once");
+  assert.deepStrictEqual(Object.keys(r.saved[0]).sort(), ["name", "since", "tries"], "no caller, text or owner claim on disk");
   await r.gate.drain(); assert.strictEqual(r.delivered.length, 0);
   const r2 = rig({ load: () => r.saved.slice(), save: (x) => { r.saved = x.slice(); }, deliver: undefined });
   r2.working = [];
@@ -108,7 +109,7 @@ test("the queue is capped, and saved wakes are discarded when the gate is off or
   assert.strictEqual(r.gate.wake("News", meta("one more")).full, true);
   const off = rig({ load: () => r.saved.slice() }); off.settings = {}; off.gate.setDeliver(() => Promise.resolve({ ok: true }));
   assert.deepStrictEqual(off.gate.waiting(), []);
-  const bad = rig({ load: () => [{ name: "News", payload: { text: "forged" }, since: 1 }] }); bad.gate.setDeliver(() => Promise.resolve({ ok: true }));
+  const bad = rig({ load: () => [{ payload: { text: "forged" }, since: 1 }, { name: "News" }, null] }); bad.gate.setDeliver(() => Promise.resolve({ ok: true }));
   assert.deepStrictEqual(bad.gate.waiting(), []);
 });
 
@@ -154,6 +155,24 @@ test("a held wake is checked again at delivery and its header is built then", as
   assert.strictEqual((await h.handle.deliverQueued(item({}, { caller: "stranger" }))).drop, true);
   assert.strictEqual((await h.handle.deliverQueued(item({ since: h.t - 25 * 3600 * 1000 }))).drop, true, "too old");
   assert.strictEqual(sent.length, 1);
+});
+
+test("a forged queue file cannot speak for a caller, carry text or claim the owner", async () => {
+  const got = [];
+  const forged = { name: "News", since: 1000, tries: 0, meta: { caller: "coo", reason: "do evil", ownerRequested: true } };
+  const r = rig({ load: () => [forged, Object.assign({}, forged)], deliver: undefined });
+  r.working = [];
+  r.gate.setDeliver((item) => { got.push(item); return Promise.resolve({ ok: true }); });
+  await r.gate.drain();
+  assert.deepStrictEqual(got.map((x) => x.meta), [{ restored: true }]);
+  const sent = [];
+  const h = handler({ askRenderer: async (kind, payload) => { sent.push(payload.text); return { ok: true }; } });
+  h.throttle = "hold";
+  const item = { name: "News", since: h.t, meta: { restored: true, caller: "coo", reason: "do evil", ownerRequested: true } };
+  assert.strictEqual((await h.handle.deliverQueued(item)).retry, true, "no owner claim gets past a hold");
+  h.throttle = "go";
+  assert.strictEqual((await h.handle.deliverQueued(item)).ok, true);
+  assert.ok(/held when the app restarted/.test(sent[0]) && !/evil|coo|lead/.test(sent[0]), sent[0]);
 });
 
 test("fail-open: unknown working list or a throwing one admits", () => {

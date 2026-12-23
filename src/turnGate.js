@@ -41,9 +41,12 @@ function create(deps) {
                               // notBefore / blocked: a delivery that is not possible yet; it blocks nobody while it waits
   let lastReleaseAt = -Infinity, timer = null, delivering = false, stopped = false;
 
-  const clean = (i) => (i && typeof i.name === "string" && i.name && i.meta && typeof i.meta.caller === "string" && typeof i.meta.reason === "string" && typeof i.meta.ownerRequested === "boolean" && Number.isFinite(i.since)
-    ? { name: i.name, meta: { caller: i.meta.caller, reason: i.meta.reason, ownerRequested: i.meta.ownerRequested }, since: i.since, tries: Number.isInteger(i.tries) && i.tries > 0 ? i.tries : 0 } : null);
-  const persist = () => { try { if (d.save) d.save(held.map(clean).filter(Boolean)); } catch (e) { log("cannot save the queue (" + e.message + ")"); } };
+  // The file is NOT trusted (any process of the same user can write it, encrypted or not), so it holds no caller, text or
+  // owner claim: a restored item only says "a wake for this agent was being held".
+  const stored = (i) => ({ name: i.name, since: i.since, tries: i.tries });
+  const revive = (i) => (i && typeof i.name === "string" && i.name && Number.isFinite(i.since)
+    ? { name: i.name, meta: { restored: true }, since: i.since, tries: Number.isInteger(i.tries) && i.tries > 0 ? i.tries : 0 } : null);
+  const persist = () => { try { if (d.save) d.save(held.map(stored)); } catch (e) { log("cannot save the queue (" + e.message + ")"); } };
 
   function S() {
     let raw = null;
@@ -60,7 +63,8 @@ function create(deps) {
     try {
     const x = d.load ? d.load() : [];
     if (Array.isArray(x) && x.length) {
-      if (S().hard) held = x.map(clean).filter(Boolean).slice(0, DEFAULTS.maxQueued);
+      const seen = new Set();
+      if (S().hard) held = x.map(revive).filter((i) => i && !seen.has(norm(i.name)) && seen.add(norm(i.name))).slice(0, DEFAULTS.maxQueued);
       if (held.length < x.length) { log("discarded " + (x.length - held.length) + " saved wake(s)"); persist(); }
     }
   } catch (e) { log("cannot read the saved queue (" + e.message + ")"); }
