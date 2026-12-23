@@ -600,6 +600,7 @@ const loadGovernor = (() => {
   }
 })();
 app.on("before-quit", () => { try { if (loadGovernor) loadGovernor.stop(); } catch (e) { /* quitting */ } });
+app.on("will-quit", () => { try { if (keepGoing) keepGoing.stop(); } catch (e) { /* quitting */ } });
 // the renderer's auto-handoff asks before it starts a flow (a flow makes an agent work); fail-open on any problem
 ipcMain.handle("governor-admit", (event, { kind, agentPath } = {}) => {
   try {
@@ -1464,7 +1465,7 @@ if (!gotSingleInstanceLock) {
     }, STUCK_CHECK_INTERVAL_MS);
     setInterval(() => {
       checkForHaltedTurns().catch((e) => logStuckWatchdog(`checkForHaltedTurns error: ${e.message}`));
-      try { if (keepGoing) keepGoing.tick(); } catch (e) { logStuckWatchdog(`keepgoing tick error: ${e.message}`); }
+      if (keepGoing) keepGoing.tickYielding().catch((e) => logStuckWatchdog(`keepgoing tick error: ${e.message}`));
       try { if (keepGoingAttach) keepGoingAttach.tick().catch((e) => logStuckWatchdog(`keepgoing-attach error: ${e.message}`)); } catch (e) { logStuckWatchdog(`keepgoing-attach error: ${e.message}`); }
     }, STUCK_CHECK_INTERVAL_MS);
     setInterval(() => {
@@ -4510,6 +4511,8 @@ try {
       for (const p of kgTestPaths()) if (!out.includes(p)) out.push(p);
       return out.filter((p) => !foreignOwnerNow(sessionCwdPath(p), undefined, 1500)); // v1.190.0; no mkdir: this runs for every agent every 30 s
     },
+    yield: () => yieldToUi(), // declared further down: looked up when called
+    stillAttached: (p) => { const s = ptySessions.get(p); return (!!s && !s.starting && !!s.proc) || kgTestPaths().includes(p); },
     // M5: stat-only signature (the glue reads the tail only when it changed)
     sig: (agentPath) => { const nt = require("./archive").newestTranscript(sessionCwdPath(agentPath)); return nt ? nt.mtimeMs + ":" + nt.size : null; },
     handoffActive: (agentPath) => { const at = kgHandoffActive.get(norm_kg(agentPath)); return !!at && Date.now() - at < 50 * 60 * 1000; },
