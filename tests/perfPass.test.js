@@ -193,7 +193,11 @@ const { spawnSync } = require("child_process");
   assert.ok(fnPath, "sessionCwdPath is a pure path join");
   assert.ok(/function sessionCwdFor\(agentPath\) \{\n  const dir = sessionCwdPath\(agentPath\);\n  fs\.mkdirSync\(dir, \{ recursive: true \}\);/.test(src), "sessionCwdFor still creates the folder");
   for (const ch of ["get-context-usage", "get-session-activity", "get-agent-overview"]) {
-    const line = src.split("\n").find((l) => l.includes(`ipcMain.handle("${ch}"`));
+    // v1.210.2: a handler may span several lines (it warms the transcript first), so look at the whole statement.
+    const from = src.indexOf(`ipcMain.handle("${ch}"`);
+    const rest = from < 0 ? "" : src.slice(from);
+    const first = rest.split("\n")[0];
+    const line = first.endsWith("{") ? rest.slice(0, rest.indexOf("\n});")) : first;
     assert.ok(line && line.includes("sessionCwdPath") && !line.includes("sessionCwdFor"), ch + " uses sessionCwdPath");
   }
   for (const spawnUse of ["findOrDispatchBackgroundAgent(shell, spawnEnv, sessionCwdFor(", "startTerminalSession(agentPath, sessionCwdFor(agentPath)", "markFoldersTrusted([sessionCwdFor("]) {

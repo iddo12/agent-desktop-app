@@ -250,6 +250,8 @@ function getAgentOverview(agents, sessionCwdFor, dialogOpenFor) {
 }
 
 async function getAgentOverviewYielding(agents, sessionCwdFor, dialogOpenFor) {
+  // read every agent's transcript stats with async calls first, so the per-agent steps below find them cached
+  try { const { warmStats } = require("./archive"); for (const a of agents) await warmStats(sessionCwdFor(a.path)); } catch (e) { /* the steps read them */ }
   const steps = overviewSteps(agents, sessionCwdFor, dialogOpenFor);
   let s = steps.next();
   while (!s.done) { await new Promise((r) => setImmediate(r)); s = steps.next(); }

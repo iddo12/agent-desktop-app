@@ -2210,12 +2210,15 @@ async function rebuildChatView(agentPath, opts = {}) {
   if (!session) return;
   const tRebuild = performance.now();
   const [allBlocksRaw, activity] = await Promise.all([
-    window.api.getLiveTranscript(agentPath, !!session.lastAllBlocks), // v1.68.0: unchanged transcript -> no copy over IPC
+    // v1.68.0: unchanged transcript -> no copy over IPC. v1.210.2: kept the moment the reply arrives (main answers in the order it
+    // read), so a rebuild that finishes late cannot put an older transcript back.
+    window.api.getLiveTranscript(agentPath, !!session.lastAllBlocks).then((r) => {
+      if (!(r && r.unchanged && !Array.isArray(r))) session.lastAllBlocks = Array.isArray(r) ? r : null;
+      return r;
+    }),
     window.api.getSessionActivity(agentPath).catch(() => null),
   ]);
-  let allBlocks = allBlocksRaw;
-  if (allBlocks && allBlocks.unchanged && !Array.isArray(allBlocks)) allBlocks = session.lastAllBlocks;
-  else session.lastAllBlocks = Array.isArray(allBlocks) ? allBlocks : null;
+  const allBlocks = allBlocksRaw && !Array.isArray(allBlocksRaw) && !allBlocksRaw.unchanged ? allBlocksRaw : session.lastAllBlocks;
   if (agentPath !== activeAgentPath || terminals.get(agentPath) !== session) return; // stale by the time the IPC round-trip finished
   // v1.65.0: "queued" blocks are the CLI's receipt of input (see archive.js); they prove delivery, never drawn.
   const queuedBlocks = (allBlocks || []).filter((b) => b.role === "queued");

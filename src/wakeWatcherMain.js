@@ -66,16 +66,19 @@ function create(deps) {
   }
 
   // ---- reading the world ----------------------------------------------------------------------------------------------
-  function readMarkers(dir, nowMs, maxAge) {
+  // All folder scans here use async fs: these folders sit in a synced drive and one slow call froze the whole app.
+  const fsp = fs.promises || nodeFs.promises;
+  const breathe = () => new Promise((resolve) => setImmediate(resolve));
+  async function readMarkers(dir, nowMs, maxAge) {
     const out = [];
     let names = [];
-    try { names = fs.readdirSync(dir).filter((f) => /\.json$/i.test(f) && !isSyncConflictCopy(f)); } catch (e) { return out; }
+    try { names = (await fsp.readdir(dir)).filter((f) => /\.json$/i.test(f) && !isSyncConflictCopy(f)); } catch (e) { return out; }
     names.sort(); if (names.length > MAX_MARKERS_PER_AGENT) names = names.slice(-MAX_MARKERS_PER_AGENT);
     for (const f of names) {
       try {
-        const full = path.join(dir, f), st = fs.statSync(full);
+        const full = path.join(dir, f), st = await fsp.stat(full);
         if (st.size > MAX_MARKER_BYTES || nowMs - st.mtimeMs > maxAge * 2) continue;
-        const j = JSON.parse(fs.readFileSync(full, "utf-8").replace(/^﻿/, ""));
+        const j = JSON.parse((await fsp.readFile(full, "utf-8")).replace(/^﻿/, ""));
         if (!j || typeof j !== "object" || typeof j.id !== "string" || !j.id || j.id.length > 80) continue;
         const ts = Date.parse(j.ts); if (!ts) continue;
         out.push({ id: j.id, ts, from: String(j.from || "").slice(0, 80), to: String(j.to || "").slice(0, 80), project: j.project ? String(j.project).slice(0, 40) : null, kind: String(j.kind || "msg").slice(0, 20), hop: Math.max(0, Math.min(99, Number(j.hop) || 0)) });
@@ -86,16 +89,17 @@ function create(deps) {
   // Ledger activity: the newest events.jsonl write fleet-wide (ping-pong detection) and the newest event per agent (hop-stop lifting is
   // scoped to the two agents of a chain). Event "agent" names are matched to folder names loosely ("Foo Agent" == "Foo").
   const normAgent = (s) => String(s || "").toLowerCase().replace(/\s+agent$/, "").trim();
-  function ledgerProgress() {
+  async function ledgerProgress() {
     let best = 0; const byAgent = {};
     try {
       const root = d.projectsDir && d.projectsDir(); if (!root) return { best: 0, byAgent };
-      for (const p of fs.readdirSync(root)) {
+      for (const p of await fsp.readdir(root)) {
         const f = path.join(root, p, "events.jsonl");
         try {
-          best = Math.max(best, fs.statSync(f).mtimeMs);
-          const st = fs.statSync(f), len = Math.min(128 * 1024, st.size), buf = Buffer.alloc(len), fd = fs.openSync(f, "r");
-          try { fs.readSync(fd, buf, 0, len, st.size - len); } finally { fs.closeSync(fd); }
+          const st = await fsp.stat(f);
+          best = Math.max(best, st.mtimeMs);
+          const len = Math.min(128 * 1024, st.size), buf = Buffer.alloc(len), fd = await fsp.open(f, "r");
+          try { await fd.read(buf, 0, len, st.size - len); } finally { await fd.close(); }
           for (const line of buf.toString("utf-8").split("\n")) {
             try { const e = JSON.parse(line), t = Date.parse(e.ts), k = normAgent(e.agent); if (!/^(progress|verified)$/.test(String(e.kind))) continue; /* 2026-10-25: free-text notes cannot lift a hop stop */ if (k && t > (byAgent[k] || 0)) byAgent[k] = t; } catch (x) { /* partial / bad line */ }
           }
@@ -104,19 +108,24 @@ function create(deps) {
     } catch (e) { /* no projects folder */ }
     return { best, byAgent };
   }
+  function liveFacts(a) {
+    let f = {}; try { f = d.facts(a) || {}; } catch (e) { f = { working: true }; }   // unreadable facts = treat as busy
+    const idleForMs = typeof f.idleForMs === "number" ? f.idleForMs : null;
+    return { idle: !f.working && !f.unknown, working: !!f.working || !!f.unknown, idleForMs, dialogOpen: !!f.dialogOpen, inputBoxNonEmpty: !!f.inputBoxNonEmpty, handoffActive: !!f.handoffActive, lastHumanTypedAt: f.lastHumanTypedAt || 0, paused: !!f.paused };
+  }
   // The attached agents and the facts about each. mailName = the sub-folder of the mail dir (the agent's folder name).
-  function gather(nowMs, cfgW) {
+  async function gather(nowMs, cfgW) {
     const mailDir = d.mailDir && d.mailDir();
     const agents = {}, byName = {}, recent = [];
     if (!mailDir) return { agents, byName, recent };
     for (const a of (d.agents ? d.agents() : [])) {
       const name = a.name; if (!name) continue;
-      const markers = readMarkers(path.join(mailDir, name), nowMs, WW.DEFAULTS.markerMaxAgeMs);
+      const markers = await readMarkers(path.join(mailDir, name), nowMs, WW.DEFAULTS.markerMaxAgeMs);
       for (const m of markers) recent.push({ from: m.from, to: name, ts: m.ts });
-      let f = {}; try { f = d.facts(a) || {}; } catch (e) { f = { working: true }; }   // unreadable facts = treat as busy
+      try { if (d.warm) await d.warm(a); } catch (e) { /* warming is optional */ }
+      await breathe();
       const never = !!(d.neverWake && d.neverWake(a, cfgW.neverWake));
-      const idleForMs = typeof f.idleForMs === "number" ? f.idleForMs : null;
-      agents[name] = { idle: !f.working && !f.unknown, working: !!f.working || !!f.unknown, idleForMs, dialogOpen: !!f.dialogOpen, inputBoxNonEmpty: !!f.inputBoxNonEmpty, handoffActive: !!f.handoffActive, lastHumanTypedAt: f.lastHumanTypedAt || 0, paused: !!f.paused, neverWake: never, markers, notesMtimeMs: 0, readyTasks: [], openWorkNeedsNobody: false, nothingLeft: false, progressAt: 0, ledgerProgressAt: 0 };
+      agents[name] = { ...liveFacts(a), neverWake: never, markers, notesMtimeMs: 0, readyTasks: [], openWorkNeedsNobody: false, nothingLeft: false, progressAt: 0, ledgerProgressAt: 0 };
       byName[name] = a;
     }
     return { agents, byName, recent };
@@ -147,10 +156,12 @@ function create(deps) {
       loadMem();
       const t = now(), cfgW = wwConfig(), dry = settings().dryRun === true;
       if (d.testBlocked && d.testBlocked()) return { skipped: "test-mode" };
-      const g = gather(t, cfgW);
+      const g = await gather(t, cfgW);
       baselineNew(g.agents);
       let throttle = "unknown"; try { throttle = String((d.throttle && d.throttle()) || "unknown").toLowerCase(); } catch (e) { /* unknown holds */ }
-      const lp = ledgerProgress();
+      const lp = await ledgerProgress();
+      // the scans above awaited: someone may have started typing since an agent was read
+      for (const name of Object.keys(g.agents)) Object.assign(g.agents[name], liveFacts(g.byName[name]));
       const state = { throttle: throttle === "go" || throttle === "slow" || throttle === "hold" ? throttle : "unknown", cpuHold: !!(d.cpuHold && d.cpuHold()), ledgerProgressAt: lp.best, ledgerByAgent: lp.byAgent, recentMarkers: g.recent, agents: g.agents, mem };
       const res = WW.decide(state, t, cfgW);
       WW.applyDecision(mem, res, t); dirty = true;

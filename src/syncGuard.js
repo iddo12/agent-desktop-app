@@ -123,9 +123,34 @@ function getPool() {
   }
   return pool;
 }
+// Files other processes rewrite (the CLI's session / pid / owner records): read fresh every time, but in a pool thread with the
+// same time limit; only when the disk does not answer is the last good copy returned.
+let volatileRoots = [];
+const lastGood = new Map();
+function isVolatile(key) {
+  const k = lc(key);
+  return volatileRoots.some((r) => k === r || k.startsWith(r + path.sep));
+}
+function volatileRead(key) {
+  drainLate();
+  const prev = lastGood.get(key);
+  if (prev && timedOut.has(key) && Array.from(lateReads).some((e) => e.key === key)) return prev; // still stuck: do not queue another read
+  let buf;
+  try { buf = pooledRead(key); } catch (e) {
+    if (e.code === "ETIMEDOUT" && prev) return prev;
+    if (e.code === "ENOENT") { lastGood.delete(key); timedOut.delete(key); }
+    throw e;
+  }
+  if (buf && buf.length > MAX_FILE_BYTES) lastGood.delete(key);
+  if (buf && buf.length <= MAX_FILE_BYTES) { if (lastGood.size >= MAX_ENTRIES) lastGood.delete(lastGood.keys().next().value); lastGood.set(key, Buffer.from(buf)); timedOut.delete(key); }
+  return buf;
+}
+
 // workers 0-1 are kept for the read the main thread is waiting on; the rest take prefetches, so a waiting read never queues behind a warm-up
 function pickReader(foreground) {
-  const live = getPool().filter((w, i) => !w.dead && (foreground ? i < 2 : i >= 2));
+  let live = getPool().filter((w, i) => !w.dead && (foreground ? i < 2 : i >= 2));
+  // both waiting readers held by a stuck open: use any idle worker instead of queueing behind them
+  if (foreground && !live.some((w) => !w.inflight)) { const idle = getPool().filter((w) => !w.dead && !w.inflight); if (idle.length) live = idle; }
   if (!live.length) return null;
   return live.reduce((a, b) => (b.inflight < a.inflight ? b : a));
 }
@@ -164,6 +189,7 @@ const lateReads = new Set();
 function lateHandle(entry, m) {
   if (!lateReads.delete(entry)) return;
   entry.w.inflight--;
+  if (isVolatile(entry.key) && (version.get(entry.key) || 0) === entry.v) { if (m.ok && m.data.length > MAX_FILE_BYTES) lastGood.delete(entry.key); if (m.ok && m.data.length <= MAX_FILE_BYTES) { lastGood.set(entry.key, Buffer.from(m.data.buffer, m.data.byteOffset, m.data.length)); timedOut.delete(entry.key); } else if (!m.ok && m.err.code === "ENOENT") { lastGood.delete(entry.key); timedOut.delete(entry.key); } }
   if (m.ok && m.data.length <= MAX_FILE_BYTES && (version.get(entry.key) || 0) === entry.v) cacheSet(entry.key, Buffer.from(m.data.buffer, m.data.byteOffset, m.data.length));
   try { entry.port.close(); } catch (e) { /* closed */ }
 }
@@ -262,6 +288,10 @@ function warmRoot(root) {
 function guardedReadFileSync(p, opts) {
   const key = typeof p === "number" ? null : resolveKey(p);
   const flagged = opts && typeof opts === "object" && opts.flag && opts.flag !== "r";
+  if (key && !flagged && isVolatile(key)) {
+    const t0 = begin("readFileSync(volatile) " + key);
+    try { const buf = volatileRead(key); if (buf) return decode(buf, opts); } finally { end(t0, "readFileSync(volatile) " + key); }
+  }
   if (key && !flagged && wanted(key)) {
     drainLate();
     const e = cache.get(key);
@@ -279,7 +309,7 @@ function guardedReadFileSync(p, opts) {
   try { return orig.readFileSync.apply(fs, arguments); } finally { end(t0, "readFileSync " + (key || String(p))); }
 }
 
-function drop(p) { const k = resolveKey(p); if (k) { cache.delete(k); version.set(k, (version.get(k) || 0) + 1); } }
+function drop(p) { const k = resolveKey(p); if (k) { cache.delete(k); lastGood.delete(k); version.set(k, (version.get(k) || 0) + 1); } }
 function wrapWrite(obj, name, positions) {
   const f = orig[name];
   if (!f) return;
@@ -358,6 +388,7 @@ function start(o) {
   if (!ON) return;
   o = o || {};
   cacheRoots = (o.cacheRoots || []).filter(Boolean).map((r) => lc(path.resolve(r)));
+  volatileRoots = (o.volatileRoots || []).filter(Boolean).map((r) => lc(path.resolve(r)));
   if (started || !o.logPath) return;
   started = true;
   try {

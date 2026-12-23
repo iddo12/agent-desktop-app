@@ -502,7 +502,9 @@ const AGENTS_ROOT = require("./agentsRoot").getRoot() || path.join(app.getPath("
 // slowest blocking call of the last 10 s is logged next to the governor lines (only when it took >= 500 ms).
 if (!demo.ON) {
   try {
-    syncGuard.start({ logPath: path.join(app.getPath("userData"), "sync-stalls.log"), cacheRoots: [AGENTS_ROOT] });
+    const claudeHome = path.join(require("os").homedir(), ".claude");
+    syncGuard.start({ logPath: path.join(app.getPath("userData"), "sync-stalls.log"), cacheRoots: [AGENTS_ROOT],
+      volatileRoots: [path.join(claudeHome, "sessions"), path.join(claudeHome, "daemon", "pty-pids"), path.join(claudeHome, "session_owner"), path.join(claudeHome, ".credentials.json")] });
     syncGuard.warmRoot(AGENTS_ROOT);
     setInterval(() => { try { const sl = syncGuard.takeSlowest(); if (sl.ms >= 500) logStuckWatchdog(`syncGuard: slowest blocking call in the last 10 s: ${sl.ms} ms - ${sl.label}`); } catch (e) { /* diagnostics only */ } }, 10000).unref();
   } catch (e) { /* the guard is an aid; AD runs without it */ }
@@ -1442,7 +1444,12 @@ if (!gotSingleInstanceLock) {
     setInterval(() => {
       checkForStuckTurns().catch((e) => logStuckWatchdog(`checkForStuckTurns error: ${e.message}`));
     }, STUCK_CHECK_INTERVAL_MS);
-    setInterval(() => {
+    let haltSweepRunning = false;
+    setInterval(async () => {
+      if (haltSweepRunning) return;
+      haltSweepRunning = true;
+      await warmAllAgentStats();
+      haltSweepRunning = false;
       checkForHaltedTurns().catch((e) => logStuckWatchdog(`checkForHaltedTurns error: ${e.message}`));
       try { if (keepGoing) keepGoing.tick(); } catch (e) { logStuckWatchdog(`keepgoing tick error: ${e.message}`); }
       try { if (keepGoingAttach) keepGoingAttach.tick().catch((e) => logStuckWatchdog(`keepgoing-attach error: ${e.message}`)); } catch (e) { logStuckWatchdog(`keepgoing-attach error: ${e.message}`); }
@@ -3141,7 +3148,12 @@ async function ensureAllAgentsBackgroundedImpl(progress) {
 const REPIN_AGENT_NAMES_INTERVAL_MS = 60 * 1000;
 const REPIN_LOG_EVERY_MS = 60 * 60 * 1000;
 const repinLogThrottle = require("./logThrottle").createLogThrottle(REPIN_LOG_EVERY_MS);
-function repinAllAgentNames() {
+// Stats are read ahead with async calls and one agent is handled per event-loop turn, so a slow disk does not freeze the app.
+let repinRunning = false;
+async function repinAllAgentNames() {
+  if (repinRunning) return;
+  repinRunning = true;
+  try {
   let agents;
   try {
     agents = listAgents();
@@ -3151,6 +3163,8 @@ function repinAllAgentNames() {
   for (const agent of agents) {
     if (agent.paused) continue; // deliberately stopped - leave its conversation alone
     try {
+      await require("./archive").warmStats(sessionCwdPath(agent.path));
+      await new Promise((resolve) => setImmediate(resolve));
       const result = repinAgentName(sessionCwdPath(agent.path), agent.folderName);
       if (result) {
         // result.from is null when the tail held no agent-name at all (a fresh
@@ -3170,6 +3184,14 @@ function repinAllAgentNames() {
       logStuckWatchdog(`repinAgentNames: ${agent.folderName} failed: ${e.message}`);
     }
   }
+  } finally { repinRunning = false; }
+}
+
+// Read ahead the transcript stats of every agent before a sweep that uses them. Never throws.
+async function warmAllAgentStats() {
+  try {
+    for (const a of listAgents({ noAvatar: true })) await require("./archive").warmStats(sessionCwdPath(a.path));
+  } catch (e) { /* the sweep reads them itself */ }
 }
 
 // --- Tier 3 token budget ----------------------------------------------------
@@ -5709,7 +5731,11 @@ ipcMain.handle("get-agent-effort", (event, { agentPath }) => {
   const am = require("./agentModel");
   return am.effortFor(am.readCfg(path.join(app.getPath("userData"), "agent-model.json")), path.basename(String(agentPath || "")));
 });
-ipcMain.handle("get-context-usage", (event, { agentPath }) => getLatestUsage(sessionCwdPath(agentPath)));
+ipcMain.handle("get-context-usage", async (event, { agentPath }) => {
+  const sc = sessionCwdPath(agentPath);
+  await require("./archive").warmStats(sc);
+  return getLatestUsage(sc);
+});
 
 // v1.68.0: the memoised blocks array is the same object while the transcript files are unchanged. A renderer that
 // already holds the last array it was sent (ifChanged) gets a one-word answer instead of the whole transcript
@@ -6003,8 +6029,10 @@ try {
 // src/fleetMain.js registers fleet-settings / fleet-list / fleet-read / fleet-timeline / fleet-reply. Folder: AGENT_DESKTOP_FLEET_DIR (sandbox/tests) or appConfig exchangeDir; IRIS dir: AGENT_DESKTOP_IRIS_DIR.
 // Async fs with 8 in flight; a re-list is two readdirs + a few stats unless the fingerprint changed; the renderer polls every 5 min (60 s while the pane is open), and not at all while the feature is not set up.
 require("./fleetMain").register({ ipcMain, cfg: require("./appConfig"), userDataDir: app.getPath("userData"), path });
-ipcMain.handle("get-live-transcript", (event, { agentPath, ifChanged, peek }) => {
-  const blocks = getLiveTranscriptBlocks(sessionCwdPath(agentPath));
+ipcMain.handle("get-live-transcript", async (event, { agentPath, ifChanged, peek }) => {
+  const sc = sessionCwdPath(agentPath);
+  await require("./archive").warmStats(sc);
+  const blocks = getLiveTranscriptBlocks(sc);
   // v1.115.0: a PEEK (the waiting-for-you queue) neither compares with nor records lastLiveSent, so it can never make the agent's own chat
   // view miss an update (or be told "unchanged" when the chat view already took the latest array). It returns only the last 14 blocks.
   if (peek) return Array.isArray(blocks) ? blocks.slice(-14) : blocks;
@@ -6023,7 +6051,11 @@ ipcMain.on("perf-log", (event, { lines }) => {
   } catch (e) { /* diagnostics only */ }
 });
 
-ipcMain.handle("get-session-activity", (event, { agentPath }) => getSessionActivity(sessionCwdPath(agentPath)));
+ipcMain.handle("get-session-activity", async (event, { agentPath }) => {
+  const sc = sessionCwdPath(agentPath);
+  await require("./archive").warmStats(sc);
+  return getSessionActivity(sc);
+});
 // 2026-11-30: live background sub-agents of the newest session (the auto-handoff sweep defers while any run)
 ipcMain.handle("get-live-subagents", (event, { agentPath }) => countLiveSubagents(sessionCwdPath(agentPath)));
 // v1.155.12: does this agent have a person request nobody has answered yet? (Restart agents skips such agents.) Unknown = null.
@@ -6666,6 +6698,7 @@ function startWakeWatcher() {
         const disp = cfg && (cfg.name || cfg.displayName) ? String(cfg.name || cfg.displayName) : a.name;
         return !!WA.isNeverWake(extra, { displayName: disp, folderName: a.name }) || WA.flaggedPersonal(cfg);
       },
+      warm: (a) => require("./archive").warmStats(sessionCwdPath(a.path)),
       facts: (a) => {
         const sc = sessionCwdPath(a.path), act = getSessionActivity(sc), nt = require("./archive").newestTranscript(sc);
         const tail = dialogTails.get(a.path) || "";

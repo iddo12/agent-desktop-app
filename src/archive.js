@@ -60,6 +60,8 @@ function invalidateStatCache() { dirCache.clear(); statCache.clear(); }
 function invalidateAgentCache(sessionCwd) {
   const dir = projectDirFor(sessionCwd);
   dirCache.delete(dir);
+  cacheGen.set(dir, (cacheGen.get(dir) || 0) + 1);
+  warming.delete(dir);
   for (const k of statCache.keys()) if (k.startsWith(dir)) statCache.delete(k);
 }
 function pruneStatCaches(now) {
@@ -90,6 +92,44 @@ function cachedStat(file) {
   statCache.set(file, { at: now, st, jit: Math.floor(Math.random() * 30000) });
   return st;
 }
+// Fill the listing and stat caches for one agent with async fs calls, so the sync readers that follow (newestTranscript,
+// activity, usage, live view) find them warm and do not block the main thread on a slow disk. Best effort: never throws.
+const WARM_PARALLEL = 8;
+const WARM_WAIT_MS = 5000;
+const warming = new Map();    // dir -> pending warm: a second caller waits on it instead of queueing more fs calls
+const cacheGen = new Map();   // dir -> bumped by invalidateAgentCache: a warm started before it writes nothing
+async function warmStats(sessionCwd) {
+  try {
+    const dir = projectDirFor(sessionCwd);
+    let pending = warming.get(dir);
+    if (!pending) { pending = warmDir(dir).finally(() => warming.delete(dir)); warming.set(dir, pending); }
+    let timer;
+    await Promise.race([pending, new Promise((resolve) => { timer = setTimeout(resolve, WARM_WAIT_MS); })]);
+    clearTimeout(timer);
+  } catch (e) { /* warming is optional */ }
+}
+async function warmDir(dir) {
+  try {
+    const gen = cacheGen.get(dir) || 0, current = () => (cacheGen.get(dir) || 0) === gen;
+    const names = (await fs.promises.readdir(dir)).filter((f) => f.endsWith(".jsonl"));
+    if (!current()) return;
+    dirCache.set(dir, { at: Date.now(), names });
+    const stale = names.map((f) => path.join(dir, f)).filter((file) => {
+      const hit = statCache.get(file), now = Date.now();
+      return !(hit && now >= hit.at && now - hit.at < statTtlFor(hit, now));
+    });
+    for (let i = 0; i < stale.length; i += WARM_PARALLEL) {
+      await Promise.all(stale.slice(i, i + WARM_PARALLEL).map(async (file) => {
+        try {
+          const s = await fs.promises.stat(file);
+          if (current()) statCache.set(file, { at: Date.now(), st: { size: s.size, mtimeMs: s.mtimeMs, ino: s.ino }, jit: Math.floor(Math.random() * 30000) });
+        } catch (e) { statCache.delete(file); }
+      }));
+    }
+    pruneStatCaches(Date.now());
+  } catch (e) { /* no project folder yet */ }
+}
+
 function cachedJsonlNames(dir) {
   const now = Date.now();
   const hit = dirCache.get(dir);
@@ -2362,6 +2402,7 @@ function repinAgentName(sessionCwd, name) {
 
 module.exports = {
   getLastRealProgressMs,
+  warmStats,
   syncArchive,
   syncArchiveInBackground,
   listArchivedDays,
