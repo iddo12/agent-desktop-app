@@ -1206,13 +1206,22 @@ function advanceActivityAndUsage(jsonlPath, size, ino, act, use) {
 }
 
 function computeLatestUsage(sessionCwd) {
-  // v1.76.0: newest-first by tail timestamp; a file can only hold a newer usage entry than the one
-  // found so far if its tail timestamp (its newest line of any kind) is newer, so the walk stops there.
-  // Normally that is the newest file alone; before, every file in the folder was parsed in full.
+  // A transcript's newest line cannot be newer than its mtime, so walk files newest-mtime-first (one cached stat
+  // each) and stop at the first file whose mtime is older than the best usage found (2 s slack). The tail check
+  // keeps a file that only got its mtime bumped (metadata lines, copies) from being parsed in full.
   let latestUsage = null;
   let latestMs = -Infinity;
-  for (const { jsonlPath, ts } of rankFilesByTail(findJsonlFiles(sessionCwd))) {
-    if (latestUsage && !(ts > latestMs)) break;
+  const files = [];
+  for (const jsonlPath of findJsonlFiles(sessionCwd)) {
+    try { files.push({ jsonlPath, m: cachedStat(jsonlPath).mtimeMs }); } catch (e) { /* gone: skip */ }
+  }
+  files.sort((x, y) => y.m - x.m);
+  for (const { jsonlPath, m } of files) {
+    if (latestUsage) {
+      if (m + 2000 < latestMs) break;
+      const tail = tailLatestTs(jsonlPath);
+      if (tail && !(tail.ts > latestMs)) continue;
+    }
     const u = readUsageFile(jsonlPath);
     if (u) {
       const ms = new Date(u.timestamp).getTime();
