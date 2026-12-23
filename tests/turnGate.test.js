@@ -175,6 +175,28 @@ test("a forged queue file cannot speak for a caller, carry text or claim the own
   assert.ok(/held when the app restarted/.test(sent[0]) && !/evil|coo|lead/.test(sent[0]), sent[0]);
 });
 
+test("a held wake whose target is busy when due is kept and sent later, not counted as delivered", async () => {
+  let busy = true; const sent = [];
+  const h = handler({ askRenderer: async (kind, payload) => { if (busy) return { ok: true, woke: false, note: "already-working" }; sent.push(payload.text); return { ok: true, woke: true }; } });
+  const r = rig({ deliver: (item) => h.handle.deliverQueued(item) });
+  r.t = h.t; r.gate.wake("News", meta("check the report")); r.working = [];
+  for (let i = 0; i < 6; i++) { r.t += 20000; h.t += 20000; await r.gate.drain(); }
+  assert.strictEqual(r.saved.length, 1, "still queued");
+  assert.strictEqual(sent.length, 0);
+  busy = false; r.t += 20000; await r.gate.drain();
+  assert.strictEqual(sent.length, 1);
+  assert.strictEqual(r.saved.length, 0);
+});
+
+test("restored wakes need the exact folder name and stay inside the rate limit", async () => {
+  const h = handler({ askRenderer: async () => ({ ok: true, woke: true }) });
+  const item = (name) => ({ name, since: h.t, meta: { restored: true } });
+  assert.strictEqual((await h.handle.deliverQueued(item("news agent"))).drop, true);
+  for (let i = 0; i < W.LIMITS.perWindow; i++) assert.strictEqual((await h.handle.deliverQueued(item("News"))).ok, true);
+  const over = await h.handle.deliverQueued(item("News"));
+  assert.ok(over.retry && !over.counted && over.reason === "rate-limit", JSON.stringify(over));
+});
+
 test("fail-open: unknown working list or a throwing one admits", () => {
   assert.strictEqual(rig({ workingNames: () => null }).gate.admit("start", "News").ok, true);
   assert.strictEqual(rig({ workingNames: () => { throw new Error("boom"); } }).gate.admit("start", "News").ok, true);

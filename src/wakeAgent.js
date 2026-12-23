@@ -332,22 +332,34 @@ function createHandler(deps) {
     if (bad) return drop(bad);
     const list = deps.listAgents();
     if (!list.length) return { ok: false, retry: true, reason: "agent-list-empty" };
-    const matches = list.filter((a) => norm(a.folderName) === norm(item.name));
+    // a restored name came from the untrusted file: exactly the folder name, so one agent cannot appear under variants
+    const matches = list.filter((a) => (restored ? a.folderName === item.name : norm(a.folderName) === norm(item.name)));
     if (matches.length !== 1) return drop(matches.length ? "ambiguous-agent" : "unknown-agent");
     const agent = matches[0];
     const no = agentProblem(agent);
     if (no) return drop(no);
     const th = deps.throttle();
     if (th.state !== "go" && th.state !== "slow" && !owner) return { ok: false, retry: true, reason: "fleet-throttle-" + th.state };
+    // a live wake took its rate slot when it was queued; a restored one takes it now
+    let stamp = null;
+    if (restored) {
+      const c = counts();
+      if (c.error || c.inWindow >= LIMITS.perWindow || c.inDay >= LIMITS.perDay) return { ok: false, retry: true, reason: "rate-limit" };
+      stamp = now(); mem.push(stamp); persist();
+    }
+    const release = () => { const i = stamp === null ? -1 : mem.indexOf(stamp); if (i >= 0) { mem.splice(i, 1); persist(); } };
     let r;
     const text = restored ? RESTORED_NOTE : noteText(m.caller, owner, m.reason);
     try { r = (await deps.askRenderer("deliver-queued", { agentPath: agent.path, text })) || { ok: false, reason: "renderer-empty-reply" }; }
     catch (e) { r = { ok: false, reason: (e && e.message) === "no-window" ? "no-window" : "renderer-unreachable: " + ((e && e.message) || e) }; }
     if (!r.ok) {
+      if (DEFINITE_NOT_WOKEN.includes(r.reason)) release();
       // the window or its roster is not ready yet: costs no try. Anything else may have reached the agent, so it is limited.
       return { ok: false, retry: true, counted: !(r.reason === "no-window" || r.reason === "agent-not-in-list"), reason: r.reason || "unknown" };
     }
-    record(Object.assign({}, base, { result: r.woke === false ? "no-op" : "woke", how: r.how, startedSession: !!r.started, throttle: th.state }));
+    // the agent is working, so nothing was sent: keep the wake (no try spent) until it is free or too old
+    if (r.woke === false) { release(); return { ok: false, retry: true, reason: r.note || "already-working" }; }
+    record(Object.assign({}, base, { result: "woke", how: r.how, startedSession: !!r.started, throttle: th.state }));
     return { ok: true };
   }
 
