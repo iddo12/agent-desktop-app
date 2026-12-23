@@ -206,13 +206,15 @@ function init({ ipcMain, app, getMainWindow, listAgents, listBgAgents, workspace
   });
   // v1.127.0 load governor: a wake request waits (FIFO, at most the governor's wake bound, well under the CLI's 160 s) for a slot instead of
   // being refused; after the bound it goes ahead. Other renderer questions are never held.
-  const askRenderer = (kind, payload) => {
+  const askRenderer = (kind, payload, meta) => {
+    if (kind === "deliver-queued") return askRenderer0("wake", payload); // the turn gate already gave it its slot
     if (kind !== "wake" || !governor || typeof governor.waitForSlot !== "function") return askRenderer0(kind, payload);
     const name = String((payload && payload.agentPath) || "").split(/[\\/]/).filter(Boolean).pop();
     const label = "wake " + name;
     // turn gate: the CLI gives up after 160 s, so a held wake is answered "queued" now and delivered by the gate later
-    const g = governor.turnGate ? governor.turnGate.wake(name, payload) : null;
-    if (g && g.queued) return Promise.resolve({ ok: true, woke: false, note: "queued by the turn gate: it is delivered when a slot is free, do not send it again" });
+    const g = governor.turnGate && meta ? governor.turnGate.wake(name, meta) : null;
+    if (g && g.full) return Promise.resolve({ ok: false, reason: "turn-gate-queue-full" });
+    if (g && g.queued) return Promise.resolve({ ok: true, queued: true, duplicate: !!g.duplicate, note: "queued by the turn gate: it is delivered when a slot is free, do not send it again" });
     return governor.waitForSlot("wake", { label }).catch(() => null).then(() => askRenderer0(kind, payload));
   };
   const askRenderer0 = (kind, payload) => new Promise((resolve, reject) => {
@@ -223,8 +225,6 @@ function init({ ipcMain, app, getMainWindow, listAgents, listBgAgents, workspace
     waiting.set(id, { resolve, timer });
     w.webContents.send("wake-request", Object.assign({ id, kind }, payload));
   });
-
-  if (governor && governor.turnGate) governor.turnGate.setDeliver((item) => askRenderer0("wake", item.payload));
 
   const cliPath = cliOverride || path.join(__dirname, "..", "tools", "wake-agent.js");
   const appendLog = makeAppendLog(logFile);
@@ -265,6 +265,7 @@ function init({ ipcMain, app, getMainWindow, listAgents, listBgAgents, workspace
     saveState: io.saveState,
     log: say,
   });
+  if (governor && governor.turnGate) governor.turnGate.setDeliver((item) => handle.deliverQueued(item));
   const server = W.startServer({
     pipeName, handle, log: say,
     onListening: () => { try { writeAtomic(path.join(dir, "pipe-name"), pipeName); } catch (e) {} },
