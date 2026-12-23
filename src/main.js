@@ -3161,16 +3161,20 @@ async function ensureAllAgentsBackgroundedImpl(progress) {
 const REPIN_AGENT_NAMES_INTERVAL_MS = 60 * 1000;
 const REPIN_LOG_EVERY_MS = 60 * 60 * 1000;
 const repinLogThrottle = require("./logThrottle").createLogThrottle(REPIN_LOG_EVERY_MS);
-function repinAllAgentNames() {
+let repinRunning = false;
+async function repinAllAgentNames() {
+  if (repinRunning) return;
   let agents;
   try {
     agents = listAgents();
   } catch (e) {
     return; // the alive-sweep logs listAgents failures already; don't double-log every minute
   }
+  repinRunning = true;
   for (const agent of agents) {
     if (agent.paused) continue; // deliberately stopped - leave its conversation alone
     try {
+      await new Promise((r) => setImmediate(r)); // let input and painting run between agents
       const result = repinAgentName(sessionCwdPath(agent.path), agent.folderName);
       if (result) {
         // result.from is null when the tail held no agent-name at all (a fresh
@@ -3190,6 +3194,7 @@ function repinAllAgentNames() {
       logStuckWatchdog(`repinAgentNames: ${agent.folderName} failed: ${e.message}`);
     }
   }
+  repinRunning = false;
 }
 
 // --- Tier 3 token budget ----------------------------------------------------

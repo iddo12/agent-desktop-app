@@ -22,7 +22,7 @@ function create(deps) {
   const now = d.now || Date.now;
   const log = (line) => { try { (d.log || (() => {}))("wakewatcher: " + line); } catch (e) { /* logging never breaks the watcher */ } };
   const mem = WW.newMem(); mem.seen = {};
-  let loaded = false, running = false, timer = null, watcher = null, debounce = null, dirty = false;
+  let loaded = false, running = false, stopped = false, timer = null, watcher = null, debounce = null, dirty = false;
   const lastSkip = {};   // agent -> reason, so a long wait is logged once
 
   const settings = () => { let s = null; try { s = d.settings ? d.settings() : null; } catch (e) { s = null; } return s && typeof s === "object" ? s : {}; };
@@ -105,12 +105,15 @@ function create(deps) {
     return { best, byAgent };
   }
   // The attached agents and the facts about each. mailName = the sub-folder of the mail dir (the agent's folder name).
-  function gather(nowMs, cfgW) {
+  // Async only to yield between agents: one agent's facts can cost hundreds of ms of cold file stats, and all of them in one
+  // block froze the window for seconds (stall-watch 2026-12-23).
+  async function gather(nowMs, cfgW) {
     const mailDir = d.mailDir && d.mailDir();
     const agents = {}, byName = {}, recent = [];
     if (!mailDir) return { agents, byName, recent };
     for (const a of (d.agents ? d.agents() : [])) {
       const name = a.name; if (!name) continue;
+      await new Promise((r) => setImmediate(r));
       const markers = readMarkers(path.join(mailDir, name), nowMs, WW.DEFAULTS.markerMaxAgeMs);
       for (const m of markers) recent.push({ from: m.from, to: name, ts: m.ts });
       let f = {}; try { f = d.facts(a) || {}; } catch (e) { f = { working: true }; }   // unreadable facts = treat as busy
@@ -147,7 +150,8 @@ function create(deps) {
       loadMem();
       const t = now(), cfgW = wwConfig(), dry = settings().dryRun === true;
       if (d.testBlocked && d.testBlocked()) return { skipped: "test-mode" };
-      const g = gather(t, cfgW);
+      const g = await gather(t, cfgW);
+      if (stopped) return { skipped: "stopped" };   // quit arrived while we were yielding
       baselineNew(g.agents);
       let throttle = "unknown"; try { throttle = String((d.throttle && d.throttle()) || "unknown").toLowerCase(); } catch (e) { /* unknown holds */ }
       const lp = ledgerProgress();
@@ -156,7 +160,7 @@ function create(deps) {
       WW.applyDecision(mem, res, t); dirty = true;
       for (const e of res.events) emit(e);
       for (const s of res.skipped) if (lastSkip[s.agent] !== s.reason) { lastSkip[s.agent] = s.reason; log("hold " + s.agent + ": " + s.reason); }
-      for (const w of res.wakes) { delete lastSkip[w.agent]; await wakeOne(w, g.byName[w.agent], dry); }
+      for (const w of res.wakes) { if (stopped) break; delete lastSkip[w.agent]; await wakeOne(w, g.byName[w.agent], dry); }
       saveMem();
       return { wakes: res.wakes.length, skipped: res.skipped.length };
     } catch (e) {
@@ -188,7 +192,7 @@ function create(deps) {
 
   // ---- lifecycle ------------------------------------------------------------------------------------------------------
   function kick() { if (debounce) return; debounce = setTimeout(() => { debounce = null; tick(); }, DEBOUNCE_MS); if (debounce.unref) debounce.unref(); }
-  function start() {
+  function start() { stopped = false;
     if (timer) return false;
     timer = setInterval(() => { tick(); }, SWEEP_MS); if (timer.unref) timer.unref();
     try {
@@ -199,6 +203,7 @@ function create(deps) {
     return true;
   }
   function stop() {
+    stopped = true;
     if (timer) clearInterval(timer); timer = null;
     if (debounce) clearTimeout(debounce); debounce = null;
     try { if (watcher) watcher.close(); } catch (e) { /* closing twice is harmless */ } watcher = null;
