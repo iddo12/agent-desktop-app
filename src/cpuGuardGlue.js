@@ -81,6 +81,7 @@ function init({ app, ipcMain, dialog, testMode, getMainWindow, readUiFlags, setU
     enabled: () => !testMode.TEST_MODE && flags().limiterEnabled !== false,
     // v1.127.0 load governor: starts one at a time, only when the PC is calm and fewer than the cap are working (fail-open inside the governor)
     gate: governor ? (label) => { const r = governor.admit("start", { label }); return { ok: r.ok, reason: r.reason }; } : undefined,
+    prefer: governor && governor.exempt ? (label) => governor.exempt(label) : undefined,
     getMaxConcurrent: governor ? () => governor.maxConcurrentStarts() || 3 : undefined,
     log,
     onChange: () => push(),

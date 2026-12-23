@@ -553,7 +553,27 @@ const loadGovernor = (() => {
     const cfgm = require("./appConfig");
     const gk = (k) => { try { return cfgm.get(k); } catch (e) { return null; } };
     const fgProbe = require("./foregroundProbe").createPersistentProbe(); // one resident helper, compiled once (not a PowerShell + csc.exe per probe)
+    const workingNames = () => {
+      const out = [];
+      for (const a of listAgents({ noAvatar: true })) {
+        if (a.paused || approvalBlockedSince.has(a.path)) continue;
+        try { const act = getSessionActivity(sessionCwdPath(a.path)); if (act && act.working) out.push(path.basename(a.path)); } catch (e) { /* one agent's hiccup */ }
+      }
+      return out;
+    };
+    // turn gate (src/turnGate.js): off unless switched on in the settings
+    const gateFile = (n) => path.join(app.getPath("userData"), n);
+    const turnGate = require("./turnGate").create({
+      getSettings: () => ({ hard: gk("governorGateHard"), alwaysAllow: gk("governorAlwaysAllow"), maxRotating: gk("governorMaxRotating") }),
+      workingNames,
+      // the queue is encrypted with the app's own key, so a hand-written file is not accepted; no encryption = nothing saved
+      load: () => { try { return JSON.parse(require("electron").safeStorage.decryptString(fs.readFileSync(gateFile("gate-queue.bin")))); } catch (e) { if (e.code === "ENOENT") return []; throw e; } },
+      save: (items) => { const ss = require("electron").safeStorage; if (ss.isEncryptionAvailable()) fs.writeFileSync(gateFile("gate-queue.bin"), ss.encryptString(JSON.stringify(items))); },
+      log: (m) => fs.appendFile(gateFile("gate.log"), new Date().toISOString() + " " + m + "\n", () => {}),
+    });
+    app.on("before-quit", () => turnGate.stop());
     return LG.create({
+      turnGate,
       log: (m) => logStuckWatchdog(m),
       getSettings: () => {
         let on = true;

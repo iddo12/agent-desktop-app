@@ -1,3 +1,12 @@
+## Unreleased - Turn gate: a hard cap on agents rotating at once (2026-12-23, Security)
+NOT LIVE (branch sec/turn-gate; needs QA Verifier, Iddo's merge yes and a full restart). Off by default.
+- Why: every load-governor wait is time-bounded and then released, so under a full cap everything got through anyway
+- New src/turnGate.js: non-exempt starts, keep-going nudges, hand-offs and wake requests are held until a slot is free (30 min ceiling), first come first served, one release per 5 s; the owner's own actions and dictation pass
+- A held wake is answered "queued" at once, saved encrypted to <userData>\gate-queue.bin (at most 20), checked again and delivered later (dropped after 24 h); log: <userData>\gate.log. Only the agent's name is saved: after a restart a held wake arrives as a fixed note without its original text.
+- Start limiter: an exempt agent no longer waits behind a held one
+- Not covered: agent-to-agent messages and cron wakes inside Claude Code do not pass through Agent Desktop
+- New settings governorGateHard, governorAlwaysAllow, governorMaxRotating (SETUP.md regenerated). Test tests/turnGate.test.js
+
 ## v1.199.0 - My Secrets pane, read only (2026-12-14, Security; code review SE OK, QA PASS at 081f317; needs a full restart; rollback: git revert)
 - Sidebar entry "My Secrets": number, name, service, kind, status, "requested by (self-declared)" and dates of the vault entries; pending requests first with their instructions, a count badge and one line under the waiting bar; lock-state chip; buttons "Open My Secrets" and "Copy number". No paste form, no unlock, delete or value anywhere in Agent Desktop.
 - Main runs only `kleis.py list | state | open` with the configured Python (one found on PATH is refused). Entries are rebuilt from a field whitelist before IPC, so the free-text note never reaches the window. A broken or half-synced index keeps the last good list. Polls every 60 s while open, else every 5 minutes. Never runs in demo or test mode.
