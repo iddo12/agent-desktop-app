@@ -92,6 +92,13 @@ function cachedStat(file) {
   statCache.set(file, { at: now, st, jit: Math.floor(Math.random() * 30000) });
   return st;
 }
+// The live readers follow a growing file, so they take a cached stat only when warmStats read it just now; else they stat.
+const WARMED_FRESH_MS = 1000;
+const WARM_LIVE_FILES = 3;    // the newest files are re-read by every warm
+function liveStat(file) {
+  const now = Date.now(), hit = statCache.get(file);
+  return hit && hit.warmed && now >= hit.at && now - hit.at < WARMED_FRESH_MS ? hit.st : fs.statSync(file);
+}
 // Fill the listing and stat caches for one agent with async fs calls, so the sync readers that follow (newestTranscript,
 // activity, usage, live view) find them warm and do not block the main thread on a slow disk. Best effort: never throws.
 const WARM_PARALLEL = 8;
@@ -114,18 +121,23 @@ async function warmDir(dir) {
     const names = (await fs.promises.readdir(dir)).filter((f) => f.endsWith(".jsonl"));
     if (!current()) return;
     dirCache.set(dir, { at: Date.now(), names });
-    const stale = names.map((f) => path.join(dir, f)).filter((file) => {
+    const files = names.map((f) => path.join(dir, f));
+    const statOne = async (file) => {
+      try {
+        const s = await fs.promises.stat(file);
+        if (current()) statCache.set(file, { at: Date.now(), st: { size: s.size, mtimeMs: s.mtimeMs, ino: s.ino }, warmed: true, jit: Math.floor(Math.random() * 30000) });
+      } catch (e) { statCache.delete(file); }
+    };
+    const stale = files.filter((file) => {
       const hit = statCache.get(file), now = Date.now();
       return !(hit && now >= hit.at && now - hit.at < statTtlFor(hit, now));
     });
     for (let i = 0; i < stale.length; i += WARM_PARALLEL) {
-      await Promise.all(stale.slice(i, i + WARM_PARALLEL).map(async (file) => {
-        try {
-          const s = await fs.promises.stat(file);
-          if (current()) statCache.set(file, { at: Date.now(), st: { size: s.size, mtimeMs: s.mtimeMs, ino: s.ino }, jit: Math.floor(Math.random() * 30000) });
-        } catch (e) { statCache.delete(file); }
-      }));
+      await Promise.all(stale.slice(i, i + WARM_PARALLEL).map(statOne));
     }
+    const mtime = (file) => { const hit = statCache.get(file); return hit ? hit.st.mtimeMs : 0; };
+    const newest = files.slice().sort((x, y) => mtime(y) - mtime(x)).slice(0, WARM_LIVE_FILES);
+    await Promise.all(newest.filter((file) => { const hit = statCache.get(file); return !(hit && hit.warmed && Date.now() - hit.at < WARMED_FRESH_MS / 2); }).map(statOne));
     pruneStatCaches(Date.now());
   } catch (e) { /* no project folder yet */ }
 }
@@ -341,7 +353,7 @@ const TAIL_TS_BYTES = 64 * 1024;
 const tailTsCache = new Map(); // path -> { size, ino, ts }
 function tailLatestTs(jsonlPath) {
   let st;
-  try { st = fs.statSync(jsonlPath); } catch (e) { return null; }
+  try { st = liveStat(jsonlPath); } catch (e) { return null; }
   const hit = tailTsCache.get(jsonlPath);
   if (hit && hit.size === st.size && hit.ino === st.ino) return hit;
   let ts = -Infinity;
@@ -439,7 +451,7 @@ function foldLiveLine(cur, line) {
 }
 function advanceLiveFile(jsonlPath, cur) {
   let size, ino;
-  try { const fst = fs.statSync(jsonlPath); size = fst.size; ino = fst.ino; } catch (e) { return; }
+  try { const fst = liveStat(jsonlPath); size = fst.size; ino = fst.ino; } catch (e) { return; }
   if (cur.ino !== undefined && cur.ino !== ino) cur.offset = size + 1; // same path, different file: force the reset below
   cur.ino = ino;
   if (size < cur.offset) { cur.offset = 0; cur.carryBuf = null; cur.latestTs = -Infinity; if (cur.entries) cur.entries = []; }
@@ -706,7 +718,7 @@ function countBgRunning(bg, now) {   // bg: a Map id -> start ms, or an array of
 }
 function readActivityFile(jsonlPath) {
   let size, ino;
-  try { const fst = fs.statSync(jsonlPath); size = fst.size; ino = fst.ino; } catch (e) { return null; }
+  try { const fst = liveStat(jsonlPath); size = fst.size; ino = fst.ino; } catch (e) { return null; }
   let cur = activityFileState.get(jsonlPath);
   // ino check: a deleted-and-recreated file at the same path must not resume at the old offset
   if (!cur || size < cur.offset || cur.ino !== ino) {
@@ -1174,7 +1186,7 @@ function foldUsageObj(st, obj) {
 }
 function readUsageFile(jsonlPath) {
   let size, ino;
-  try { const fst = fs.statSync(jsonlPath); size = fst.size; ino = fst.ino; } catch (e) { return null; }
+  try { const fst = liveStat(jsonlPath); size = fst.size; ino = fst.ino; } catch (e) { return null; }
   let cur = usageFileState.get(jsonlPath);
   if (!cur || size < cur.offset || cur.ino !== ino) {
     cur = { offset: 0, carryBuf: null, ino, st: { latest: null } };

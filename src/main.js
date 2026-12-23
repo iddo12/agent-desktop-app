@@ -2505,6 +2505,7 @@ function foreignOwnerForCwd(sessionCwd) {
 }
 const FOREIGN_TAG = "ONE-COPY";
 function foreignOwnerMessage(sessionCwd, o) {
+  if (o.why === "unknown") return `${FOREIGN_TAG}: cannot yet check whether ${path.basename(path.dirname(sessionCwd))} is live elsewhere (the disk is slow). Nothing was started or sent. Try again in a moment.`;
   const where = o.entrypoint === "claude-desktop" ? "a Claude desktop app chat" : "a Claude session outside Agent Desktop";
   return `${FOREIGN_TAG}: ${path.basename(path.dirname(sessionCwd))} is already live in ${where}${o.name ? ' "' + o.name + '"' : ""} (${o.why === "busy" ? "working" : "used in the last 30 minutes"}). Nothing was started or sent. Open this agent's tab and choose Take over to use it here.`;
 }
@@ -2532,7 +2533,7 @@ ipcMain.handle("foreign-owner-take-over", (event, { agentPath }) => {
   const k = dispatchKey(cwd);
   const allow = takenOver.get(k) || new Map();
   const all = require("./agentChannel").liveForeignOwners(agentPath, { ...ownerDirs(), adCopies: adCopiesOf(cwd, agentListCache.agents), adPids: adPtyPids() });
-  for (const o of all) allow.set(o.sessionId, Date.now());
+  for (const o of all) if (o.why !== "unknown") allow.set(o.sessionId, Date.now()); // "unknown" clears itself; allowing it would switch the guard off for later slow reads
   takenOver.set(k, allow);
   logStuckWatchdog(`one-copy: the user chose TAKE OVER for ${path.basename(agentPath)} (${all.length} outside chat(s))`);
   return true;

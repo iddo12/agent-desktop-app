@@ -20,3 +20,5 @@ Needs a full restart. Rollback: git revert.
 - syncGuard: AD's own writes and oversize files forget the last good copy; `thyra-refresh.json` is no longer a volatile path (stale ledger risk).
 - Wake watcher re-reads each agent's facts right before deciding, so typing that starts mid-pass is respected.
 - warmStats: cache invalidation wins over a pending warm; waits at most 5 s; one pending warm per folder.
+
+QA follow-up: a state file the disk does not deliver in time now means "unknown" to the one-copy check (starts and deliveries are held and retried), and the chat readers of a warmed agent no longer stat on the main thread.

@@ -134,7 +134,7 @@ function readRegistry(sessionsDir) {
   try { names = fs.readdirSync(sessionsDir); } catch (e) { return out; }
   for (const f of names) {
     if (!f.endsWith(".json")) continue;
-    try { const d = readJsonFile(path.join(sessionsDir, f)); if (d && d.pid) out.push(d); } catch (e) { /* half written */ }
+    try { const d = readJsonFile(path.join(sessionsDir, f)); if (d && d.pid) out.push(d); } catch (e) { if (e && e.code === "ETIMEDOUT") out.unknown = true; /* else half written */ }
   }
   return out;
 }
@@ -162,10 +162,12 @@ function readOwnerRecord(agentPath, ownerDir, maxAgeMs) {
   const at = Date.now(), c = ownerCache.get(file);
   if (maxAgeMs > 0 && c && at - c.at >= 0 && at - c.at < maxAgeMs) return c.value;
   let o = null;
-  try { o = readJsonFile(file); o = o && o.sessionId ? o : null; } catch (e) { o = null; }
+  try { o = readJsonFile(file); o = o && o.sessionId ? o : null; }
+  catch (e) { if (e && e.code === "ETIMEDOUT") return UNKNOWN_OWNER; o = null; } // not cached: the next call reads again
   ownerCache.set(file, { at, value: o });
   return o;
 }
+const UNKNOWN_OWNER = Object.freeze({ unknown: true }); // the record exists but the disk did not answer: not the same as "no record"
 function isOwnerEntry(owner, d) {
   if (!owner) return false;
   if (d.sessionId && owner.sessionId === d.sessionId) return true;
@@ -187,7 +189,8 @@ function liveForeignOwners(agentPath, opts = {}) {
   const adIds = new Set();
   for (const c of ad) { if (c.sessionId) adIds.add(c.sessionId); if (c.pid) adPids.add(Number(c.pid)); }
   const sweep = opts.registryMaxAgeMs > 0 && !opts.now; // the 30 s sweeps (see readRegistryShared); never with an injected clock
-  const owner = readOwnerRecord(agentPath, opts.ownerDir, sweep ? opts.registryMaxAgeMs : 0);
+  const record = readOwnerRecord(agentPath, opts.ownerDir, sweep ? opts.registryMaxAgeMs : 0);
+  const owner = record && !record.unknown ? record : null;
   const registry = sweep ? readRegistryShared(dir, opts.registryMaxAgeMs) : readRegistry(dir);
   const isBg = (d) => /^(bg|background|daemon)/i.test(String(d.kind || ""));
   let ownerIsOurs; // computed only when a non-owner candidate needs it
@@ -221,6 +224,10 @@ function liveForeignOwners(agentPath, opts = {}) {
       pid: Number(d.pid), sessionId: String(d.sessionId || d.pid), entrypoint: String(d.entrypoint || ""), name: String(d.name || ""),
       status: String(d.status || ""), why, owner: named, humanAt: named ? Number(owner.human_at || 0) * 1000 : 0,
     });
+  }
+  // ONE COPY: a record the disk did not deliver in time may be the other copy, so the answer is "unknown" (hold and retry), never "nobody"
+  if (!out.length && (registry.unknown || (record && record.unknown))) {
+    out.push({ pid: 0, sessionId: "unknown", entrypoint: "", name: "", status: "", why: "unknown", owner: false, humanAt: 0 });
   }
   return out.sort((x, y) => (y.owner ? 1 : 0) - (x.owner ? 1 : 0));
 }
