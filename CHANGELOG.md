@@ -1,5 +1,5 @@
-## Unreleased - Turn gate: a hard cap on agents rotating at once (2026-12-23, Security)
-NOT LIVE (branch sec/turn-gate; needs QA Verifier, Iddo's merge yes and a full restart). Off by default.
+## v1.211.0 - Turn gate: a hard cap on agents rotating at once; plus yield fixes for the wake watcher, rename pass and keep-going check (2026-12-23, Security; QA PASS; Iddo merge yes card 08-69; needs a full restart; rollback: git revert the three merges)
+Merged 2026-12-23: sec/turn-gate, sec/yield-scans, sec/yield-keepgoing. Gate switched on at merge (governorGateHard, governorAlwaysAllow "Specs,Software Engineering,Security", governorMaxRotating 1). Prompt Maker Clear button included (1.210.1).
 - Why: every load-governor wait is time-bounded and then released, so under a full cap everything got through anyway
 - New src/turnGate.js: non-exempt starts, keep-going nudges, hand-offs and wake requests are held until a slot is free (30 min ceiling), first come first served, one release per 5 s; the owner's own actions and dictation pass
 - A held wake is answered "queued" at once, saved encrypted to <userData>\gate-queue.bin (at most 20), checked again and delivered later (dropped after 24 h); log: <userData>\gate.log. Only the agent's name is saved: after a restart a held wake arrives as a fixed note without its original text.
