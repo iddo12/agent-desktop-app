@@ -82,6 +82,9 @@ Easiest route: open Agent Desktop > Setup and press the button of each feature; 
 - governorMaxWorkingHeavy (text): Load governor: most agents working while a heavy app is in front (default 3)  [env AGENT_DESKTOP_GOVERNOR_MAX_WORKING_HEAVY]
 - governorHeavyApps (text): Load governor: heavy apps, program names separated by commas (default premiere)  [env AGENT_DESKTOP_GOVERNOR_HEAVY_APPS]
 - governorCalmCpuPct (text): Load governor: CPU percent below which the PC counts as calm (default 50)  [env AGENT_DESKTOP_GOVERNOR_CALM_CPU_PCT]
+- governorGateHard (text): Turn gate: hold agents until a slot is free, never release them after a time-out (on / off, default off)  [env AGENT_DESKTOP_GOVERNOR_GATE_HARD]
+- governorAlwaysAllow (text): Turn gate: agents it never holds, folder names separated by commas  [env AGENT_DESKTOP_GOVERNOR_ALWAYS_ALLOW]
+- governorMaxRotating (text): Turn gate: other agents working at once (default 1)  [env AGENT_DESKTOP_GOVERNOR_MAX_ROTATING]
 - governorSlowLagMs (text): Load governor: system lag in milliseconds that triggers the slow-down (default 1500)  [env AGENT_DESKTOP_GOVERNOR_SLOW_LAG_MS]
 - planTier (choice: pro|max5x|max20x): Claude plan  [env AGENT_DESKTOP_PLAN_TIER]
 - whisperExe (file): Speech program (whisper-cli)  [env AGENT_DESKTOP_WHISPER_EXE]
@@ -171,7 +174,7 @@ IRIS is OFF by default and cannot be enabled by an agent: it listens on the loca
 
 ### loadGovernor - Load governor
 Needs: nothing
-No setting is required. Optional text values: governorMaxWorking (default 6), governorMaxWorkingHeavy (3), governorHeavyApps (comma-separated program names, default premiere), governorCalmCpuPct (50), governorSlowLagMs (1500). Switch off with features.loadGovernor.enabled=false. Decisions are logged to stuck-turn-watchdog.log with the prefix "governor:".
+No setting is required. Optional text values: governorMaxWorking (default 6), governorMaxWorkingHeavy (3), governorHeavyApps (comma-separated program names, default premiere), governorCalmCpuPct (50), governorSlowLagMs (1500). Turn gate (hard cap, default off): governorGateHard (on/off), governorAlwaysAllow (comma-separated agent folder names), governorMaxRotating (default 1); its log is gate.log in the data folder. Switch off with features.loadGovernor.enabled=false. Decisions are logged to stuck-turn-watchdog.log with the prefix "governor:".
 
 ### keepGoing - Keep working
 Needs: tasksTool, pythonExe

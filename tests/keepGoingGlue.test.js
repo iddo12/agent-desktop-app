@@ -30,6 +30,26 @@ const END = "Fixed it.\n\nNext: running the full test suite.";
 const tick = async (w, advance) => { w.t += advance == null ? 0 : advance; w.g.tick(); await new Promise((r) => setImmediate(r)); };
 
 (async () => {
+  // the yielding pass used by the app timer
+  {
+    const lines = [usr(Date.parse("2026-10-03T11:50:00Z"), "go"), asst(Date.parse("2026-10-03T11:55:00Z"), END)];
+    const run = async (extra, during) => {
+      let turns = 0;
+      const w = world({ ...extra });
+      w.set(lines);
+      const p1 = w.g.tickYielding();
+      const p2 = w.g.tickYielding();
+      if (during) during(w);
+      await Promise.all([p1, p2]);
+      await new Promise((r) => setImmediate(r));
+      return { w, turns };
+    };
+    const a = await run();
+    t("yielding pass nudges like tick(), and an overlapping pass does nothing", () => assert.strictEqual(a.w.sent.length, 1));
+    t("nothing is judged before the first yield", () => { const w = world(); w.set(lines); w.g.tickYielding(); assert.strictEqual(w.sent.length, 0); });
+    const b = await run({}, (w) => w.g.stop());
+    t("stop() during a pass sends nothing", () => assert.strictEqual(b.w.sent.length, 0));
+  }
   // basic: nudge once, then not for the same text
   {
     const w = world();

@@ -294,6 +294,30 @@ function create(deps) {
     } finally { attachedSet = null; }
   }
 
+  // The app's timer uses this pass: the same judgement as tick(), but the window can answer between agents
+  // (each agent is stat'ed / read synchronously, so one block over all of them froze the window for seconds).
+  let passing = false, stopped = false;
+  async function tickYielding() {
+    if (passing || stopped) return; // a slow pass is never overlapped by the next timer beat
+    passing = true;
+    try {
+      let paths = [];
+      try { paths = deps.agents() || []; } catch (e) { return; }
+      for (const p of paths) {
+        await (deps.yield ? deps.yield() : new Promise((r) => setImmediate(r)));
+        if (stopped) break; // the app began quitting while we waited
+        try {
+          if (deps.stillAttached && !deps.stillAttached(p)) continue; // closed or replaced while we waited
+          attachedSet = new Set(paths);
+          evaluate(p);
+        } catch (e) { log("keepgoing: evaluate " + p + " failed: " + (e && e.message)); }
+        finally { attachedSet = null; }
+      }
+      if (dirty) save();
+    } finally { passing = false; }
+  }
+  function stop() { stopped = true; if (dirty) save(); }
+
   // ---- settings / state for the UI
   function setEnabled(p, enabled) {
     if (p == null) { P.globalEnabled = !!enabled; log("keepgoing: ALL agents " + (enabled ? "ON" : "OFF")); }
@@ -362,7 +386,7 @@ function create(deps) {
     return { text, mission };
   }
 
-  return { tick, setEnabled, setRelentless, relentlessFor, relentlessState, getSettings, resumeText, snapshot: snap, _state: () => P };
+  return { tick, tickYielding, stop, setEnabled, setRelentless, relentlessFor, relentlessState, getSettings, resumeText, snapshot: snap, _state: () => P };
 }
 
 module.exports = { create };

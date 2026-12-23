@@ -555,7 +555,27 @@ const loadGovernor = (() => {
     const cfgm = require("./appConfig");
     const gk = (k) => { try { return cfgm.get(k); } catch (e) { return null; } };
     const fgProbe = require("./foregroundProbe").createPersistentProbe(); // one resident helper, compiled once (not a PowerShell + csc.exe per probe)
+    const workingNames = () => {
+      const out = [];
+      for (const a of listAgents({ noAvatar: true })) {
+        if (a.paused || approvalBlockedSince.has(a.path)) continue;
+        try { const act = getSessionActivity(sessionCwdPath(a.path)); if (act && act.working) out.push(path.basename(a.path)); } catch (e) { /* one agent's hiccup */ }
+      }
+      return out;
+    };
+    // turn gate (src/turnGate.js): off unless switched on in the settings
+    const gateFile = (n) => path.join(app.getPath("userData"), n);
+    const turnGate = require("./turnGate").create({
+      getSettings: () => ({ hard: gk("governorGateHard"), alwaysAllow: gk("governorAlwaysAllow"), maxRotating: gk("governorMaxRotating") }),
+      workingNames,
+      // the queue is encrypted with the app's own key, so a hand-written file is not accepted; no encryption = nothing saved
+      load: () => { try { return JSON.parse(require("electron").safeStorage.decryptString(fs.readFileSync(gateFile("gate-queue.bin")))); } catch (e) { if (e.code === "ENOENT") return []; throw e; } },
+      save: (items) => { const ss = require("electron").safeStorage; if (ss.isEncryptionAvailable()) fs.writeFileSync(gateFile("gate-queue.bin"), ss.encryptString(JSON.stringify(items))); },
+      log: (m) => fs.appendFile(gateFile("gate.log"), new Date().toISOString() + " " + m + "\n", () => {}),
+    });
+    app.on("before-quit", () => turnGate.stop());
     return LG.create({
+      turnGate,
       log: (m) => logStuckWatchdog(m),
       getSettings: () => {
         let on = true;
@@ -582,6 +602,7 @@ const loadGovernor = (() => {
   }
 })();
 app.on("before-quit", () => { try { if (loadGovernor) loadGovernor.stop(); } catch (e) { /* quitting */ } });
+app.on("will-quit", () => { try { if (keepGoing) keepGoing.stop(); } catch (e) { /* quitting */ } });
 // the renderer's auto-handoff asks before it starts a flow (a flow makes an agent work); fail-open on any problem
 ipcMain.handle("governor-admit", (event, { kind, agentPath } = {}) => {
   try {
@@ -1451,7 +1472,7 @@ if (!gotSingleInstanceLock) {
       await warmAllAgentStats();
       haltSweepRunning = false;
       checkForHaltedTurns().catch((e) => logStuckWatchdog(`checkForHaltedTurns error: ${e.message}`));
-      try { if (keepGoing) keepGoing.tick(); } catch (e) { logStuckWatchdog(`keepgoing tick error: ${e.message}`); }
+      if (keepGoing) keepGoing.tickYielding().catch((e) => logStuckWatchdog(`keepgoing tick error: ${e.message}`));
       try { if (keepGoingAttach) keepGoingAttach.tick().catch((e) => logStuckWatchdog(`keepgoing-attach error: ${e.message}`)); } catch (e) { logStuckWatchdog(`keepgoing-attach error: ${e.message}`); }
     }, STUCK_CHECK_INTERVAL_MS);
     setInterval(() => {
@@ -3149,23 +3170,21 @@ async function ensureAllAgentsBackgroundedImpl(progress) {
 const REPIN_AGENT_NAMES_INTERVAL_MS = 60 * 1000;
 const REPIN_LOG_EVERY_MS = 60 * 60 * 1000;
 const repinLogThrottle = require("./logThrottle").createLogThrottle(REPIN_LOG_EVERY_MS);
-// Stats are read ahead with async calls and one agent is handled per event-loop turn, so a slow disk does not freeze the app.
 let repinRunning = false;
 async function repinAllAgentNames() {
   if (repinRunning) return;
-  repinRunning = true;
-  try {
   let agents;
   try {
     agents = listAgents();
   } catch (e) {
     return; // the alive-sweep logs listAgents failures already; don't double-log every minute
   }
+  repinRunning = true;
   for (const agent of agents) {
     if (agent.paused) continue; // deliberately stopped - leave its conversation alone
     try {
       await require("./archive").warmStats(sessionCwdPath(agent.path));
-      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((r) => setImmediate(r)); // let input and painting run between agents
       const result = repinAgentName(sessionCwdPath(agent.path), agent.folderName);
       if (result) {
         // result.from is null when the tail held no agent-name at all (a fresh
@@ -3185,7 +3204,7 @@ async function repinAllAgentNames() {
       logStuckWatchdog(`repinAgentNames: ${agent.folderName} failed: ${e.message}`);
     }
   }
-  } finally { repinRunning = false; }
+  repinRunning = false;
 }
 
 // Read ahead the transcript stats of every agent before a sweep that uses them. Never throws.
@@ -4508,6 +4527,8 @@ try {
       for (const p of kgTestPaths()) if (!out.includes(p)) out.push(p);
       return out.filter((p) => !foreignOwnerNow(sessionCwdPath(p), undefined, 1500)); // v1.190.0; no mkdir: this runs for every agent every 30 s
     },
+    yield: () => yieldToUi(), // declared further down: looked up when called
+    stillAttached: (p) => { const s = ptySessions.get(p); return (!!s && !s.starting && !!s.proc) || kgTestPaths().includes(p); },
     // M5: stat-only signature (the glue reads the tail only when it changed)
     sig: (agentPath) => { const nt = require("./archive").newestTranscript(sessionCwdPath(agentPath)); return nt ? nt.mtimeMs + ":" + nt.size : null; },
     handoffActive: (agentPath) => { const at = kgHandoffActive.get(norm_kg(agentPath)); return !!at && Date.now() - at < 50 * 60 * 1000; },

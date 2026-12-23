@@ -165,9 +165,12 @@ const FEATURES = [
       step("governorMaxWorking", "text", "Most agents working at once", "Agents above this number wait for a slot. Default 6.", { optional: true, suggest: () => "6" }),
       step("governorMaxWorkingHeavy", "text", "Most agents working while a heavy app is in front", "Used while one of the heavy apps below is the window in front. Default 3.", { optional: true, suggest: () => "3" }),
       step("governorHeavyApps", "text", "Heavy apps (program names, separated by commas)", "For example: premiere, afterfx, resolve. Default: premiere.", { optional: true, suggest: () => "premiere" }),
+      step("governorGateHard", "text", "Turn gate (on or off)", "Holds agents until a slot is free and never releases them after a time-out (30 minutes at most). Default off.", { optional: true, suggest: () => "off" }),
+      step("governorAlwaysAllow", "text", "Agents the turn gate never holds (folder names, separated by commas)", "Your own requests are never held either.", { optional: true, suggest: () => "" }),
+      step("governorMaxRotating", "text", "Other agents working at once with the turn gate", "Counts the agents that are not on the list above. Default 1.", { optional: true, suggest: () => "1" }),
     ],
     help: "Keeps the PC responsive: agents start one at a time when the PC is calm, only a limited number work at once, and nudges and starts pause by themselves while the PC lags. On by default; turn it off here.",
-    agentHelp: "No setting is required. Optional text values: governorMaxWorking (default 6), governorMaxWorkingHeavy (3), governorHeavyApps (comma-separated program names, default premiere), governorCalmCpuPct (50), governorSlowLagMs (1500). Switch off with features.loadGovernor.enabled=false. Decisions are logged to stuck-turn-watchdog.log with the prefix \"governor:\".",
+    agentHelp: "No setting is required. Optional text values: governorMaxWorking (default 6), governorMaxWorkingHeavy (3), governorHeavyApps (comma-separated program names, default premiere), governorCalmCpuPct (50), governorSlowLagMs (1500). Turn gate (hard cap, default off): governorGateHard (on/off), governorAlwaysAllow (comma-separated agent folder names), governorMaxRotating (default 1); its log is gate.log in the data folder. Switch off with features.loadGovernor.enabled=false. Decisions are logged to stuck-turn-watchdog.log with the prefix \"governor:\".",
   },
   {
     id: "keepGoing", group: "advanced", title: "Keep working", tileId: null, wired: true, requires: ["tasksTool", "pythonExe"],

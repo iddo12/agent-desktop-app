@@ -195,6 +195,12 @@ function createStartLimiter(options = {}) {
       else schedule(o.pollMs);
       return;
     }
+    // turn gate: an exempt agent must not sit behind a held one
+    if (typeof o.prefer === "function") {
+      let i = -1;
+      try { i = queue.findIndex((q) => o.prefer(q.label)); } catch (e) { i = -1; }
+      if (i > 0) queue.unshift(queue.splice(i, 1)[0]);
+    }
     // v1.127.0 load governor: may the head of the queue start now? (one at a time, only when the PC is calm)
     if (typeof o.gate === "function") {
       let g = null;

@@ -1,3 +1,16 @@
+## v1.211.1 - Fewer freezes on a slow disk (2026-12-23, SE; the 1.210.2 work merged onto 1.211.0; needs a full restart; rollback: git revert the merge)
+- File stats are read ahead with async calls before the wake watcher, rename pass, halted-turn sweep and the chat/context/activity views use them; reads of the CLI state files are time-limited. Detail: CHANGELOG_v1.210.2.md.
+- At merge: add the `## v1.211.1` heading to CLAUDE.md (untracked, so not in this branch).
+
+## v1.211.0 - Turn gate: a hard cap on agents rotating at once; plus yield fixes for the wake watcher, rename pass and keep-going check (2026-12-23, Security; QA PASS; Iddo merge yes card 08-69; needs a full restart; rollback: git revert the three merges)
+Merged 2026-12-23: sec/turn-gate, sec/yield-scans, sec/yield-keepgoing. Gate switched on at merge (governorGateHard, governorAlwaysAllow "Specs,Software Engineering,Security", governorMaxRotating 1). Prompt Maker Clear button included (1.210.1).
+- Why: every load-governor wait is time-bounded and then released, so under a full cap everything got through anyway
+- New src/turnGate.js: non-exempt starts, keep-going nudges, hand-offs and wake requests are held until a slot is free (30 min ceiling), first come first served, one release per 5 s; the owner's own actions and dictation pass
+- A held wake is answered "queued" at once, saved encrypted to <userData>\gate-queue.bin (at most 20), checked again and delivered later (dropped after 24 h); log: <userData>\gate.log. Only the agent's name is saved: after a restart a held wake arrives as a fixed note without its original text.
+- Start limiter: an exempt agent no longer waits behind a held one
+- Not covered: agent-to-agent messages and cron wakes inside Claude Code do not pass through Agent Desktop
+- New settings governorGateHard, governorAlwaysAllow, governorMaxRotating (SETUP.md regenerated). Test tests/turnGate.test.js
+
 ## v1.199.0 - My Secrets pane, read only (2026-12-14, Security; code review SE OK, QA PASS at 081f317; needs a full restart; rollback: git revert)
 - Sidebar entry "My Secrets": number, name, service, kind, status, "requested by (self-declared)" and dates of the vault entries; pending requests first with their instructions, a count badge and one line under the waiting bar; lock-state chip; buttons "Open My Secrets" and "Copy number". No paste form, no unlock, delete or value anywhere in Agent Desktop.
 - Main runs only `kleis.py list | state | open` with the configured Python (one found on PATH is refused). Entries are rebuilt from a field whitelist before IPC, so the free-text note never reaches the window. A broken or half-synced index keeps the last good list. Polls every 60 s while open, else every 5 minutes. Never runs in demo or test mode.

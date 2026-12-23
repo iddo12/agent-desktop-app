@@ -4,7 +4,7 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   const api = window.api, PM = window.PromptMaker;
-  const els = { rec: $("pw-rec"), status: $("pw-status"), tasks: $("pw-tasks"), hours: $("pw-hours"), agent: $("pw-agent"), lang: $("pw-lang"), prev: $("pw-preview"), copy: $("pw-copy"), msg: $("pw-msg"), runs: $("pw-runs"), top: $("pw-top"), close: $("pw-close") };
+  const els = { rec: $("pw-rec"), status: $("pw-status"), tasks: $("pw-tasks"), hours: $("pw-hours"), agent: $("pw-agent"), lang: $("pw-lang"), prev: $("pw-preview"), copy: $("pw-copy"), clear: $("pw-clear"), msg: $("pw-msg"), runs: $("pw-runs"), top: $("pw-top"), close: $("pw-close") };
   let info = { owner: "", reportCmd: "", runId: "" }, voiceUsed = false, rec = null, stream = null, chunks = [];
 
   function say(el, t) { el.textContent = t || ""; }
@@ -83,6 +83,7 @@
 
   els.rec.addEventListener("click", () => { if (rec && rec.state === "recording") stopRec(); else startRec(); });
   els.copy.addEventListener("click", onCopy);
+  els.clear.addEventListener("click", () => { els.tasks.value = ""; voiceUsed = false; say(els.msg, ""); say(els.status, ""); refresh(); els.tasks.focus(); });
   for (const el of [els.tasks, els.hours]) el.addEventListener("input", () => { say(els.msg, ""); refresh(); });
   els.top.addEventListener("click", async () => { const r = await api.windowAction("ontop-toggle").catch(() => null); if (r && r.ok) els.top.classList.toggle("on", !!r.onTop); });
   els.close.addEventListener("click", () => api.windowAction("close"));
