@@ -112,6 +112,9 @@ const KEYS = {
   governorMaxWorkingHeavy: { kind: "text", label: "Load governor: most agents working while a heavy app is in front (default 3)", derive: () => null },
   governorHeavyApps: { kind: "text", label: "Load governor: heavy apps, program names separated by commas (default premiere)", derive: () => null },
   governorCalmCpuPct: { kind: "text", label: "Load governor: CPU percent below which the PC counts as calm (default 50)", derive: () => null },
+  governorGateHard: { kind: "text", label: "Turn gate: hold agents until a slot is free, never release them after a time-out (on / off, default off)", derive: () => null },
+  governorAlwaysAllow: { kind: "text", label: "Turn gate: agents it never holds, folder names separated by commas", derive: () => null },
+  governorMaxRotating: { kind: "text", label: "Turn gate: other agents working at once (default 1)", derive: () => null },
   governorSlowLagMs: { kind: "text", label: "Load governor: system lag in milliseconds that triggers the slow-down (default 1500)", derive: () => null },
   planTier: { kind: "choice", choices: ["pro", "max5x", "max20x"], label: "Claude plan", derive: () => null },
   // Voice (speech engine on this PC; nothing is auto-detected, so a fresh computer shows "needs setup")

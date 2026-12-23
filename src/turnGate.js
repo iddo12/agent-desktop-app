@@ -1,0 +1,150 @@
+// Turn gate: a HARD cap on how many agents rotate at once. The load governor's own waits are all bounded (they release after 1-5 min),
+// so under a full cap everything got through anyway. With the gate on, a start / nudge / hand-off / wake of a non-exempt agent stays
+// held until a slot is free. Off by default; the names and numbers come from the app settings.
+//
+// Holds only what goes THROUGH Agent Desktop. Agent-to-agent messages and cron wakes inside Claude Code never pass here.
+//
+// Pure logic: clock, timers, the file store and the "who is working" list are injected (tests/turnGate.test.js).
+// Fail-open: any error in here admits. Ceiling: nothing is held longer than maxHoldMs.
+
+"use strict";
+
+const DEFAULTS = { hard: false, alwaysAllow: [], maxRotating: 1, releaseGapMs: 5000, reserveMs: 60000, maxHoldMs: 30 * 60 * 1000 };
+
+const norm = (s) => String(s == null ? "" : s).trim().toLowerCase().replace(/ agent$/, "").trim();
+
+function sanitize(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const list = Array.isArray(r.alwaysAllow) ? r.alwaysAllow : String(r.alwaysAllow || "").split(/[,;\n]/);
+  const n = Number(r.maxRotating);
+  return {
+    hard: r.hard === true || /^(true|1|on|yes)$/i.test(String(r.hard || "")),
+    alwaysAllow: list.map(norm).filter(Boolean),
+    maxRotating: r.maxRotating !== "" && r.maxRotating != null && Number.isInteger(n) && n >= 0 && n <= 50 ? n : DEFAULTS.maxRotating,
+  };
+}
+
+// deps: getSettings() -> {hard, alwaysAllow, maxRotating}; workingNames() -> [agent folder names] | null;
+//       load() -> [items]; save(items); deliver(item) -> Promise<{ok}>; now, setTimeout, clearTimeout, log
+function create(deps) {
+  const d = deps || {};
+  const now = d.now || Date.now;
+  const setT = d.setTimeout || setTimeout;
+  const clearT = d.clearTimeout || clearTimeout;
+  let deliver = d.deliver || null;                       // set later when the wake handler exists
+  const log = (line) => { try { if (d.log) d.log("turn gate: " + line); } catch (e) { /* logging never decides */ } };
+
+  const reserved = new Map(); // name -> admitted at (counts as working until the transcript shows it)
+  const asking = new Map();   // name -> { since, last }: re-polling callers (start / nudge / hand-off), FIFO by since
+  let held = [];              // wake requests: { name, payload, since, tries }
+  let lastReleaseAt = -Infinity, timer = null, delivering = false, stopped = false;
+
+  try { const x = d.load ? d.load() : []; if (Array.isArray(x)) held = x.filter((i) => i && i.name && i.payload); } catch (e) { log("cannot read the saved queue (" + e.message + ")"); }
+  const persist = () => { try { if (d.save) d.save(held); } catch (e) { log("cannot save the queue (" + e.message + ")"); } };
+
+  function S() {
+    let raw = null;
+    try { raw = d.getSettings ? d.getSettings() : null; } catch (e) { raw = null; }
+    return sanitize(raw);
+  }
+  const exempt = (name) => S().alwaysAllow.includes(norm(name));
+
+  function rotating(s) {
+    const t = now();
+    for (const [k, at] of reserved) if (t - at > DEFAULTS.reserveMs) reserved.delete(k);
+    const w = d.workingNames ? d.workingNames() : null;
+    if (!Array.isArray(w)) return null;
+    const set = new Set(w.map(norm));
+    for (const k of reserved.keys()) set.add(k);
+    for (const k of s.alwaysAllow) set.delete(k);
+    return set;
+  }
+
+  // true = this agent may get a turn now. No side effects.
+  function hasSlot(name, s) {
+    const set = rotating(s);
+    if (set === null) return true;                 // cannot count: fail-open
+    if (set.has(norm(name))) return true;          // already rotating: no extra turn
+    return set.size < s.maxRotating && now() - lastReleaseAt >= DEFAULTS.releaseGapMs;
+  }
+  function take(name) { reserved.set(norm(name), now()); lastReleaseAt = now(); }
+
+  // start / nudge / hand-off: the caller asks again until it gets ok. o = { urgent } (the owner's own action).
+  function admit(kind, name, o) {
+    try {
+      const s = S();
+      if (!s.hard || (o && o.urgent) || s.alwaysAllow.includes(norm(name))) return { ok: true, reason: "" };
+      const t = now(), key = norm(name);
+      for (const [k, v] of asking) if (t - v.last > 180000) asking.delete(k); // stopped asking
+      let a = asking.get(key);
+      if (!a) { a = { since: t, last: t }; asking.set(key, a); log("holding " + kind + " " + name); }
+      a.last = t;
+      const late = t - a.since >= DEFAULTS.maxHoldMs;
+      // nobody overtakes: an older held wake or an older asker goes first
+      const older = held.some((h) => h.since < a.since) || [...asking.values()].some((v) => v.since < a.since);
+      if (!late && (older || !hasSlot(name, s))) return { ok: false, reason: "turn gate: " + s.maxRotating + " rotating agent(s) at a time" };
+      asking.delete(key); take(name);
+      log("released " + kind + " " + name + " after " + Math.round((t - a.since) / 1000) + " s" + (late ? " (maximum hold)" : ""));
+      return { ok: true, reason: "" };
+    } catch (e) { log("error, admitting (" + e.message + ")"); return { ok: true, reason: "" }; }
+  }
+
+  // wake request: { ok:true } = deliver now; { ok:false, queued:true } = kept here and delivered later.
+  function wake(name, payload) {
+    try {
+      const s = S();
+      if (!s.hard || s.alwaysAllow.includes(norm(name))) return { ok: true };
+      if (!held.length && !asking.size && hasSlot(name, s)) { take(name); return { ok: true }; }
+      const same = held.find((h) => h.name === name && h.payload.text === payload.text);
+      if (!same) { held.push({ name, payload, since: now(), tries: 0 }); persist(); log("queued wake " + name + " (" + held.length + " waiting)"); }
+      schedule();
+      return { ok: false, queued: true };
+    } catch (e) { log("error, admitting (" + e.message + ")"); return { ok: true }; }
+  }
+
+  function schedule() {
+    if (timer || stopped || !held.length) return;
+    timer = setT(() => { timer = null; drain(); }, 1000);
+    if (timer && typeof timer.unref === "function") timer.unref();
+  }
+
+  // one release per pass; the item leaves the saved queue only after the delivery succeeded
+  function drain() {
+    if (stopped || delivering || !held.length) return Promise.resolve();
+    if (!deliver) { schedule(); return Promise.resolve(); }
+    let go = false;
+    const head = held[0];
+    try {
+      const s = S(), t = now();
+      const askerFirst = [...asking.values()].some((v) => v.since < head.since && t - v.last <= 180000);
+      go = !s.hard || t - head.since >= DEFAULTS.maxHoldMs || (!askerFirst && hasSlot(head.name, s));
+    } catch (e) { log("error, releasing (" + e.message + ")"); go = true; }
+    if (!go) { schedule(); return Promise.resolve(); }
+    delivering = true; take(head.name);
+    return Promise.resolve()
+      .then(() => deliver(head))
+      .catch((e) => ({ ok: false, reason: e && e.message }))
+      .then((r) => {
+        delivering = false;
+        head.tries += 1;
+        if ((r && r.ok) || head.tries >= 3) {
+          held = held.filter((h) => h !== head);
+          log((r && r.ok ? "delivered wake " : "GAVE UP on wake ") + head.name + " after " + Math.round((now() - head.since) / 1000) + " s" + (r && r.ok ? "" : " (" + (r && r.reason) + ")"));
+        } else {
+          reserved.delete(norm(head.name));
+          held = held.filter((h) => h !== head).concat(head);
+        }
+        persist(); schedule();
+      });
+  }
+
+  function start() { stopped = false; schedule(); }
+  function stop() { stopped = true; if (timer) clearT(timer); timer = null; } // the saved queue is delivered after the next start
+  function waiting() { return held.map((h) => h.name).concat([...asking.keys()]); }
+
+  function setDeliver(fn) { deliver = fn; schedule(); }
+
+  return { admit, wake, exempt, waiting, start, stop, drain, setDeliver };
+}
+
+module.exports = { create, sanitize, DEFAULTS };

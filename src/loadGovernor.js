@@ -305,6 +305,13 @@ function create(deps) {
   }
 
   // ---- admission --------------------------------------------------------------------------------------------------------------------
+  const gate = d.turnGate || null; // hard cap on rotating agents (src/turnGate.js); its exempt agents also skip the soft cap
+  function exempt(label) { try { return !!(gate && label && gate.exempt(label)); } catch (e) { return false; } }
+  function gateRefusal(kind, label, o) {
+    if (!gate || (kind !== "start" && kind !== "nudge" && kind !== "handoff")) return null;
+    try { const g = gate.admit(kind, label, o); return g && g.ok === false ? { ok: false, reason: g.reason, released: false } : null; } catch (e) { return null; }
+  }
+
   // -> { ok, reason, wait } ; no side effects
   function check(kind, o) {
     const S = settings();
@@ -314,7 +321,7 @@ function create(deps) {
     if (st === "slow") return { ok: false, reason: "PC under heavy load (" + stateReason + ")", wait: "slow" };
     const w = workingNow();
     const cap = capFor(S, foregroundNow());
-    if (w !== null && w + reservedNow() >= cap) return { ok: false, reason: "working cap " + cap + " reached (" + w + " working" + (reservedNow() ? " + " + reservedNow() + " starting" : "") + ")", wait: "cap" };
+    if (w !== null && w + reservedNow() >= cap && !exempt(o && o.label)) return { ok: false, reason: "working cap " + cap + " reached (" + w + " working" + (reservedNow() ? " + " + reservedNow() + " starting" : "") + ")", wait: "cap" };
     if (kind === "start") {
       if (st === "warmup") return { ok: false, reason: "collecting load samples", wait: "calm" };
       if (!calmNow(S, lastStartAt)) {
@@ -336,6 +343,8 @@ function create(deps) {
     let w = waitSince.get(key);
     if (w && t - w.last > 180000) w = undefined; // nobody asked about this label for 3 min: an old timestamp must not release it instantly
     if (r.ok) {
+      const held = gateRefusal(kind, label, o);
+      if (held) { changed(); return held; }
       commit(kind, S);
       waitSince.delete(key);
       if (w) say("admit:" + key, "admitted " + kind + " " + label + " after " + Math.round((t - w.since) / 1000) + " s wait", 1000);
@@ -349,6 +358,8 @@ function create(deps) {
     const bound = kind === "start" ? S.maxWaitMs : kind === "nudge" || kind === "handoff" ? S.deferMaxWaitMs : 0;
     const floor = kind === "start" && t - bornAt >= S.startFloorAfterMs && t - lastStartAt >= S.startFloorGapMs;
     if (r.wait !== "slow" && ((bound && t - w.since >= bound) || floor)) {
+      const held = gateRefusal(kind, label, o); // a load-governor time-out never gets past the hard cap
+      if (held) { changed(); return held; }
       waitSince.delete(key);
       commit(kind, S);
       say("release:" + key, "released " + kind + " " + label + " after " + Math.round((t - w.since) / 1000) + " s (" + r.reason + ") - " + (floor && !(bound && t - w.since >= bound) ? "never-calm floor: one start per " + Math.round(S.startFloorGapMs / 1000) + " s" : "waited the maximum"), 1000);
@@ -423,7 +434,9 @@ function create(deps) {
     const s = snapshot();
     if (!s.enabled) return { show: false, kind: "none", text: "", queued: 0, boxed: [] };
     const lw = limiterSnap && Array.isArray(limiterSnap.waiting) ? limiterSnap.waiting : [];
-    const names = Array.from(new Set(lw.concat(s.waiting))).filter(Boolean);
+    let gw = [];
+    try { gw = gate ? gate.waiting() : []; } catch (e) { gw = []; }
+    const names = Array.from(new Set(lw.concat(s.waiting, gw))).filter(Boolean);
     const n = names.length;
     const list = n ? " (" + names.slice(0, 4).join(", ") + (n > 4 ? ", ..." : "") + ")" : "";
     if (s.state === "slow") {
@@ -437,6 +450,7 @@ function create(deps) {
     return { show: false, kind: "none", text: "", queued: 0, boxed: [], guardOn: true };
   }
   function lastWaitReason(s) {
+    try { if (gate && gate.waiting().length) return "The turn gate limits how many agents rotate at once; queued work is delivered when a slot is free."; } catch (e) { /* plain text below */ }
     const cap = s.cap;
     if (s.working !== null && s.working + s.reserved >= cap) return "At most " + cap + " agents work at once" + (s.heavy ? " while " + s.foreground + " is in front" : "") + ".";
     return "Agents start one at a time, when the PC is calm.";
@@ -460,7 +474,7 @@ function create(deps) {
   }
   function refreshSettings() { cached = { at: -Infinity, S: null }; }
 
-  return { start, stop, tick, ingest, check, admit, waitForSlot, nudgeBlock, maxConcurrentStarts, unreserve, snapshot, banner, state: currentState, refreshSettings, _drain: drain, _samples: samples };
+  return { exempt, turnGate: gate, start, stop, tick, ingest, check, admit, waitForSlot, nudgeBlock, maxConcurrentStarts, unreserve, snapshot, banner, state: currentState, refreshSettings, _drain: drain, _samples: samples };
 }
 
 module.exports = { create, createSystemMeasure, sanitizeSettings, parseList, normProc, isHeavy, capFor, notCalmReason, slowHit, recoverOk, DEFAULTS, LIMITS };
