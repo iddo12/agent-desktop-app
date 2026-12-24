@@ -64,6 +64,7 @@ t("ARGUS reads the configured shared reports folder (any drive, any name)", () =
   const a = c.ctx.argus();
   assert.strictEqual(a.reports, reports);
   assert.strictEqual(argus.getDecisionCount(a), 2);
+  assert.deepStrictEqual(argus.getDecisionBadge(a), { count: 2, blocked: false });
   return argus.getArgusData(a, { refresh: false }).then((d) => {
     assert.strictEqual(d.agents.length, 1); assert.strictEqual(d.decisions.length, 2);
     assert.strictEqual(d.recommendations.week, "2026-W41");

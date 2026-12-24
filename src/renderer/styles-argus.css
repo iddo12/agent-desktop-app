@@ -5,7 +5,7 @@
   --argus-warn: #c62828; --argus-warn-bg: #fdecec;
   --argus-caut: #a66300; --argus-caut-bg: #fff3dd;
   --argus-adv: #0277a8;  --argus-adv-bg: #e7f4fa;
-  --argus-dec: #4b4fc4;  --argus-dec-bg: #eeeefd;
+  --argus-accent: #4b4fc4;
   --argus-up: #2e7d32;   --argus-down: #c62828;
 }
 
@@ -23,11 +23,12 @@
 .argus-nav-lamps { display: flex; gap: 4px; }
 .argus-dot { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; color: #fff; font-size: 11px; font-weight: 700;
   display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
-.argus-dot.warn { background: var(--argus-warn); } .argus-dot.caut { background: var(--argus-caut); } .argus-dot.dec { background: var(--argus-dec); }
+.argus-dot.warn { background: var(--argus-warn); } .argus-dot.caut { background: var(--argus-caut); } .argus-dot.dec { background: var(--needs-pending); } .argus-dot.dec.blocked { background: var(--needs-blocked); }
 
 /* ---- header badge in the chat header ---- */
-.argus-badge { border: 1px solid var(--argus-dec); color: var(--argus-dec); background: var(--argus-dec-bg);
+.argus-badge { border: 1px solid var(--needs-pending); color: var(--needs-pending); background: var(--needs-pending-bg);
   border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.argus-badge.blocked { border-color: var(--needs-blocked); color: var(--needs-blocked); background: var(--needs-blocked-bg); }
 .argus-badge.none { border-color: var(--border); color: var(--text-muted); background: transparent; font-weight: 400; }
 
 /* ---- Argus open: the sidebar narrows, but the user sets how far ----
@@ -147,11 +148,12 @@ body.argus-open.argus-sidebar-wide #sidebar #sidebar-header { padding: 16px 12px
   letter-spacing: .08em; color: var(--text-muted); background: var(--bg-app); font-variant-numeric: tabular-nums; }
 .argus-lamp.on.warn { background: var(--argus-warn); border-color: var(--argus-warn); color: #fff; }
 .argus-lamp.on.caut { background: var(--argus-caut); border-color: var(--argus-caut); color: #fff; }
-.argus-lamp.on.dec  { background: var(--argus-dec);  border-color: var(--argus-dec);  color: #fff; }
+.argus-lamp.on.dec  { background: var(--needs-pending); border-color: var(--needs-pending); color: #fff; }
+.argus-lamp.on.dec.blocked { background: var(--needs-blocked); border-color: var(--needs-blocked); }
 .argus-btn { border: 1px solid var(--border); background: var(--bg-panel); color: var(--text); border-radius: 7px;
   padding: 5px 12px; font: inherit; font-size: 12px; cursor: pointer; }
 .argus-btn:hover { background: var(--bg-hover); }
-.argus-btn.primary { border-color: var(--argus-dec); color: var(--argus-dec); }
+.argus-btn.primary { border-color: var(--argus-accent); color: var(--argus-accent); }
 .argus-close { width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel);
   color: var(--text-muted); font-size: 19px; line-height: 1; cursor: pointer; }
 .argus-close:hover { background: var(--bg-hover); color: var(--text); }
@@ -191,7 +193,8 @@ body.argus-open.argus-sidebar-wide #sidebar #sidebar-header { padding: 16px 12px
 
 .argus-item { border-left: 4px solid var(--border); border-radius: 6px; padding: 7px 10px; margin: 5px 0; cursor: pointer; }
 .argus-item:hover { background: var(--bg-hover); }
-.argus-item.decision { border-left-color: var(--argus-dec); background: var(--argus-dec-bg); }
+.argus-item.decision { border-left-color: var(--needs-pending); background: var(--needs-pending-bg); }
+.argus-item.decision.blocked { border-left-color: var(--needs-blocked); background: var(--needs-blocked-bg); }
 .argus-item.warning { border-left-color: var(--argus-warn); background: var(--argus-warn-bg); }
 .argus-item.caution { border-left-color: var(--argus-caut); background: var(--argus-caut-bg); }
 .argus-item.advisory { border-left-color: var(--argus-adv); }
@@ -218,7 +221,7 @@ body.argus-open.argus-sidebar-wide #sidebar #sidebar-header { padding: 16px 12px
 /* Deltas are grey with an arrow: red and amber are reserved for warning and
    caution (aviation practice - non-alert use of alert colours blunts them). */
 .argus-delta { color: var(--text-muted); }
-.argus-tag.new { border-color: var(--argus-dec); color: var(--argus-dec); font-weight: 600; }
+.argus-tag.new { border-color: var(--argus-accent); color: var(--argus-accent); font-weight: 600; }
 .argus-tag.stale { border-color: var(--argus-caut); color: var(--argus-caut); }
 
 /* ---------------------------------------------------------------------------
@@ -369,7 +372,7 @@ body.argus-open.argus-sidebar-wide #sidebar #sidebar-header { padding: 16px 12px
    anything, and it is the feedback the whole research programme runs on. */
 .argus-verdict { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .argus-btn.verdict { font-size: 11.5px; padding: 3px 10px; }
-.argus-btn.verdict.on { background: var(--argus-dec, #4b5bd4); border-color: var(--argus-dec, #4b5bd4); color: #fff; }
+.argus-btn.verdict.on { background: var(--argus-accent, #4b5bd4); border-color: var(--argus-accent, #4b5bd4); color: #fff; }
 .argus-verdict-state { font-size: 11.5px; color: var(--text-muted); }
 
 /* Where an idea came from. Links open outside the app. */
