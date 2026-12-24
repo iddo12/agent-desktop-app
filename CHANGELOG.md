@@ -1,3 +1,5 @@
+## v1.211.1 - Status colours: NEEDS YOU lamp, nav dot, header badge and main-screen Decision cards are red when something is blocked, orange when pending (2026-12-24, SE; QA PASS e22d5c2; Iddo merge yes card 10-32; shows after a restart; rollback: git revert -m 1 d92882c)
+
 ## v1.211.0 - Turn gate: a hard cap on agents rotating at once; plus yield fixes for the wake watcher, rename pass and keep-going check (2026-12-23, Security; QA PASS; Iddo merge yes card 08-69; needs a full restart; rollback: git revert the three merges)
 Merged 2026-12-23: sec/turn-gate, sec/yield-scans, sec/yield-keepgoing. Gate switched on at merge (governorGateHard, governorAlwaysAllow "Specs,Software Engineering,Security", governorMaxRotating 1). Prompt Maker Clear button included (1.210.1).
 - Why: every load-governor wait is time-bounded and then released, so under a full cap everything got through anyway
