@@ -19,11 +19,11 @@
     "libmime": "^5.4.7"
   },
   "devDependencies": {
-    "electron": "~41.10.7",
+    "electron": "~45.8.2",
     "eslint": "^9.39.5"
   },
   "allowScripts": {
-    "electron@41.10.7": true,
+    "electron@45.8.2": true,
     "node-pty@1.1.0": true
   }
 }
