@@ -227,4 +227,11 @@ function getDecisionCount(ctx) {
   return d && Array.isArray(d.items) ? d.items.length : 0;
 }
 
-module.exports = { getArgusData, getDecisionCount, openSource, setIdeaDecision, subscriberUrl, openSubscriberPage };
+// Count plus "is any of them blocked", so the badge colour follows the 60 s poll.
+function getDecisionBadge(ctx) {
+  const d = ready(ctx) && readJson(path.join(ctx.reports, "status", "_decisions.json"));
+  const items = d && Array.isArray(d.items) ? d.items : [];
+  return { count: items.length, blocked: items.some((i) => i && i.blocked) };
+}
+
+module.exports = { getArgusData, getDecisionCount, getDecisionBadge, openSource, setIdeaDecision, subscriberUrl, openSubscriberPage };

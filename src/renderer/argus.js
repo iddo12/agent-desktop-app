@@ -1294,9 +1294,9 @@
     // in rank order with the owning agent shown on each row instead.
     const ranked = /coo/i.test(data.decisionsBuiltBy || "");
     const decisionRow = (d, showAgent) => {
-      const r = el("div", "argus-item decision expandable");
+      const r = el("div", "argus-item decision expandable" + (d.blocked ? " blocked" : ""));
       r.appendChild(el("div", "argus-item-title", d.title));
-      const metaBits = [showAgent && d.agent ? shortAgent(d.agent) : null, d.group].filter(Boolean);
+      const metaBits = [showAgent && d.agent ? shortAgent(d.agent) : null, d.group, d.blocked ? "blocked" : null].filter(Boolean);
       if (metaBits.length) r.appendChild(el("div", "argus-item-meta", metaBits.join(" · ")));
       const more = el("div", "argus-item-more");
       more.appendChild(el("div", "argus-item-detail", d.detail));
@@ -1549,7 +1549,7 @@
   // Bridge, "maybe also in agent desktop head as well").
   let badge = null;
   let lastCount = 0;
-  let lastBlocked = false; // the count-only poll cannot tell, so keep what the last full load saw
+  let lastBlocked = false;
   function updateBadge(n, blocked) {
     lastCount = n;
     if (blocked !== undefined) lastBlocked = !!blocked;
@@ -1571,7 +1571,7 @@
     badge.classList.toggle("none", !n);
   }
   async function pollBadge() {
-    try { updateBadge(await window.api.argusDecisionCount()); } catch (e) { /* keep last */ }
+    try { const b = await window.api.argusDecisionCount(); updateBadge(b.count, b.blocked); } catch (e) { /* keep last */ }
   }
   // The chat header is rebuilt on agent switch; put the badge back.
   new MutationObserver(() => {
