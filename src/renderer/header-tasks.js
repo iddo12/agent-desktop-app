@@ -739,29 +739,6 @@
       badge.setAttribute("role", "img");
       badge.setAttribute("aria-label", window.LeftPane ? window.LeftPane.needsWord(needs.kind, needs.why) : needs.why);
     });
-    updateNeedChips();
-  }
-
-  // Count chips above the agent list: how many agents are blocked / pending. A click goes to the first such agent.
-  function updateNeedChips() {
-    const list = document.getElementById("agent-list");
-    if (!list) return;
-    let box = document.getElementById("xp-need-chips");
-    if (!box) { box = document.createElement("div"); box.id = "xp-need-chips"; list.parentNode.insertBefore(box, list); }
-    for (const [kind, glyph, word] of [["blocked", "!", "blocked"], ["pending", "\u2026", "pending"]]) {
-      let chip = box.querySelector(".xp-need-chip." + kind);
-      if (!chip) {
-        chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "xp-need-chip " + kind;
-        chip.addEventListener("click", () => { const row = list.querySelector(".agent-item.xp-needs-" + kind); if (row) row.scrollIntoView({ block: "center" }); });
-        box.appendChild(chip);
-      }
-      const n = list.querySelectorAll(".agent-item.xp-needs-" + kind).length;
-      const text = glyph + " " + n + " " + word;
-      if (chip.textContent !== text) { chip.textContent = text; chip.title = n + (n === 1 ? " agent " : " agents ") + word + ". Click to show the first."; }
-      chip.hidden = !n;
-    }
   }
 
   function buildLegend() {
