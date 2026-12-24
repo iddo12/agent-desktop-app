@@ -743,7 +743,7 @@
         : "Collected from each agent's open items. The " + leadWord() + " ranks this queue once it has run today.");
       if (!D.length) { dText(host, "Nothing is waiting on you."); return; }
       D.forEach((d, i) => {
-        const r = el("div", "argus-item decision");
+        const r = el("div", "argus-item decision" + (d.blocked ? " blocked" : ""));
         r.appendChild(el("div", "argus-item-title", (d.rank ? d.rank + ". " : (i + 1) + ". ") + d.title));
         const bits = [shortAgent(d.agent) || "fleet-wide"];
         if (d.group) bits.push(d.group);
@@ -1212,7 +1212,10 @@
     setLamp(lampW, W.length, "WARNING", () => openDetail(`Warnings · ${W.length}`, alertsDetail(W, [], [], [])));
     setLamp(lampC, C.length, "CAUTION", () => openDetail(`Cautions · ${C.length}`, alertsDetail([], C, [], [])));
     setLamp(lampD, D.length, "NEEDS YOU", () => openDetail(`Decision queue · ${D.length}`, decisionsDetail(D)));
-    updateNav(W.length, C.length, D.length);
+    // One NEEDS YOU lamp, coloured by the worst item: red if any is blocked, otherwise orange.
+    const dBlocked = D.some((d) => d.blocked);
+    lampD.classList.toggle("blocked", dBlocked);
+    updateNav(W.length, C.length, D.length, dBlocked);
 
     // Glance: the number strip.
     const sec = roleAgent("security");
@@ -1507,12 +1510,12 @@
     }
   }
 
-  function updateNav(w, c, d) {
+  function updateNav(w, c, d, blocked) {
     navLamps.textContent = "";
     if (w) navLamps.appendChild(el("span", "argus-dot warn", String(w)));
     if (c) navLamps.appendChild(el("span", "argus-dot caut", String(c)));
-    if (d) navLamps.appendChild(el("span", "argus-dot dec", String(d)));
-    updateBadge(d);
+    if (d) navLamps.appendChild(el("span", "argus-dot dec" + (blocked ? " blocked" : ""), String(d)));
+    updateBadge(d, blocked);
   }
 
   async function load(refresh) {
@@ -1546,8 +1549,10 @@
   // Bridge, "maybe also in agent desktop head as well").
   let badge = null;
   let lastCount = 0;
-  function updateBadge(n) {
+  let lastBlocked = false; // the count-only poll cannot tell, so keep what the last full load saw
+  function updateBadge(n, blocked) {
     lastCount = n;
+    if (blocked !== undefined) lastBlocked = !!blocked;
     const controls = document.querySelector("#chat-header .xp-controls");
     if (!controls) return;
     if (!badge || !controls.contains(badge)) {
@@ -1556,7 +1561,8 @@
       badge.addEventListener("click", () => openArgus("decisions"));
       controls.insertBefore(badge, controls.firstChild);
     }
-    // v1.71.0: bell icon + label + round count (blue, the only coloured control in the bar).
+    // v1.71.0: bell icon + label + round count (orange, red when something is blocked; the only coloured control in the bar).
+    badge.classList.toggle("blocked", n > 0 && lastBlocked);
     badge.textContent = "";
     if (typeof window.xpIcon === "function") badge.appendChild(window.xpIcon("bell"));
     badge.appendChild(el("span", "xp-lbl", "Needs you"));

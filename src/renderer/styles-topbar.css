@@ -235,13 +235,14 @@ body.dark #xp-reset-tip .xp-pc-use.under { background: #5ad0a8; }
 .xp-ico { flex-shrink: 0; }
 .xp-menu-btn .xp-chev { margin-left: -2px; opacity: 0.7; }
 
-/* Needs you: the only coloured pill. Blue, bell + word + round count (same round shape as the Tasks count). */
+/* Needs you: the only coloured pill. Orange, red when something is blocked; bell + word + round count (same round shape as the Tasks count). */
 .argus-badge { padding: 0 10px; border-radius: var(--radius-control); font-weight: 600; }
 .argus-badge .xp-need-n {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px;
-  background: var(--argus-dec); color: #fff; font-size: 0.68rem; font-weight: 600;
+  background: var(--needs-pending); color: #fff; font-size: 0.68rem; font-weight: 600;
 }
+.argus-badge.blocked .xp-need-n { background: var(--needs-blocked); }
 .argus-badge.none .xp-need-n { background: var(--text-muted); }
 
 /* ---------- narrow header (the owner does not run the app fullscreen) ---------- */
