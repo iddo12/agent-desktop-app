@@ -14,8 +14,8 @@
 
   // the site really contacted (not what stands after ?@ or #@); a long one is cut on the LEFT, the owner of a name is at its end
   function host(a) {
-    const m = /https?:\/\/[^\s"'<>]+/i.exec(a);
-    try { const h = m ? new URL(m[0]).hostname : ""; return h.length > 60 ? "…" + h.slice(-59) : h; } catch (e) { return ""; }
+    const m = /https?:\/\/\S+/i.exec(a);   // everything up to a space: URL() decides where the host is
+    try { const h = m ? new URL(m[0].replace(/["'<>)\]]+$/, "")).hostname : ""; return h.length > 60 ? "…" + h.slice(-59) : h; } catch (e) { return ""; }
   }
   // The first word(s), quoted as they are. NEVER turned into a claim of what the command does: line breaks may be folded
   // into spaces, so anything can follow "git commit".
@@ -30,7 +30,7 @@
     if (t === "bash" || t === "powershell") {
       if (risk === "destructive") return ["run a command that can delete or overwrite something, or stop a program", ""];
       if (risk === "read" && !cut) return ["run a command that only looks and changes nothing", ""];
-      const hidden = /\s-e(nc?|ncodedcommand)?\s+[A-Za-z0-9+/=]{16,}/i.test(a) ? " Part of it is encoded, so it cannot be read here." : "";
+      const hidden = /\b(powershell|pwsh)(\.exe)?\b.*\s-(e|ec|en|enc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}/i.test(a) ? " Part of it is encoded, so it cannot be read here." : "";
       return ["run a command that may change files or settings, or send data out", start(a) + hidden];
     }
     const f = cut ? "" : fileName(a);

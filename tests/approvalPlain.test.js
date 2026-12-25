@@ -23,6 +23,10 @@ assert.ok(say("mcp__gmail__delete_thread", "").includes("can delete"));
 assert.ok(say("", "something").includes("waiting for your permission"));
 assert.ok(!say("Write", "a‮b\n.txt").match(/[‮\n]/), "no direction or control characters");
 for (const t of ["Bash", "Read", "Agent", "Foo", ""]) assert.ok(say(t, "x".repeat(500)).endsWith("Allow it?") && say(t, "x".repeat(500)).length < 260);
+for (const c of ["'", "\"", "<"]) assert.ok(say("WebFetch", "https://good.example" + c + "@evil.example/x").includes("on evil.example."), c);
+assert.ok(say("WebFetch", "\"https://good.example\"").includes("on good.example."));
+assert.ok(say("Bash", "powershell -ec " + "QQBi".repeat(8)).includes("encoded"));
+assert.ok(!say("Bash", "grep -e configurationvalues file").includes("encoded"));
 // both windows load it before the script that uses it
 for (const h of ["index.html", "approvals-window.html"]) {
   const s = fs.readFileSync(path.join(__dirname, "..", "src", "renderer", h), "utf8");
