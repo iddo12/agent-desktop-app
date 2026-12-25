@@ -6,6 +6,8 @@ const inspector = require("inspector");
 
 const BEAT_MS = 200;
 const FREEZE_MS = 500;
+// a gap this long is the PC sleeping, not a freeze: log nothing for it
+const SLEEP_MS = 5 * 60 * 1000;
 const SAMPLE_US = 10000;        // 100 samples a second
 const ROTATE_MS = 30000;        // a profile never holds more than this
 const MAX_LOG_BYTES = 1024 * 1024;
@@ -63,7 +65,7 @@ function start(opts) {
       const now = Date.now(), gap = now - last - BEAT_MS;
       if (gap >= FREEZE_MS || now - since >= ROTATE_MS) {
         const r = post("Profiler.stop");
-        if (gap >= FREEZE_MS && r && r.profile) write(opts.logPath, { t: new Date(now - gap).toISOString(), ms: gap, version: opts.version || null, top: summarize(r.profile, gap + BEAT_MS) });
+        if (gap >= FREEZE_MS && gap < SLEEP_MS && r && r.profile) write(opts.logPath, { t: new Date(now - gap).toISOString(), ms: gap, version: opts.version || null, top: summarize(r.profile, gap + BEAT_MS) });
         post("Profiler.start");
         since = Date.now();
       }
