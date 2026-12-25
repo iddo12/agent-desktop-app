@@ -1,6 +1,6 @@
 // THYRA TABS (v1.156.0): the Task list and Ideas tabs of the THYRA dock window. Main-process rules, no Electron here (testable).
 // Read-only over the fleet task stores (<sharedReports>\tasks\<agent>.json) and the registry folder; the ONLY writes are our own ledger
-// (userData\thyra-ideas.json: "moved to" and "sent to" records) and, for "Mark built" on a task-sourced idea, tasks.py --close (one writer logic).
+// (userData\thyra-ideas.json: "moved to", "sent to" and priority records), the research queue file (ideas the owner ranked 8+) and, for "Mark built" on a task-sourced idea, tasks.py --close (one writer logic).
 // Nothing is polled: the dock asks when a tab is opened or Refresh is clicked.
 "use strict";
 const fs = require("fs");
@@ -69,23 +69,44 @@ function collectIdeas(stores, regEntries, ledger, nowMs) {
     for (const i of s.items) {
       if (!i || typeof i !== "object" || i.status === "done" || !hasIdeaTag(i) || !i.id) continue;
       const key = keyOfTask(s.agent, i.id); if (led.moved && led.moved[key]) continue;
-      out.push({ key, source: "task", agent: oneLine(s.agent, 120), id: oneLine(i.id, 120), title: oneLine(i.plain || i.title, 220), detail: clip(String(i.detail || ""), 4000), tags: (i.tags || []).map((t) => oneLine(t, 30)).slice(0, 8), created: oneLine(i.created, 40), age: ageDays(i.created, nowMs), sent: (led.sent && led.sent[key]) || null });
+      out.push({ key, source: "task", agent: oneLine(s.agent, 120), id: oneLine(i.id, 120), title: oneLine(i.plain || i.title, 220), detail: clip(String(i.detail || ""), 4000), tags: (i.tags || []).map((t) => oneLine(t, 30)).slice(0, 8), created: oneLine(i.created, 40), age: ageDays(i.created, nowMs), sent: (led.sent && led.sent[key]) || null, priority: prioOf(led, key) });
     }
   }
   for (const r of regEntries || []) {
     if (!r || !r.id) continue; const key = keyOfReg(r.id); if (led.moved && led.moved[key]) continue;
-    out.push({ key, source: "registry", agent: oneLine(r.agent, 120), id: oneLine(r.id, 120), title: oneLine(r.title, 220), detail: clip(String(r.description || ""), 4000), tags: [oneLine(r.topic, 30)].filter(Boolean), created: oneLine(r.createdAt, 40), age: ageDays(r.createdAt, nowMs), sent: (led.sent && led.sent[key]) || null });
+    out.push({ key, source: "registry", agent: oneLine(r.agent, 120), id: oneLine(r.id, 120), title: oneLine(r.title, 220), detail: clip(String(r.description || ""), 4000), tags: [oneLine(r.topic, 30)].filter(Boolean), created: oneLine(r.createdAt, 40), age: ageDays(r.createdAt, nowMs), sent: (led.sent && led.sent[key]) || null, priority: prioOf(led, key) });
   }
-  out.sort((a, b) => (b.created > a.created ? 1 : b.created < a.created ? -1 : 0));
+  out.sort((a, b) => (b.priority || 0) - (a.priority || 0) || (b.created > a.created ? 1 : b.created < a.created ? -1 : 0));   // ranked first, then newest
   return out.slice(0, MAX_IDEAS);
 }
 
 // ---- ledger (userData\thyra-ideas.json) ----
 function readLedger(file) {
-  try { const j = JSON.parse(fs.readFileSync(file, "utf8")); return { moved: j && typeof j.moved === "object" && j.moved ? j.moved : {}, sent: j && typeof j.sent === "object" && j.sent ? j.sent : {} }; } catch (e) { return { moved: {}, sent: {} }; }
+  try { const j = JSON.parse(fs.readFileSync(file, "utf8")); return { moved: j && typeof j.moved === "object" && j.moved ? j.moved : {}, sent: j && typeof j.sent === "object" && j.sent ? j.sent : {}, prio: j && typeof j.prio === "object" && j.prio ? j.prio : {} }; } catch (e) { return { moved: {}, sent: {}, prio: {} }; }
 }
 function writeLedger(file, led) {
   try { fs.mkdirSync(path.dirname(file), { recursive: true }); const tmp = file + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(led)); fs.renameSync(tmp, file); return true; } catch (e) { return false; }
+}
+
+// ---- priority 1-10 and the research queue ----
+// The owner ranks an idea; RESEARCH_MIN and up is listed in <sharedReports>\idea_research_queue.json for the weekly research run to pick up.
+// An entry only asks for research: nothing here (or there) promotes an idea to an active project. Lowering the rank takes back a still-queued entry.
+const RESEARCH_MIN = 8, QUEUE_FILE = "idea_research_queue.json";
+const validPriority = (n) => Number.isInteger(n) && n >= 0 && n <= 10;   // 0 = not ranked
+function prioOf(led, key) { const n = led && led.prio && Object.prototype.hasOwnProperty.call(led.prio, key) ? led.prio[key] : 0; return validPriority(n) ? n : 0; }
+// -> false when the queue could not be updated; else the entry's status ("queued", or what the research run set), or true when there is none. A queue file that exists but cannot be read is left alone (never overwritten with an empty list).
+function syncResearchQueue(file, idea, priority, nowIso) {
+  let items = [];
+  try { const j = readJson(file); if (!j || !Array.isArray(j.items)) return false; items = j.items; }
+  catch (e) { if (!e || e.code !== "ENOENT") return false; }
+  const i = items.findIndex((x) => x && x.key === idea.key), old = i >= 0 ? items[i] : null;
+  if (priority >= RESEARCH_MIN) {
+    const entry = old ? Object.assign({}, old, { priority }) : { key: idea.key, source: idea.source, agent: idea.agent, id: idea.id, title: idea.title, priority, status: "queued", queuedAt: nowIso };
+    if (old) items[i] = entry; else items.push(entry);
+  } else if (old && old.status === "queued") items.splice(i, 1);
+  else return true;   // nothing to change
+  if (!writeLedger(file, { version: 1, items })) return false;
+  return priority >= RESEARCH_MIN ? (old && old.status) || "queued" : true;
 }
 
 // ---- configurable lists ----
@@ -115,4 +136,4 @@ function ideaMessage(idea, target, instruction, owner) {
 }
 const validInstruction = (s) => typeof s === "string" && oneLine(s, 400).length >= 2;
 
-module.exports = { readStores, buildTaskGroups, taskTotals, readRegistryIdeas, collectIdeas, readLedger, writeLedger, destinations, targets, ideaMessage, validInstruction, splitList, keyOfTask, keyOfReg, isConflict, DEFAULT_DESTINATIONS };
+module.exports = { readStores, buildTaskGroups, taskTotals, readRegistryIdeas, collectIdeas, readLedger, writeLedger, destinations, targets, ideaMessage, validInstruction, validPriority, prioOf, syncResearchQueue, RESEARCH_MIN, QUEUE_FILE, splitList, keyOfTask, keyOfReg, isConflict, DEFAULT_DESTINATIONS };

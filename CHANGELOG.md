@@ -1,3 +1,7 @@
+## v1.212.0 - Rank ideas 1-10 (2026-12-25, SE; needs a full restart; rollback: git revert)
+- THYRA > Ideas: each idea has a priority pick. Ranked ideas are listed first. 8 and up is written to idea_research_queue.json in the shared reports folder for the weekly research run; lowering the rank takes it back. Nothing is promoted to a project.
+- At merge: add the `## v1.212.0` heading to CLAUDE.md (untracked, so not in this branch).
+
 ## v1.211.2 - Fewer freezes on a slow disk (2026-12-23, SE; the 1.210.2 work merged onto 1.211.1; needs a full restart; rollback: git revert the merge)
 - File stats are read ahead with async calls before the wake watcher, rename pass, halted-turn sweep and the chat/context/activity views use them; reads of the CLI state files are time-limited. Detail: CHANGELOG_v1.210.2.md.
 - At merge: add the `## v1.211.2` heading to CLAUDE.md (untracked, so not in this branch).

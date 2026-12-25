@@ -52,9 +52,9 @@ ok(T.collectIdeas(st2, [], { moved: { "reg:i1": {} }, sent: {} }, NOW).length ==
 
 // ---- ledger ----
 const lf = path.join(tmp, "ud", "thyra-ideas.json");
-eq(T.readLedger(lf), { moved: {}, sent: {} }, "missing ledger = empty");
+eq(T.readLedger(lf), { moved: {}, sent: {}, prio: {} }, "missing ledger = empty");
 ok(T.writeLedger(lf, { moved: { k: { to: "My Tools" } }, sent: {} }) && T.readLedger(lf).moved.k.to === "My Tools", "ledger round-trips (atomic write)");
-fs.writeFileSync(lf, "garbage"); eq(T.readLedger(lf), { moved: {}, sent: {} }, "corrupt ledger = empty, never throws");
+fs.writeFileSync(lf, "garbage"); eq(T.readLedger(lf), { moved: {}, sent: {}, prio: {} }, "corrupt ledger = empty, never throws");
 
 // ---- configurable lists ----
 eq(T.destinations(""), ["My Tools", "Product Development", "Software Engineering", "LensVid tools"], "default destinations");
@@ -99,12 +99,13 @@ const el = (t, c, x) => { const e = new Node(t); if (c) e.className = c; if (x !
 const byText = (root, cls, txt) => root.all((c) => c.classList.contains(cls) && c.textContent.indexOf(txt) >= 0)[0];
 const flush = () => new Promise((r) => setTimeout(r, 5));
 (async () => {
-  const calls = { tasks: 0, ideas: 0, send: [], built: [] };
+  const calls = { tasks: 0, ideas: 0, send: [], built: [], prio: [] };
   let sendResult = { ok: true }, release = null;
   const api = {
     thyraTasksLoad: async () => { calls.tasks++; return { ok: true, groups, totals: T.taskTotals(groups) }; },
     thyraIdeasLoad: async () => { calls.ideas++; return { ok: true, ideas: T.collectIdeas(st2, reg, null, NOW), targets: ["Security", "COO Agent"], destinations: T.destinations("") }; },
     thyraIdeaSend: (r) => { calls.send.push(r); return new Promise((res) => { release = () => res(sendResult); if (!sendResult.hold) release(); }); },
+    thyraIdeaPriority: async (r) => { calls.prio.push(r); return { ok: true, queued: r.priority >= 8 }; },
     thyraIdeaBuilt: async (r) => { calls.built.push(r); return { ok: true, closed: true }; },
   };
   const changes = [];
@@ -128,6 +129,11 @@ const flush = () => new Promise((r) => setTimeout(r, 5));
   const row = () => ip.all((c) => c.classList.contains("tt-idea") && /Big|Reg idea/.test(c.textContent))[0];
   const rr = ip.all((c) => c.classList.contains("tt-idea")).find((r) => /Reg idea/.test(r.textContent));
   ok(rr.querySelector(".tt-btns").children.length === 2, "every idea has a Send to and a Mark built button, visible without expanding");
+  const ps = rr.all((c) => c.classList.contains("tt-prio"))[0]; ok(!!ps && ps.children.length === 11, "each idea has a priority pick: none or 1-10");
+  ps.value = "9"; (ps.ls.change || []).forEach((f) => f({ isTrusted: false })); await flush(); eq(calls.prio.length, 0, "a scripted change saves nothing");
+  (ps.ls.change || []).forEach((f) => f({ isTrusted: true })); await flush(); await flush();
+  eq([calls.prio.length, calls.prio[0].priority], [1, 9], "the picked number travels as a number");
+  ok(/Queued for the weekly research/.test(ip.textContent), "and it says it is queued");
   // Send: empty instruction refused with a message, nothing sent
   byText(rr, "tt-btn", "Send to").click();
   let form = ip.all((c) => c.classList.contains("tt-form"))[0]; ok(!!form, "Send to opens an inline form");
@@ -153,7 +159,7 @@ const flush = () => new Promise((r) => setTimeout(r, 5));
   // Mark built
   const rr3 = ip.all((c) => c.classList.contains("tt-idea")).find((r) => /Plain words/.test(r.textContent));
   byText(rr3, "tt-btn", "Mark built").click();
-  const sel = ip.all((c) => c.classList.contains("tt-sel"))[0]; sel.value = "Product Development";
+  const sel = ip.all((c) => c.classList.contains("tt-sel") && !c.classList.contains("tt-prio"))[0]; sel.value = "Product Development";
   ok(sel.children.map((c) => c._text).join("|") === "My Tools|Product Development|Software Engineering|LensVid tools", "the four destinations are offered");
   (sel.ls.change || []).forEach((f) => f()); byText(ip, "tt-btn", "Record and remove").click(); await flush(); await flush();
   eq(calls.built.length, 1, "Mark built sends one record call");
@@ -162,10 +168,27 @@ const flush = () => new Promise((r) => setTimeout(r, 5));
   const calls0 = calls.built.length; const fake = ip.all((c) => c.classList.contains("tt-btn"))[0]; (fake.ls.click || []).forEach((f) => f({ isTrusted: false }));
   eq(calls.built.length, calls0, "a scripted (untrusted) click does nothing");
 
+  // ---- priority + research queue ----
+  {
+    const q = path.join(tmp, "q", T.QUEUE_FILE), idea = { key: "task:A:x", source: "task", agent: "A", id: "x", title: "T" };
+    const items = () => JSON.parse(fs.readFileSync(q, "utf8")).items;
+    ok(T.syncResearchQueue(q, idea, 5, "t0") && !fs.existsSync(q), "below 8 queues nothing");
+    ok(T.syncResearchQueue(q, idea, 8, "t1"), "8 is queued"); eq([items().length, items()[0].status, items()[0].queuedAt], [1, "queued", "t1"], "one queued entry");
+    T.syncResearchQueue(q, idea, 10, "t2"); eq([items().length, items()[0].priority, items()[0].queuedAt], [1, 10, "t1"], "re-ranking updates it, no duplicate");
+    T.syncResearchQueue(q, idea, 3, "t3"); eq(items().length, 0, "lowering takes back a queued entry");
+    fs.writeFileSync(q, JSON.stringify({ items: [{ key: idea.key, status: "done" }] })); T.syncResearchQueue(q, idea, 0, "t4"); eq(items().length, 1, "a finished research entry is kept");
+    eq(T.syncResearchQueue(q, idea, 9, "t4b"), "done", "re-ranking a researched idea reports it, not \"queued\"");
+    fs.writeFileSync(q, "{ broken"); ok(!T.syncResearchQueue(q, idea, 9, "t5") && fs.readFileSync(q, "utf8") === "{ broken", "an unreadable queue is not overwritten");
+    eq([T.validPriority(10), T.validPriority(11), T.validPriority("9"), T.validPriority(2.5)], [true, false, false, false], "only whole numbers 0-10");
+    const ranked = T.collectIdeas(st2, reg, { moved: {}, sent: {}, prio: { "reg:nope": 9 } }, NOW); eq(ranked.length, 3, "unknown keys in the ledger are harmless");
+    const low = ranked[ranked.length - 1].key, first = T.collectIdeas(st2, reg, { moved: {}, sent: {}, prio: { [low]: 9 } }, NOW)[0];
+    eq([first.key, first.priority], [low, 9], "a ranked idea comes first");
+  }
+
   // ---- wiring ----
   const rd = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   const main = rd("src/main.js");
-  for (const ch of ["thyra-tasks-load", "thyra-ideas-load", "thyra-idea-send", "thyra-idea-built"]) {
+  for (const ch of ["thyra-tasks-load", "thyra-ideas-load", "thyra-idea-send", "thyra-idea-built", "thyra-idea-priority"]) {
     const i = main.indexOf('ipcMain.handle("' + ch + '"'); ok(i > 0, ch + " is registered");
     ok(/isDockSender\(event\)/.test(main.slice(i, i + 300)), ch + " answers only the dock window");
   }

@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld("api", {
   thyraTasksLoad: () => ipcRenderer.invoke("thyra-tasks-load"),   // v1.156.0 Task list tab (read-only)
   thyraIdeasLoad: () => ipcRenderer.invoke("thyra-ideas-load"),   // v1.156.0 Ideas tab
   thyraIdeaSend: (req) => ipcRenderer.invoke("thyra-idea-send", req),
+  thyraIdeaPriority: (req) => ipcRenderer.invoke("thyra-idea-priority", req),
   thyraIdeaBuilt: (req) => ipcRenderer.invoke("thyra-idea-built", req),
   onApprovalsChanged: (callback) => { ipcRenderer.on("approvals-changed", () => callback()); },
   approvalsWindow: (action) => ipcRenderer.invoke("approvals-window", { action }),   // "close" | "ontop-toggle" | "state"
