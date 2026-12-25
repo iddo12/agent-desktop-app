@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roster</title>
+<link rel="stylesheet" href="roster-window.css">
+</head>
+<body>
+  <header><b>Roster</b><span id="usage"></span><span class="sp"></span><span id="at"></span><button type="button" id="refresh">Refresh now</button></header>
+  <p id="status" role="status"></p>
+  <main><nav id="agents" aria-label="Agents"></nav><section id="detail" aria-live="polite"></section></main>
+  <script src="thyra-asks.js"></script>
+  <script src="roster-window.js"></script>
+</body>
+</html>

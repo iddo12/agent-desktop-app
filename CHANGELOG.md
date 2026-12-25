@@ -1,3 +1,9 @@
+## v1.213.0 - Roster window inside Agent Desktop with a sealed Yes/No (2026-12-25, SE; needs a full restart; rollback: git revert)
+- My Tools > Roster now opens Agent Desktop's own window. A waiting task with an open card shows the whole question and its buttons; a click goes the same way as a THYRA click (checked, typed to the agent, sealed). Command, attachment and IRIS held cards are answered in THYRA only.
+- Tasks without a card keep the unsealed note buttons. The window is not an approvals sender: it can list asks and answer a plain one, nothing else.
+- Uses shared_tools/fleet_scheduler/roster.py --json / --send (not in this repo).
+- At merge: add the `## v1.213.0` heading and the Roster KEEP IN STEP line to CLAUDE.md (untracked, so not in this branch).
+
 ## v1.212.0 - Rank ideas 1-10 (2026-12-25, SE; needs a full restart; rollback: git revert)
 - THYRA > Ideas: each idea has a priority pick. Ranked ideas are listed first. 8 and up is written to idea_research_queue.json in the shared reports folder for the weekly research run; lowering the rank takes it back. Nothing is promoted to a project.
 - At merge: add the `## v1.212.0` heading to CLAUDE.md (untracked, so not in this branch).

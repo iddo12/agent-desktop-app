@@ -5853,8 +5853,14 @@ ipcMain.handle("ask-save-elsewhere", async (event, req) => {
 // v1.154.0 THYRA "Questions for you" (src/dockAsks.js has the rules): the dock window / pop-up lists the open asks and a click delivers through the
 // main window's renderer (answer-once.js: type into the ASKING agent's chat, seal, resolve) -- the same path as the inline cards.
 // Only the main window and the dock window may call these; the answer is re-checked against the ask file here AND again in the renderer.
+// v1.213.0 the Roster window (src/rosterWindow.js) may list asks and answer a plain one, nothing else: it is not an "approvals sender".
+const rosterWindow = require("./rosterWindow").init({
+  BrowserWindow, ipcMain, spawn,
+  pythonExe: () => thyraCfg("pythonExe"),
+  script: () => { const d = thyraCfg("sharedTools"); return d ? path.join(d, "fleet_scheduler", "roster.py") : null; },
+});
 ipcMain.handle("dock-asks-list", async (event) => {
-  if (!isApprovalsSender(event)) return { ok: false, rows: [] };
+  if (!isApprovalsSender(event) && !rosterWindow.isSender(event)) return { ok: false, rows: [] };
   return { ok: true, rows: await dockAskRows(), cleared: await dockAsks.listCleared(openQuestionsDir(), Date.now()), stale: await dockAsks.listStale(openQuestionsDir(), Date.now()) };
 });
 // v1.196.0 an IRIS held-reply card (ask file with iris_held) is answered by IRIS itself: approve / discard / raise the cap (src/iris/heldCards.js), never typed into an
@@ -5872,7 +5878,10 @@ function irisHeldGate(req, kind) {
 }
 let dockAskSeq = 0;
 ipcMain.handle("dock-ask-answer", async (event, req) => {
-  if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
+  if (rosterWindow.isSender(event)) {   // v1.213.0 command, IRIS-held and attachment cards are answered in THYRA only (decided on the file as it is now)
+    const why = require("./rosterWindow").refusal(req && typeof req.id === "string" ? dockAsks.readOne(openQuestionsDir(), req.id) : null);
+    if (why) return { ok: false, error: why };
+  } else if (!isApprovalsSender(event)) return { ok: false, error: "not from the main window" };
   const held = irisHeldGate(req, "answer"); if (held) return held;
   const r = await dockAsks.answerFromDock({
     readOne: (id) => dockAsks.readOne(openQuestionsDir(), id),
@@ -6861,7 +6870,7 @@ try {
     userData: app.getPath("userData"),
     workspaceRoot: AGENTS_ROOT,
     testMode: testMode.TEST_MODE,
-    openInternal: (what) => { if (what === "thyra") { openApprovalsWindow(); return true; } return false; },   // v1.156.0: a My Tools card that opens a part of Agent Desktop itself (src/tools/internalOpen.js)
+    openInternal: (what) => { if (what === "thyra") { openApprovalsWindow(); return true; } if (what === "roster") { rosterWindow.open(); return true; } return false; },   // v1.156.0: a My Tools card that opens a part of Agent Desktop itself (src/tools/internalOpen.js)
     log: (line) => logStuckWatchdog(line),   // ids and counts only
   });
 } catch (e) {

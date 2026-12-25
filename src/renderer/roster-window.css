@@ -1,0 +1,26 @@
+:root{--bg:#f6f7f9;--panel:#fff;--line:#dfe2e8;--in:#7b8292;--text:#161a22;--mut:#5a6272;--acc:#19735d;--on:#fff;--tint:#e3f2ed;--bad:#b3261e;--warn:#8a5a00}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1217;--panel:#171b22;--line:#2a303b;--in:#6b7388;--text:#eef1f6;--mut:#a3acbd;--acc:#5ac8a8;--on:#07281f;--tint:#143029;--bad:#ff8a80;--warn:#f0c060}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header b{font-size:17px}.sp{flex:1}#at,#usage,.mut{color:var(--mut)}
+#status{margin:0;padding:4px 16px;color:var(--bad)}#status:empty{display:none}
+button{background:var(--panel);border:1px solid var(--in);border-radius:8px;padding:5px 12px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+main{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:16px;padding:12px 16px}
+@media(max-width:700px){main{grid-template-columns:1fr}#agents{max-height:30vh;overflow:auto}}
+#agents{display:flex;flex-direction:column;gap:4px}
+#agents button{text-align:left;border-color:var(--line)}
+#agents button[aria-current=true]{background:var(--tint);border-color:var(--acc);font-weight:600}
+h2{font-size:16px;margin:0 0 6px}h3{font-size:13px;margin:16px 0 6px;color:var(--mut)}
+ul{margin:0;padding-left:18px}
+.task,.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.card{border-color:var(--acc)}
+.q{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+.ctx{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--mut);margin:4px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.row input{flex:1 1 220px;background:var(--bg);border:1px solid var(--in);border-radius:8px;padding:5px 8px}
+.go{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.warn{color:var(--warn)}
