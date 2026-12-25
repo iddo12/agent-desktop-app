@@ -25,6 +25,7 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     try { return await fn(arg || {}); } catch (x) { say(channel + " failed: code=" + (x && x.code ? x.code : "unknown")); return { ok: false, reason: "That did not work." }; }
   });
 
+  const owner = () => cfg("ownerName") || "the user";
   const dir = () => cfg("intakeDir");
   const indexFile = () => path.join(dir(), "intake_index.jsonl");
   const approvalsFile = () => path.join(dir(), "intake_approvals.jsonl");
@@ -58,7 +59,7 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     for (const id of sent) if (approvals[id]) approvals[id] = Object.assign({}, approvals[id], { delivered: true });
     const items = L.foldIndex(ix.events);
     const sealedPaths = new Set(); for (const i of items) for (const q of i.sealedPaths || []) sealedPaths.add(noteKey(q));
-    for (const it of items) { const note = it.sealed ? null : noteOf(it, sealedPaths); it.hash = it.sealed ? "" : L.sha256(L.buildMessage(it, note || it.title)); it.legacyHash = it.sealed ? "" : L.sha256(L.legacyMessage(it, note)); }
+    for (const it of items) { const note = it.sealed ? null : noteOf(it, sealedPaths); it.hash = it.sealed ? "" : L.sha256(L.buildMessage(it, note || it.title, owner())); it.legacyHash = it.sealed ? "" : L.sha256(L.legacyMessage(it, note, owner())); }
     return { ok: true, items, approvals, empty: ix.empty, sealedPaths };
   };
   function readSent() {
@@ -85,7 +86,7 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     const st = L.effectiveStatus(it, s.approvals);
     let text = "";
     if (!it.sealed && it.path) text = noteOf(it, s.sealedPaths) || "";
-    return { ok: true, item: { id: it.id, kind: it.kind, sub: it.sub, status: st, sealed: it.sealed }, text: L.cleanText(text, MAX_NOTE_BYTES) || it.title, full: L.cleanText(text.replace(/\r\n?/g, "\n"), MAX_NOTE_BYTES), message: L.buildMessage(it, text || it.title), retry: !!(s.approvals[it.id] && s.approvals[it.id].to_other && st === "approved"), hash: it.hash, defaultAgent: opts().defaultAgent, changed: st === "sent" && L.changedSinceApproval(it, s.approvals) };
+    return { ok: true, item: { id: it.id, kind: it.kind, sub: it.sub, status: st, sealed: it.sealed }, text: L.cleanText(text, MAX_NOTE_BYTES) || it.title, full: L.cleanText(text.replace(/\r\n?/g, "\n"), MAX_NOTE_BYTES), message: L.buildMessage(it, text || it.title, owner()), retry: !!(s.approvals[it.id] && s.approvals[it.id].to_other && st === "approved"), hash: it.hash, defaultAgent: opts().defaultAgent, changed: st === "sent" && L.changedSinceApproval(it, s.approvals) };
   });
   // Notes are read ONLY as a plain file name directly inside <intakeDir>/pending_commands (never cwd-relative, never a sealed item's file, never a link),
   // or, once the watcher has moved a released note on, directly inside a known agent's capture_inbox (releasedNote below).
@@ -140,7 +141,7 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
   let known = { at: 0, names: [] };   // state() folds the whole index: list the agents once, not once per released note
   const knownAgents = () => { if (Date.now() - known.at > 5000) known = { at: Date.now(), names: typeof listAgentNames === "function" ? listAgentNames() : [] }; return known.names; };
   const noteOf = (it, sealedPaths) => { if (!it.path) return null; const n = readNote(it.path, sealedPaths); return n === null ? releasedNote(it, sealedPaths) : n; };
-  function messageOf(it, sealedPaths) { const note = noteOf(it, sealedPaths); return L.buildMessage(it, note || it.title); }
+  function messageOf(it, sealedPaths) { const note = noteOf(it, sealedPaths); return L.buildMessage(it, note || it.title, owner()); }
   handle("intake-agents", () => ({ ok: true, agents: typeof listAgentNames === "function" ? listAgentNames() : [], defaultAgent: opts().defaultAgent }));
   // action: approve | reject. `agent` other than the default -> AD delivers the held note itself (to_other).
   const inFlight = new Set();   // one decision per id at a time: no double delivery
@@ -478,9 +479,9 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     try {
       const paths = [];
       for (const n of histNames(it)) { if (paths.length >= HIST_FILES_MAX) break; if (n === "message.md" || histFile(it, n)) paths.push(path.join(it.folder, n)); }
-      const msg = "# Comment from Iddo on a phone message\n\nRe: " + it.row.id + " (sent " + stripCtl(it.row.at) + ")\nFiles:\n" + paths.map((p) => "- " + p).join("\n") + "\n\nIddo's note:\n" + note + "\n";
+      const msg = "# Comment from " + owner() + " on a phone message\n\nRe: " + it.row.id + " (sent " + stripCtl(it.row.at) + ")\nFiles:\n" + paths.map((p) => "- " + p).join("\n") + "\n\n" + owner() + "'s note:\n" + note + "\n";
       lastComment = Date.now();   // set BEFORE the await so a second click during delivery is spaced too
-      let res = null; try { res = await deliverToAgent(it.ap, msg, "Iddo's comment on a past phone message"); } catch (e) { res = null; }
+      let res = null; try { res = await deliverToAgent(it.ap, msg, owner() + "'s comment on a past phone message"); } catch (e) { res = null; }
       if (res && res.delivered) { if (sentLogPath) { try { appendLine(sentLogPath, { id: "comment-" + it.row.id, to: it.agent, at: clock() }); } catch (e) { /* best effort */ } } return { ok: true, sent: true }; }
       return { ok: true, sent: false, reason: it.agent + " did not confirm receipt." };
     } finally { commentBusy.delete(key); }

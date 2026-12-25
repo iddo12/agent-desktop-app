@@ -25,6 +25,7 @@ function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHin
     try { return await fn(arg || {}); } catch (x) { say(channel + " failed: code=" + (x && x.code ? x.code : "unknown")); return { ok: false, reason: "That did not work." }; }
   });
 
+  const owner = () => cfg("ownerName") || "the user";
   const storeDir = () => { const r = cfg("sharedReports"); return r ? path.join(r, "tasks") : null; };
   // tasks.py is a separate process: the app's read cache (syncGuard) does not see its writes, so a re-read right after a move returned the OLD order
   // and the dropped task snapped back (Iddo 2026-10-22). Forget the cached copy of the store that tool run just changed.
@@ -112,7 +113,7 @@ function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHin
   // Done: tasks.py --close (it also clears the questions that task raised). Undo = --reopen --keep-started (+ back to blocked when it was), nothing else is touched.
   handle("tasklist-done", async (a) => {
     const c = rowOk(a); if (!c.ok) return c; if (c.it.status === "done") return { ok: false, reason: "That task is already finished." };
-    const r = await runTool(["--agent", a.agent, "--close", a.id, "--note", "Closed by Iddo from the Task List"]); say("tasklist-done: " + (r.ok ? "ok" : "FAILED"));
+    const r = await runTool(["--agent", a.agent, "--close", a.id, "--note", "Closed by " + owner() + " from the Task List"]); say("tasklist-done: " + (r.ok ? "ok" : "FAILED"));
     if (!r.ok) return r;
     // --close prints "resolved N linked question(s): id, id" for the THYRA questions it closed; Undo must reopen exactly those (never answered ones)
     const m = /linked question\(s\): ([^\r\n]*)/.exec(String(r.out || "")), asks = m ? m[1].split(",").map((x) => x.trim()).filter((x) => /^[A-Za-z0-9._-]{1,80}$/.test(x)).slice(0, 20) : [];
@@ -148,8 +149,8 @@ function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHin
       if (typeof deliverToAgent === "function" && typeof agentPathFor === "function") {
         const ap = agentPathFor(a.agent); if (!ap) return { ok: false, reason: "That agent was not found, so nothing was sent." };
         const title = L.clip(String(c.it.plain || c.it.title || ""), 200).replace(/\s+/g, " ");
-        const msg = "Reply from Iddo on your task \"" + title + "\" (id " + a.id + "):\n\n" + text + "\n\n(Sent from the Task List. It is saved as a note on the task and the task no longer shows as needing Iddo.)";
-        let res = null; try { res = await deliverToAgent(ap, msg, "Iddo's reply from the Task List"); } catch (e) { res = null; }
+        const msg = "Reply from " + owner() + " on your task \"" + title + "\" (id " + a.id + "):\n\n" + text + "\n\n(Sent from the Task List. It is saved as a note on the task and the task no longer shows as needing " + owner() + ".)";
+        let res = null; try { res = await deliverToAgent(ap, msg, owner() + "'s reply from the Task List"); } catch (e) { res = null; }
         if (res && res.dry) return { ok: false, reason: "Test mode: nothing was sent." };
         if (!(res && (res.delivered || (res.via && !res.aborted)))) { say("tasklist-reply: delivery failed"); return { ok: false, reason: a.agent + " did not take the message (it may not be running, or its input is busy). Nothing was saved; try again." }; }
         sent = true;

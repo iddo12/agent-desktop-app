@@ -57,8 +57,10 @@ const FILES = [
   // names round (v1.121.0): user-facing text and prompts
   "src/predict.js", "src/predictMain.js", "src/dep-doctor.js", "src/research/summary.js", "src/research/service.js", "src/tools/schema.js", "src/tools/model.js",
   "src/main.js", // CODE ONLY (see CODE_ONLY): this 5000-line file keeps history comments that name people; its strings and logic must not
+  // names round 2 (25 Dec): later panels that carried the owner's name. CODE ONLY: their history comments name people.
+  "src/contacts/contactsLogic.js", "src/contacts/main-contacts.js", "src/renderer/contacts.js", "src/intake/intakeLogic.js", "src/intake/main-intake.js", "src/renderer/intake.js", "src/projects/main-projects.js", "src/renderer/projects.js", "src/tasklist/main-tasklist.js", "src/renderer/tasklist.js", "src/renderer/answer-once.js", "src/renderer/library-howto.js",
 ];
-const CODE_ONLY = new Set(["src/main.js"]);
+const CODE_ONLY = new Set(["src/main.js", "src/contacts/contactsLogic.js", "src/contacts/main-contacts.js", "src/renderer/contacts.js", "src/intake/intakeLogic.js", "src/intake/main-intake.js", "src/renderer/intake.js", "src/projects/main-projects.js", "src/renderer/projects.js", "src/tasklist/main-tasklist.js", "src/renderer/tasklist.js", "src/renderer/answer-once.js", "src/renderer/library-howto.js"]);
 const stripComments = (text) => {
   const s = text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
   return s.split("\n").map((l) => { const m = /(^|[^:])\/\/(?!\/)/.exec(l); return m ? l.slice(0, m.index + m[1].length) : l; }).join("\n");

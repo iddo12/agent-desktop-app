@@ -73,13 +73,14 @@ ok(!da.checkAnswer({ id: noQuick.id, label: "Yes", shown: da.shownOf(noQuick) },
       onAnswerOnceDeliver() {}, onDockAskDeliver: (cb) => { win._dock = cb; }, answerOnceResult: async (x) => { win._result = x; } }, over && over.api),
       queueSendToAgent: async (p, text) => { order.push("type:" + p + ":" + text); return { ok: true }; }, addEventListener() {}, dispatchEvent() {} };
     const doc = { querySelectorAll: (sel) => (sel === "#agent-list .agent-item" ? [{ dataset: { folderName: "Security", agentPath: "/a/Security" }, querySelector: () => ({ textContent: "Security & Infrastructure Agent" }) }] : []), querySelector: () => null };
+    win.AppCfg = { owner: () => "Iddo" };
     const ctx = { window: win, document: doc, CustomEvent: function (t, o) { this.type = t; this.detail = o.detail; }, setInterval() {}, Promise, console };
     vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "answer-once.js"), "utf8"), ctx);
     return win;
   }
   let win = loadAO();
   win._dock({ reqId: "d1", id: fresh.id, label: "Yes", shown }); await new Promise((res) => setTimeout(res, 30));
-  eq(order, ["type:/a/Security:Iddo answers YES to your question: \"Merge it?\" (ask " + fresh.id + ", context: ctx). He agrees to: Merge it.", "seal:" + fresh.id + ":Yes:button:Merge it?", "resolve:" + fresh.id], "type into the ASKING agent, then seal (button, bound to the shown question), then resolve");
+  eq(order, ["type:/a/Security:Iddo answers YES to your question: \"Merge it?\" (ask " + fresh.id + ", context: ctx). Iddo agrees to: Merge it.", "seal:" + fresh.id + ":Yes:button:Merge it?", "resolve:" + fresh.id], "type into the ASKING agent, then seal (button, bound to the shown question), then resolve");
   eq(win._result, { reqId: "d1", ok: true, error: "", retry: false });
   order.length = 0; win = loadAO();
   win._dock({ reqId: "d2", id: fresh.id, label: "Yes", shown: Object.assign({}, shown, { question: "Something I never saw" }) }); await new Promise((res) => setTimeout(res, 30));

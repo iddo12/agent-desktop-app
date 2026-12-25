@@ -127,11 +127,11 @@ function decide(req, item, approvals, opts, nowIso) {
 
 // The text an agent receives when AD itself delivers (to_other). Plain, says it was approved on the PC.
 const sha256 = (t) => require("crypto").createHash("sha256").update(String(t), "utf8").digest("hex");
-function buildMessage(item, body) {
-  return cleanText(body || item.title, 4000).trim() + footer(item);
+function buildMessage(item, body, owner) {
+  return cleanText(body || item.title, 4000).trim() + footer(item, owner);
 }
-const footer = (item) => "\n(From Iddo, approved on the PC in Agent Desktop Intake. Item " + item.id + ".)";
+const footer = (item, owner) => "\n(From " + (owner || "the user") + ", approved on the PC in Agent Desktop Intake. Item " + item.id + ".)";
 // the message exactly as it was built before cleanText: only used to keep approvals given then from falling back to pending
-const legacyMessage = (item, body) => clip(body || item.legacyTitle || item.title, 4000).trim() + footer(item);
+const legacyMessage = (item, body, owner) => clip(body || item.legacyTitle || item.title, 4000).trim() + footer(item, owner);
 
 module.exports = { STATUSES, TABS, foldIndex, foldApprovals, effectiveStatus, summarize, decide, buildMessage, legacyMessage, cleanText, changedSinceApproval, sha256 };

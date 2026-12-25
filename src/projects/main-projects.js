@@ -72,7 +72,7 @@ function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHin
     if (!L.SLUG_OK.test(String(a.slug || "")) || !L.QID_OK.test(String(a.qid || ""))) return { ok: false, reason: "Bad request." };
     const text = L.clip(String(a.text == null ? "" : a.text), 500).trim(); if (!text) return { ok: false, reason: "Write an answer first." };
     // `--text=...` keeps an answer that starts with "-" from being read as an option
-    return runTool(["answer", a.slug, a.qid, "--text=" + text, "--by=Iddo"]).then((r) => (r.ok ? { ok: true } : r));
+    return runTool(["answer", a.slug, a.qid, "--text=" + text, "--by=" + (cfg("ownerName") || "the user")]).then((r) => (r.ok ? { ok: true } : r));
   });
   handle("projects-green-light", async (a) => {
     if (!L.SLUG_OK.test(String(a.slug || ""))) return { ok: false, reason: "Bad request." };
@@ -80,7 +80,7 @@ function init({ ipcMain: raw, getMainWindow, log, cfg, run, now, watch, setupHin
     if (!inp) return { ok: false, reason: "That project is not there." };
     if (inp.project.status !== "draft") return { ok: false, reason: "This project is not waiting for a Green light." };
     if (!(inp.project.budget || {}).signed_by) return { ok: false, reason: "The budget is not signed yet. System Optimization has to sign it first." };   // project.py refuses too
-    return runTool(["green-light", a.slug, "--by=Iddo"]).then((r) => (r.ok ? { ok: true } : r));
+    return runTool(["green-light", a.slug, "--by=" + (cfg("ownerName") || "the user")]).then((r) => (r.ok ? { ok: true } : r));
   });
   return { stop() { clearTimeout(timer); try { if (watcher && watcher.close) watcher.close(); } catch (e) { /* closed */ } watcher = null; } };
 }
