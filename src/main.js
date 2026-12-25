@@ -1477,7 +1477,7 @@ if (!gotSingleInstanceLock) {
     }, STUCK_CHECK_INTERVAL_MS);
     setInterval(() => {
       try {
-        checkForAuthFailure();
+        checkForAuthFailure().catch((e) => logStuckWatchdog(`checkForAuthFailure error: ${e.message}`));
       } catch (e) {
         logStuckWatchdog(`checkForAuthFailure error: ${e.message}`);
       }
@@ -3531,29 +3531,19 @@ const STUCK_CHECK_INTERVAL_MS = 30 * 1000;
 // checkForHaltedTurns() (below) only ever notices this via a given agent's
 // OWN transcript, and only for agents already attached in ptySessions this
 // run - so an agent that never tried a message, or was never opened this
-// run, gave zero signal. This check is independent of both: it reads the
-// shared credentials file directly on the same 30s timer, so it fires within
-// seconds of the break no matter which (if any) agent tab is open, and
+// run, gave zero signal. This check is independent of both: it asks the CLI
+// (authStatus.js, at most every 5 min) on the same 30s timer, so it fires within
+// minutes of the break no matter which (if any) agent tab is open, and
 // re-notifies periodically (not every 30s - that would be pure noise) for as
 // long as it stays broken, since a single dismissed toast is easy to miss.
 const AUTH_RENOTIFY_INTERVAL_MS = 15 * 60 * 1000;
 let authWasBroken = false;
 let lastAuthNotifiedAt = 0;
 
-function isCredentialsFileBroken() {
-  try {
-    const credPath = path.join(require("os").homedir(), ".claude", ".credentials.json");
-    const oauth = readJsonFile(credPath).claudeAiOauth;
-    // Confirmed broken-state signature from the real incident: accessToken
-    // and refreshToken both wiped to "", expiresAt reset to 0.
-    return !oauth || !oauth.accessToken || !oauth.refreshToken;
-  } catch (e) {
-    return false; // missing/unreadable file isn't this signature - don't false-alarm
-  }
-}
+const authStatus = require("./authStatus").createAuthStatus({ resolveExe: () => resolveClaudeExecutable() });
 
-function checkForAuthFailure() {
-  const broken = isCredentialsFileBroken();
+async function checkForAuthFailure() {
+  const broken = await authStatus.refresh();
   if (!broken) {
     if (authWasBroken) logStuckWatchdog("auth: credentials recovered - login restored");
     authWasBroken = false;
@@ -3563,7 +3553,7 @@ function checkForAuthFailure() {
   if (authWasBroken && now - lastAuthNotifiedAt < AUTH_RENOTIFY_INTERVAL_MS) return;
   authWasBroken = true;
   lastAuthNotifiedAt = now;
-  logStuckWatchdog("auth: credentials.json is in the logged-out state - every agent will fail instantly until re-login");
+  logStuckWatchdog("auth: claude auth status says signed out - every agent will fail instantly until re-login");
   try {
     if (Notification.isSupported()) {
       const n = new Notification({
@@ -6570,6 +6560,7 @@ ipcMain.handle("notify-send-failed", (event, { agentPath, text, info }) => {
 // defensively so a bug there can only disable the guards, never the app.
 try {
   require("./guards-main").init({
+    isAuthBroken: () => authStatus.isBroken(),
     ipcMain,
     Notification,
     getMainWindow: () => mainWindow,
