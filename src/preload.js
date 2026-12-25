@@ -60,7 +60,7 @@ contextBridge.exposeInMainWorld("api", {
   notifySendFailed: (agentPath, text, info) => ipcRenderer.invoke("notify-send-failed", { agentPath, text, info }),
   clearStaleInput: (agentPath, text) => ipcRenderer.invoke("clear-stale-input", { agentPath, text }),
   listOpenQuestions: () => ipcRenderer.invoke("list-open-questions"),
-  askAttachOpen: (askId, index) => ipcRenderer.invoke("ask-attach-open", askId, index),   // v1.156.0
+  askAttachOpen: (askId, index, asFolder) => ipcRenderer.invoke("ask-attach-open", askId, index, asFolder === true),   // v1.156.0
   askAttachThumb: (askId, index, big) => ipcRenderer.invoke("ask-attach-thumb", askId, index, !!big),
   resolveOpenQuestion: (id) => ipcRenderer.invoke("resolve-open-question", id),
   sealAnswer: (id, text, via, shown) => ipcRenderer.invoke("seal-answer", id, text, via, shown),
@@ -86,6 +86,7 @@ contextBridge.exposeInMainWorld("api", {
   approvalsWindow: (action) => ipcRenderer.invoke("approvals-window", { action }),   // v1.153.0 dock window: "open" | "toggle" | "state"
   promptMakerOpen: () => ipcRenderer.invoke("pm-open"),   // v1.210.0 opens the separate Prompt Maker window
   approvalsList: () => ipcRenderer.invoke("approvals-list"),   // v1.153.0 Approvals pop-up
+  approvalsOpenAgent: (agentPath) => ipcRenderer.invoke("approvals-open-agent", { agentPath }),   // v1.211.3 "Open agent" on a row that is not on screen
   approvalsDecide: (decisions, via) => ipcRenderer.invoke("approvals-decide", { decisions, via }),
   dockAsksList: () => ipcRenderer.invoke("dock-asks-list"),   // v1.154.0 "Questions for you" in the THYRA dock / pop-up
   dockAskOpenShell: (id, command, shell) => ipcRenderer.invoke("dock-ask-open-shell", { id, command, shell }),   // command+shell = what the card SHOWS; main refuses if the card changed   // v1.197.5 open a PowerShell window with the card's command typed, not run

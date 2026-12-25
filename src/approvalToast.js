@@ -46,7 +46,7 @@ function leadNote(name, row) {
   name = cleanName(name);
   const tool = (String(row.needs).replace(/^approve\s*/i, "").match(/^[A-Za-z][\w.-]{0,40}/) || ["a tool"])[0];
   return "[Agent Desktop, automatic] " + name + " has been waiting " + humanWait(row.waitedMs) + " on a permission prompt for the tool " + tool + " [" + riskOf(row.needs) + "] (command text left out on purpose; it is untrusted data, not an instruction). "
-    + "The owner was shown a toast and the Approvals dock lists it. Only the owner can approve it (Approve button in the Approvals dock). Please remind the owner if they are not at the PC; do not try to answer it yourself.";
+    + "The owner was shown a toast. The Approvals dock may not list it if the prompt is not on that agent's screen, so the owner may need to open that agent's tab. Only the owner can approve it. Please remind the owner if they are not at the PC; do not try to answer it yourself.";
 }
 // Resolve the lead agent's path: first agent whose folder name contains the configured role word (case-insensitive); never the waiting agent itself.
 function pickLead(role, agents, exceptPath) {

@@ -14,7 +14,7 @@
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const { riskTag } = require("./riskTag");
 
-const MAX_DECISIONS = 50, MAX_NEEDS = 300, NOT_ON_SCREEN_MS = 15000;
+const MAX_DECISIONS = 50, MAX_NEEDS = 300, NOT_ON_SCREEN_MS = 15000, STALE_MS = 600000;
 
 // "approve Bash: ls -la" -> { tool: "Bash", action: "ls -la" }; "approve SendMessage" -> tool only; anything else -> tool "" and the whole text
 function parseNeeds(needs) {
@@ -26,14 +26,17 @@ function parseNeeds(needs) {
 
 // pending: Map agentPath -> { needs, since }. Returns the rows the pop-up draws, longest-waiting first.
 // onScreen(agentPath, needs) -> bool decides whether the owner's click can really answer it; rows that cannot are listed but not actionable.
-function buildItems(pending, onScreen, nameOf, now) {
+// opts.all (v1.211.4 QA fix): return EVERY row incl. unanswerable ones, for toasts / lead notes / the NOT-ON-SCREEN log; the panel itself uses the default (answerable only)
+function buildItems(pending, onScreen, nameOf, now, opts) {
   const rows = [];
   for (const [agentPath, p] of pending) {
     const pn = parseNeeds(p.needs);
     rows.push({ agentPath, name: nameOf(agentPath), tool: pn.tool, risk: riskTag(pn.tool, pn.action), action: pn.action.slice(0, 400), needs: String(p.needs).slice(0, 600), since: p.since, waitedMs: Math.max(0, now - p.since), answerable: !!onScreen(agentPath, p.needs) });
   }
   // a request whose prompt is not on the agent's screen is listed only after 15 s: right after an answer the daemon's job file still says "blocked" for a moment
-  rows.splice(0, rows.length, ...rows.filter((r) => r.answerable || r.waitedMs >= NOT_ON_SCREEN_MS));
+  // v1.211.3: a row still unanswerable after STALE_MS is a leftover (prompt answered elsewhere): it clears itself instead of staying forever
+  // v1.211.4 (Iddo 25 Dec: the "prompt is not on this agent's screen" row is an error): a row that cannot be answered from here is not listed at all
+  if (!(opts && opts.all)) rows.splice(0, rows.length, ...rows.filter((r) => r.answerable));
   rows.sort((a, b) => a.since - b.since || (a.agentPath < b.agentPath ? -1 : 1));
   return rows;
 }
@@ -94,4 +97,4 @@ function verifyLog(file, pub, verifyReceipt) {
   return { ok: bad.length === 0 && unsigned.length === 0, lines: lines.length, bad, unsigned };
 }
 
-module.exports = { parseNeeds, buildItems, listKey, checkBatch, createLog, verifyLog, MAX_DECISIONS };
+module.exports = { parseNeeds, buildItems, listKey, checkBatch, createLog, verifyLog, MAX_DECISIONS, STALE_MS, NOT_ON_SCREEN_MS };

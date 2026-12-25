@@ -6,7 +6,7 @@
   const WIN = !!(document.body && document.body.dataset.thyraWindow === "1");   // the dock window: always shown, compact, own preload
   let docked = false, onTop = true, collapsed = false;
   let box = null, items = [], hidden = false, hiddenKey = "", busy = false, lastDraw = "", changedAt = 0, shownKey = "";
-  const msgs = new Map();
+  const msgs = new Map(), dismissed = new Set();   // dismissed: "agentPath|since" of rows the owner hid (v1.211.3)
   let drawnAskIds = [];   // v1.200.5 the asks on screen: one that is gone (answered, resolved) must leave even while text is selected
   const STR = { title: (n) => (n === 1 ? "1 agent is waiting for your approval" : n + " agents are waiting for your approval"), all: (n) => "Approve all " + n, denyAll: "Deny all", yes: "Approve", no: "Deny", hide: "Hide",
     notYet: "The prompt is not on this agent's screen yet; it cannot be answered from here.", note: "Your click goes into each agent's prompt. Nothing is approved on its own. Every answer is logged." };
@@ -74,7 +74,13 @@
       if (it.answerable) {
         const mk = (label, cls, ans) => { const bt = el("button", cls, label); bt.disabled = busy || settling; bt.addEventListener("click", (ev) => { if (ev.isTrusted) decide([it], ans, "item"); }); return bt; };
         btns.append(mk(STR.yes, "ap-yes", "approve"), mk(STR.no, "ap-no", "deny"));
-      } else btns.append(el("span", "ap-msg", STR.notYet));
+      } else {
+        // v1.211.3: a row that cannot be answered here always has a way out: go to the agent, or dismiss this one row (view only, never an approval)
+        btns.append(el("span", "ap-msg", STR.notYet));
+        const op = el("button", "ap-no", "Open agent"); op.type = "button"; op.addEventListener("click", (ev) => { if (ev.isTrusted && window.api.approvalsOpenAgent) window.api.approvalsOpenAgent(it.agentPath).catch(() => null); });
+        const ds = el("button", "ap-no", "Dismiss"); ds.type = "button"; ds.title = "Remove this row from the list (does not approve or deny anything)"; ds.addEventListener("click", (ev) => { if (!ev.isTrusted) return; dismissed.add(it.agentPath + "|" + it.since); items = items.filter((x) => x !== it); lastDraw = ""; draw(); });
+        btns.append(op, ds);
+      }
       const m = msgs.get(it.agentPath); if (m) btns.append(el("span", "ap-msg", m));
       row.append(btns); list.append(row);
     }
@@ -104,7 +110,7 @@
     setTimeout(() => { msgs.clear(); lastDraw = ""; draw(); }, 6000);
   }
   async function refresh() {
-    try { const r = await window.api.approvalsList(); items = r && r.ok ? r.items : []; docked = !!(r && r.docked); } catch (e) { items = []; }
+    try { const r = await window.api.approvalsList(); items = r && r.ok ? r.items.filter((i) => i.answerable || !dismissed.has(i.agentPath + "|" + i.since)) : []; docked = !!(r && r.docked); } catch (e) { items = []; }
     if (asks) { try { await asks.refresh(); } catch (e) { /* asks are optional */ } }
     draw();
   }

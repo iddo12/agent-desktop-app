@@ -100,12 +100,19 @@ function createService(deps) {
     if (!Number.isInteger(i) || i < 0 || i >= list.length) return { ok: false, error: "no such attachment" };
     return { ok: true, att: list[i] };
   }
-  async function open(askId, index) {
+  // asFolder (v1.211.3, Iddo 2026-12-24): open the FOLDER that holds a file/image attachment (the same opener checks apply to the folder path)
+  async function open(askId, index, asFolder) {
     const p = pick(askId, index); if (!p.ok) return p;
     const a = p.att;
     try {
       if (a.type === "link") { await deps.openExternal(a.ref); return { ok: true, what: "link" }; }
-      const r = await deps.opener.open(a.ref);
+      let target = a.ref;
+      if (asFolder === true && a.type !== "folder") {
+        const i = Math.max(target.lastIndexOf("\\"), target.lastIndexOf("/"));
+        if (i < 3) return { ok: false, error: "no folder to show" };
+        target = target.slice(0, i);
+      }
+      const r = await deps.opener.open(target);
       return r && r.ok ? { ok: true, what: a.type } : { ok: false, error: String(r && r.error || "could not open").slice(0, 160) };
     } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 160) }; }
   }

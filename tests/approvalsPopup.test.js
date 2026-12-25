@@ -15,11 +15,11 @@ eq(ap.parseNeeds("approve playbook v0.1; join groups").tool, "", "free text is n
 const pending = new Map([["C:\\a\\B", { needs: "approve Bash: b", since: 2000 }], ["C:\\a\\A", { needs: "approve Read: a", since: 1000 }]]);
 const onA = (p) => p.endsWith("A"), nm = (p) => path.basename(p);
 const items = ap.buildItems(pending, onA, nm, 20000);
-eq(items.map((i) => i.name), ["A", "B"]);
-eq(items.map((i) => i.answerable), [true, false]);
+eq(items.map((i) => i.name), ["A"], "v1.211.4: a row that cannot be answered from here is not listed");
+eq(items.map((i) => i.answerable), [true]);
 eq(items[0].waitedMs, 19000);
-eq(ap.buildItems(pending, onA, nm, 5000).map((i) => i.name), ["A"], "a not-on-screen request younger than 15 s is not listed (daemon lag right after an answer)");
-ok(ap.listKey(items) !== ap.listKey([items[0]]));
+eq(ap.buildItems(pending, () => true, nm, 20000).map((i) => i.name), ["A", "B"]);
+ok(ap.listKey(items) !== ap.listKey(ap.buildItems(pending, () => true, nm, 20000)));
 eq(ap.listKey(items), ap.listKey(ap.buildItems(pending, onA, nm, 30000)), "wait time is not part of the key");
 
 // checkBatch
@@ -98,6 +98,24 @@ eq(aw.readState(sf).collapsed, true); eq(aw.readState(sf).full.height, 420);
 eq(aw.clampBounds({ x: 9, y: 9, width: 200, height: 34 }, two, aw.TAB).height, 34, "a collapsed tab keeps its small size");
 ok(aw.clampBounds({ x: 9, y: 9, width: 200, height: 34 }, two).height === 140, "without the tab minimum it would grow");
 fs.rmSync(sf, { force: true });
+
+// v1.211.3: a row that stays unanswerable is dropped after STALE_MS; between 15 s and STALE_MS it is kept; every unanswerable row has a clickable way out
+{
+  const now = 10_000_000, pend = new Map([["A", { needs: "approve Bash: ls", since: now - ap.STALE_MS - 1 }], ["B", { needs: "approve Bash: ls", since: now - ap.NOT_ON_SCREEN_MS - 1 }], ["C", { needs: "approve Bash: ls", since: now - 1000 }]]);
+  const rows = ap.buildItems(pend, () => false, (p) => p, now);
+  eq(rows.map((r) => r.agentPath), [], "v1.211.4: no unanswerable row is ever listed");
+  const rows2 = ap.buildItems(new Map([["A", { needs: "approve Bash: ls", since: now - ap.STALE_MS - 1 }]]), () => true, (p) => p, now);
+  eq(rows2.length, 1, "an answerable row is never dropped");
+  const all = ap.buildItems(pend, () => false, (p) => p, now, { all: true });
+  eq(all.map((r) => r.agentPath).sort(), ["A", "B", "C"], "v1.211.4 QA fix: opts.all keeps unanswerable rows for toasts / lead notes / NOT-ON-SCREEN log");
+  eq(all.every((r) => r.answerable === false), true, "unfiltered rows still carry answerable:false");
+  const mainSrc = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  ok(/approvalItems\(true\)\.map\(\(i\) => i\.agentPath\)/.test(mainSrc), "approvalWaitAlerts uses the unfiltered rows");
+  ok(/logNotOnScreen\(approvalItems\(true\)\)/.test(mainSrc), "NOT-ON-SCREEN log uses the unfiltered rows");
+  const src = fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "approvals-popup.js"), "utf8");
+  ok(/Open agent/.test(src) && /"Dismiss"/.test(src) && /approvalsOpenAgent/.test(src), "renderer gives non-answerable rows Open agent + Dismiss");
+  for (const f of ["approvals-window-preload.js", "preload.js"]) ok(/approvals-open-agent/.test(fs.readFileSync(path.join(__dirname, "..", "src", f), "utf8")), f + " exposes open-agent");
+}
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log("approvalsPopup.test.js: " + n + " asserts passed");

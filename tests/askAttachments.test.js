@@ -96,6 +96,10 @@ ok(da.listKey(rows) !== da.listKey(da.buildRows([Object.assign({}, ask, { attach
   let r = await svc.open(id, 1); ok(r.ok && external[0] === "https://example.com/x", "link opens via openExternal");
   r = await svc.open(id, 2); ok(r.ok && opened[0].endsWith("r.pdf"), "file opens through the path opener");
   r = await svc.open(id, 3); ok(r.ok && opened[1] === dir, "folder opens");
+  const nOpened = opened.length, nExt = external.length;
+  r = await svc.open(id, 2, true); ok(r.ok && opened[nOpened] === dir, "asFolder opens the folder that holds the file");
+  r = await svc.open(id, 3, true); ok(r.ok && opened[nOpened + 1] === dir, "asFolder on a folder attachment opens the folder itself");
+  r = await svc.open(id, 1, true); ok(r.ok && external.length === nExt + 1, "asFolder on a link still just opens the link");
   r = await svc.open(id, 7); ok(!r.ok, "index out of range refused");
   r = await svc.open(id, "../x"); ok(!r.ok, "non-integer index refused");
   r = await svc.open("20260101-000000-zzzz", 0); ok(!r.ok && /already answered/.test(r.error), "unknown ask refused");
@@ -111,9 +115,9 @@ ok(da.listKey(rows) !== da.listKey(da.buildRows([Object.assign({}, ask, { attach
   eq(AA.readDims(Buffer.from("garbage garbage garbage garbage garbage")), null, "unknown format -> no dims -> no preview");
   // the file changes after the card was drawn: a click acts on what the file says NOW
   const f = path.join(dir, id + ".json"), d = JSON.parse(fs.readFileSync(f, "utf-8")); d.attachments = [{ type: "link", url: "https://other.example/" }]; fs.writeFileSync(f, JSON.stringify(d));
-  r = await svc.open(id, 0); ok(r.ok && external[1] === "https://other.example/", "re-read: the changed file wins");
+  r = await svc.open(id, 0); ok(r.ok && external[external.length - 1] === "https://other.example/", "re-read: the changed file wins");
   fs.writeFileSync(f, JSON.stringify(Object.assign(d, { attachments: [{ type: "link", url: "javascript:alert(1)" }] })));
-  r = await svc.open(id, 0); ok(!r.ok && external.length === 2, "a javascript: link written into the file is never opened");
+  r = await svc.open(id, 0); ok(!r.ok && external.length === 3, "a javascript: link written into the file is never opened");
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("askAttachments.test.js: " + n + " checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });

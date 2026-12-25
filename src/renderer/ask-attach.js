@@ -49,11 +49,11 @@
 
   // an "open" click: instant busy state (the button text changes before anything is awaited), then the result in words.
   // textEl = the element whose text is the button's label (restored afterwards).
-  function doOpen(api, askId, i, btn, textEl, errBox) {
+  function doOpen(api, askId, i, btn, textEl, errBox, asFolder) {
     if (!api || !api.askAttachOpen) { errBox.textContent = "Cannot open from this window."; return Promise.resolve(); }
     var label = textEl.textContent; btn.disabled = true; errBox.textContent = ""; textEl.textContent = "Opening...";
     var restore = function () { textEl.textContent = label; btn.disabled = false; btn.classList.remove("aa-ok"); };
-    return Promise.resolve(api.askAttachOpen(askId, i)).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
+    return Promise.resolve(api.askAttachOpen(askId, i, asFolder === true)).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
       if (r && r.ok) { textEl.textContent = "Opened"; btn.classList.add("aa-ok"); setTimeout(restore, 1600); }
       else { restore(); errBox.textContent = "Could not open: " + String((r && r.error) || "unknown error"); errBox.setAttribute("role", "alert"); }
     });
@@ -90,7 +90,9 @@
     };
     document.addEventListener("keydown", key, true);
     if (imgs.length > 1) bar.append(prev, next);
-    bar.append(opn, cls);
+    var fld = mk("button", "", "Show folder"); fld.type = "button";   // v1.211.3
+    fld.addEventListener("click", function (e) { if (e.isTrusted) doOpen(o.api, o.askId, imgs[pos].index, fld, fld, err, true); });
+    bar.append(opn, fld, cls);
     node.append(bar, img, cap, err); document.body.appendChild(node); lb = { node: node, key: key };
     show(pos); cls.focus();
   }
@@ -125,6 +127,12 @@
         b.title = it.type === "link" ? "Opens " + it.ref + " in your browser" : "Opens " + it.ref;
         b.addEventListener("click", function (e) { if (e.isTrusted) doOpen(api, askId, it.index, b, t, err); });
         chips.appendChild(b);
+        if (it.type === "file") {   // v1.211.3: always offer the folder too
+          var fb = mk("button", "aa-chip"); fb.type = "button"; fb.appendChild(mk("b", "", "Folder"));
+          var ft = mk("span", "aa-t", "Show folder"); fb.appendChild(ft); fb.title = "Opens the folder that holds this file";
+          fb.addEventListener("click", function (e) { if (e.isTrusted) doOpen(api, askId, it.index, fb, ft, err, true); });
+          chips.appendChild(fb);
+        }
       });
       wrap.append(chips, err);
     }

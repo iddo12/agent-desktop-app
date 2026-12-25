@@ -3832,7 +3832,7 @@ const approvalToast = require("./approvalToast");
 const approvalToastSeen = new Map();
 function approvalWaitAlerts(now) {
   if (testMode.TEST_MODE && !process.env.AGENT_DESKTOP_TOAST_TEST) return;   // a sandbox never raises real toasts or messages a real lead
-  let shown; try { shown = new Set(approvalItems().map((i) => i.agentPath)); } catch (e) { return; }   // only what the dock itself lists (prompt really on screen)
+  let shown; try { shown = new Set(approvalItems(true).map((i) => i.agentPath)); } catch (e) { return; }   // v1.211.4: ALL blocked rows, also ones the panel hides (a blocked agent must still alert)
   const live = new Map(); for (const [k, v] of approvalPending) if (shown.has(k)) live.set(k, v);
   const d = approvalToast.decide(live, approvalToastSeen, now);
   const nameOf = (p) => { try { const a = listAgents({ noAvatar: true }).find((x) => x.path === p); return (a && (a.displayName || a.folderName)) || path.basename(p); } catch (e) { return path.basename(p); } };
@@ -3923,9 +3923,9 @@ function approvalsLog(rec) {
     approvalsLogObj.add(rec);
   } catch (e) { logStuckWatchdog(`approvals log failed: ${e.message}`); }
 }
-function approvalItems() {
+function approvalItems(all) {   // all=true (v1.211.4 QA fix): unfiltered rows for alerts + logging; default = what the panel shows
   const attached = (ap) => !!(ptySessions.get(ap) && ptySessions.get(ap).proc);
-  return approvalsPopup.buildItems(approvalPending, (ap, needs) => { try { return attached(ap) && promptLikelyOpen(ap) && approvalScreen.openPromptFor(dialogLongTails.get(ap), needs); } catch (e) { return false; } }, (ap) => path.basename(ap), Date.now());
+  return approvalsPopup.buildItems(approvalPending, (ap, needs) => { try { return attached(ap) && promptLikelyOpen(ap) && approvalScreen.openPromptFor(dialogLongTails.get(ap), needs); } catch (e) { return false; } }, (ap) => path.basename(ap), Date.now(), { all: !!all });
 }
 // A card the owner cannot click gets one log line (numbers and yes/no only, never prompt text), so "not on this screen yet" can be diagnosed later.
 const notOnScreenLogged = new Map(); // agentPath -> since
@@ -3940,7 +3940,7 @@ function logNotOnScreen(items) {
 function notifyApprovalsChanged(force) {
   try {
     const items = approvalItems(), key = approvalsPopup.listKey(items);
-    logNotOnScreen(items);
+    logNotOnScreen(approvalItems(true));
     if (key === approvalsLastKey && !force) return;
     const before = approvalsLastKey ? approvalsLastKey.split("\n").length : 0;
     approvalsLastKey = key;
@@ -4232,6 +4232,13 @@ ipcMain.handle("approvals-window", (event, { action }) => {
 require("./approvalsTestHook").install({ testMode, ptySessions, dialogTails, dialogLongTails, trackDialog });
 // v1.210.0 Prompt Maker window (separate small window, voice, run log): all logic in src/promptMakerWindow.js
 require("./promptMakerWindow").register({ app, BrowserWindow, ipcMain, screen, session: require("electron").session, getMain: () => mainWindow, owner: () => { try { return require("./appConfig").get("ownerName") || ""; } catch (e) { return ""; } } });
+// v1.211.3: "Open agent" on a row that cannot be answered from the dock: brings the main window to that agent's tab (only for an agent that has a pending row)
+ipcMain.handle("approvals-open-agent", (event, { agentPath } = {}) => {
+  if (!isApprovalsSender(event) || typeof agentPath !== "string" || !approvalPending.has(agentPath)) return { ok: false };
+  try { focusMainWindow(); } catch (e) {}
+  try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("select-agent-tab", { agentPath }); } catch (e) {}
+  return { ok: true };
+});
 ipcMain.handle("approvals-list", (event) => {
   if (!isApprovalsSender(event)) return { ok: false, items: [] };
   return { ok: true, items: approvalItems(), docked: !!(approvalsWin && !approvalsWin.isDestroyed() && approvalsWin.isVisible()) };
@@ -5797,9 +5804,9 @@ function getAskAttachSvc() {
   });
   return askAttachSvc;
 }
-ipcMain.handle("ask-attach-open", async (event, askId, index) => {
+ipcMain.handle("ask-attach-open", async (event, askId, index, asFolder) => {
   if (!isApprovalsSender(event)) return { ok: false, error: "not allowed" };
-  return getAskAttachSvc().open(String(askId || ""), index);
+  return getAskAttachSvc().open(String(askId || ""), index, asFolder === true);
 });
 ipcMain.handle("ask-attach-thumb", async (event, askId, index, big) => {
   if (!isApprovalsSender(event)) return { ok: false, error: "not allowed" };
