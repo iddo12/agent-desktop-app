@@ -6003,6 +6003,19 @@ ipcMain.handle("thyra-idea-send", async (event, req) => {
     return r.ok ? { ok: true } : { ok: false, error: r.error || "not delivered" };
   } catch (e) { return { ok: false, error: "That did not work." }; }
 });
+ipcMain.handle("thyra-idea-priority", (event, req) => {
+  if (!isDockSender(event)) return { ok: false, error: "not from the dock" };
+  try {
+    const key = req && typeof req.key === "string" ? req.key : "", priority = req ? req.priority : null;
+    if (!thyraTabs.validPriority(priority)) return { ok: false, error: "Pick a number from 1 to 10." };
+    const idea = thyraIdeasNow().ideas.find((i) => i.key === key); if (!idea) return { ok: false, error: "That idea is no longer open." };
+    const led = thyraTabs.readLedger(thyraIdeasFile()); if (priority) led.prio[key] = priority; else delete led.prio[key];
+    if (!thyraTabs.writeLedger(thyraIdeasFile(), led)) return { ok: false, error: "Could not save the priority." };
+    const reports = thyraCfg("sharedReports");
+    const q = !!reports && thyraTabs.syncResearchQueue(path.join(reports, thyraTabs.QUEUE_FILE), idea, priority, new Date().toISOString());
+    return { ok: true, queued: q === "queued", researched: typeof q === "string" && q !== "queued", queueFailed: !q && (!!reports || priority >= thyraTabs.RESEARCH_MIN) };
+  } catch (e) { return { ok: false, error: "That did not work." }; }
+});
 ipcMain.handle("thyra-idea-built", async (event, req) => {
   if (!isDockSender(event)) return { ok: false, error: "not from the dock" };
   try {
@@ -6011,13 +6024,14 @@ ipcMain.handle("thyra-idea-built", async (event, req) => {
     const idea = thyraIdeasNow().ideas.find((i) => i.key === key); if (!idea) return { ok: false, error: "That idea is no longer open." };
     const led = thyraTabs.readLedger(thyraIdeasFile()); led.moved[key] = { to: dest, at: new Date().toISOString(), title: idea.title.slice(0, 160) };
     if (!thyraTabs.writeLedger(thyraIdeasFile(), led)) return { ok: false, error: "Could not save the record." };
+    const reports = thyraCfg("sharedReports"); const queueFailed = !!reports && !thyraTabs.syncResearchQueue(path.join(reports, thyraTabs.QUEUE_FILE), idea, 0, "");   // built/moved: no research needed any more
     let closed = null;   // a task-sourced idea is also closed in its own store (one writer: tasks.py); failure keeps the ledger record, the idea is gone from the list either way
     if (idea.source === "task") {
       const py = thyraCfg("pythonExe"), tool = thyraCfg("tasksTool");
       if (py && tool) closed = await new Promise((resolve) => require("child_process").execFile(py, [tool, "--agent", idea.agent, "--close", idea.id, "--note", "Built; moved to " + dest + " (marked in THYRA Ideas)"], { timeout: 20000, windowsHide: true }, (err) => resolve(!err)));
       try { require("./syncGuard").drop(path.join(thyraTaskDir(), idea.agent + ".json")); } catch (e) { /* cache hygiene */ }
     }
-    return { ok: true, closed };
+    return { ok: true, closed, queueFailed };
   } catch (e) { return { ok: false, error: "That did not work." }; }
 });
 // v1.152.0 ANSWER ONCE: a signed request written by shared_toolssk_confirm.py's window (the owner's click) is verified here (src/answerOnce.js

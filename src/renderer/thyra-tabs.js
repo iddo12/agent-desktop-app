@@ -125,6 +125,7 @@
       top.append(el("span", "tt-badge " + (idea.source === "task" ? "tt-b-task" : "tt-b-reg"), idea.source === "task" ? "Task" : "Registry"));
       if (idea.sent) top.append(el("span", "tt-badge tt-b-sent", "Sent to " + idea.sent.to));
       top.append(el("span", "tt-age", ageText(idea.age)));
+      top.append(prioSelect(idea));
       var body = el("div", "tt-ibody"); body.title = open ? "Click to fold" : "Click to read all of it";
       body.append(el("div", "tt-ititle", idea.title));
       if (idea.detail) body.append(el("div", "tt-idetail", idea.detail));
@@ -142,6 +143,22 @@
       if (f === "send") row.append(sendForm(idea));
       if (f === "built") row.append(builtForm(idea));
       return row;
+    }
+    // the owner's 1-10 rank; 8+ asks the weekly research run to look into it (it never starts a project by itself)
+    function prioSelect(idea) {
+      var st = S.ideas, key = idea.key, cur = String(idea.priority || 0), s = el("select", "tt-sel tt-prio");
+      for (var n = 0; n <= 10; n++) { var o = el("option", "", n ? "Priority " + n : "Priority -"); o.value = String(n); if (String(n) === cur) o.selected = true; s.append(o); }
+      s.value = cur; s.title = "1-10. 8 and up goes to the weekly research"; s.setAttribute("aria-label", "Priority of this idea");
+      s.addEventListener("change", function (ev) {
+        if (!owner(ev)) return;
+        var v = Number(s.value); s.disabled = true;
+        Promise.resolve().then(function () { return api.thyraIdeaPriority({ key: key, priority: v }); }).then(null, function (e) { return { ok: false, error: String(e && e.message || e) }; }).then(function (r) {
+          s.disabled = false;
+          if (r && r.ok) { st.msg[key] = r.queueFailed ? { ok: false, text: "Priority saved, but the research queue could not be updated." } : { ok: true, text: r.queued ? "Saved. Queued for the weekly research." : r.researched ? "Saved. It was already researched." : "Saved." }; idea.priority = v; return load("ideas", null, true); }
+          st.msg[key] = { ok: false, text: "Not saved: " + ((r && r.error) || "unknown error") }; paint("ideas", true);
+        });
+      });
+      return s;
     }
     function selectOf(values, cur) { var s = el("select", "tt-sel"); values.forEach(function (v) { var o = el("option", "", v); o.value = v; if (v === cur) o.selected = true; s.append(o); }); return s; }
     function sendForm(idea) {
@@ -172,7 +189,7 @@
       go.addEventListener("click", function (ev) {
         if (!owner(ev)) return;
         act(go, "Saving...", function () { return api.thyraIdeaBuilt({ key: key, dest: d.dest }); }).then(function (r) {
-          if (r && r.ok) { st.open[key] = false; st.form[key] = ""; st.msg[key] = null; st.flash = "Recorded: moved to " + d.dest + (r.closed === false ? " (the task could not be closed automatically: close it in its list)" : "") + "."; return load("ideas", null, true); }
+          if (r && r.ok) { st.open[key] = false; st.form[key] = ""; st.msg[key] = null; st.flash = "Recorded: moved to " + d.dest + (r.closed === false ? " (the task could not be closed automatically: close it in its list)" : "") + "." + (r.queueFailed ? " It may still be in the research queue: the queue file could not be updated." : ""); return load("ideas", null, true); }
           st.msg[key] = { ok: false, text: "Not recorded: " + ((r && r.error) || "unknown error") }; paint("ideas", true);
         });
       });
