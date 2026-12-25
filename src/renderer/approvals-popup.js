@@ -69,7 +69,8 @@
       if (it.tool) top.append(el("span", "ap-tool", it.tool));
       if (it.risk === "read" || it.risk === "write" || it.risk === "destructive") top.append(el("span", "ap-risk ap-risk-" + it.risk, it.risk));
       top.append(el("span", "ap-wait", fmt(Date.now() - it.since)));
-      row.append(top, el("div", "ap-act", it.action || it.needs));
+      if (window.ApprovalPlain) row.append(top, el("div", "ap-plain", window.ApprovalPlain.plain(it))); else row.append(top);
+      row.append(el("div", "ap-act", it.action || it.needs));
       const btns = el("div", "ap-btns");
       if (it.answerable) {
         const mk = (label, cls, ans) => { const bt = el("button", cls, label); bt.disabled = busy || settling; bt.addEventListener("click", (ev) => { if (ev.isTrusted) decide([it], ans, "item"); }); return bt; };

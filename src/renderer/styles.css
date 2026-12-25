@@ -2133,3 +2133,5 @@ button.danger:not(:disabled):hover { filter: brightness(1.1); }
 #approvals-popup .ap-rfnote.ap-rf-late { color: #8a5200; font-weight: 600; }
 #approvals-popup .ap-refresh-all { margin: 4px 0 6px; min-height: 34px; font-size: 13px; padding: 4px 12px; border-radius: 8px; border: 1px solid #b9a79c; background: #fff; color: #5b4a41; cursor: pointer; }
 #approvals-popup .ap-refresh-all:disabled { opacity: .5; cursor: default; }
+
+#approvals-popup .ap-plain { font-size: 14px; font-weight: 600; margin: 4px 0 2px; overflow-wrap: anywhere; min-width: 0; }
