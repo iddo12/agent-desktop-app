@@ -31,7 +31,7 @@ const h = {}, wc = { mainFrame: {} }, ev = { sender: wc, senderFrame: wc.mainFra
 const sent = [], opened = []; let namesCalls = 0;
 require("../src/intake/main-intake").init({
   ipcMain: { handle: (c, f) => { h[c] = f; } }, getMainWindow: () => ({ webContents: wc, isDestroyed: () => false }),
-  cfg: (k) => (k === "intakeDir" ? dir : null), listAgentNames: () => { namesCalls++; return ["Marketing", "Coo"]; },
+  cfg: (k) => (k === "intakeDir" ? dir : k === "ownerName" ? "Iddo" : null), listAgentNames: () => { namesCalls++; return ["Marketing", "Coo"]; },
   agentPathFor: (n) => (n === "Marketing" ? agentDir : n === "Coo" ? otherDir : null),
   deliverToAgent: async (p, t, label) => { sent.push([p, t, label]); return { delivered: true }; },
   openFile: async (p) => { opened.push(p); return ""; },
