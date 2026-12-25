@@ -29,7 +29,7 @@ let runOut = "", failReply = false;
 const calls = []; let delivered = [], deliverResult = { delivered: true };
 const mkInit = (extra) => require("../src/tasklist/main-tasklist").init(Object.assign({
   ipcMain: { handle: (c, f) => { h[c] = f; } }, getMainWindow: () => ({ webContents: wc, isDestroyed: () => false }),
-  cfg: (k) => (k === "sharedReports" ? reports : k === "pythonExe" ? "py" : k === "tasksTool" ? "tool" : null),
+  cfg: (k) => (k === "sharedReports" ? reports : k === "pythonExe" ? "py" : k === "tasksTool" ? "tool" : k === "ownerName" ? "Iddo" : null),
   run: async (args) => { calls.push(args); if (failReply && args.includes("--reply")) return { ok: false, reason: "failed" }; return { ok: true, out: runOut }; }, now: () => "2026-12-07T12:00:00.000Z", watch: () => ({ close() {}, on() {} }),
 }, extra || {}));
 const last = () => calls[calls.length - 1];

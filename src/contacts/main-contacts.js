@@ -68,7 +68,7 @@ function init({ ipcMain: raw, getMainWindow, log, cfg, now, watch, mailEnv, mail
   function writeExport(d) {
     const ready = load(); if (ready.err) return;
     const t = clock();
-    const companies = st.merged.companies.map((c) => L.lookupRecord(st.index, { companies: st.ui.companies }, st.ui.snooze, c, t));
+    const companies = st.merged.companies.map((c) => L.lookupRecord(st.index, { companies: st.ui.companies }, st.ui.snooze, c, t, cfg("ownerName")));
     writeJsonAtomic(path.join(d, EXPORT_FILE), { schema: 1, generated: new Date(t).toISOString(), source_generated: st.raw.generatedAt, note: "Read-only export for agents. Written by Agent Desktop's Contacts tab; do not edit.", _notice: L.EXPORT_NOTICE, merges: st.merged.merges.map((x) => ({ from_company: x.from.name, from_domain: x.from.domain, into_company: x.into.name, into_domain: x.into.domain })), companies });
   }
 

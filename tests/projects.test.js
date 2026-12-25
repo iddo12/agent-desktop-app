@@ -175,7 +175,7 @@ t("big events log: only the end is read and the view says so", () => {
 // ------------------------------------------------------------------ IPC
 function boot(extra) {
   const dir = tmp(), h = {}, wc = { mainFrame: {}, sent: [], send(c) { this.sent.push(c); } }, ev = { sender: wc, senderFrame: wc.mainFrame }, ran = [], logs = [];
-  const cfg = { workspaceRoot: "X", projectsDir: dir, projectsTool: "tool", pythonExe: "py" };
+  const cfg = { workspaceRoot: "X", projectsDir: dir, projectsTool: "tool", pythonExe: "py", ownerName: "Iddo" };
   const api = MP.init(Object.assign({ ipcMain: { handle: (c, f) => { h[c] = f; } }, getMainWindow: () => ({ webContents: wc, isDestroyed: () => false }), log: (l) => logs.push(l),
     cfg: (k) => cfg[k] || null, now: () => NOW.toISOString(), run: async (args) => { ran.push(args); return { ok: true, out: "" }; }, watch: () => ({ on() {}, close() {} }) }, extra || {}));
   return { dir, h, ev, ran, logs, wc, api };

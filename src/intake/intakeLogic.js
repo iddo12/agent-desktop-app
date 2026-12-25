@@ -64,7 +64,7 @@ function foldApprovals(records) {
 function changedSinceApproval(item, approvals) {
   const a = approvals && approvals[item.id];
   if (!a || a.action !== "approve" || !a.hash || !item.hash) return false;
-  return !(a.hash === item.hash || (!a.hv && a.hash === item.legacyHash));
+  return !(a.hash === item.hash || a.hash === item.priorHash || (!a.hv && a.hash === item.legacyHash));
 }
 
 // Our own record wins over what the index says: the watcher cannot mark something approved by itself.
@@ -75,7 +75,7 @@ function effectiveStatus(item, approvals) {
   // released by the watcher after our own approval (it delivers those itself): sent stays sent, even if the agent later edits or moves the note
   if (a && a.action === "approve" && a.hash && !a.to_other && item.status === "sent") return "sent";
   // an approval is bound to the exact content it was given for: if the item changed since (hash differs or missing), it is pending again
-  const bound = a && a.action === "approve" && (a.delivered === true || (typeof a.hash === "string" && a.hash && (!item.hash || a.hash === item.hash || (!a.hv && a.hash === item.legacyHash))));
+  const bound = a && a.action === "approve" && (a.delivered === true || (typeof a.hash === "string" && a.hash && (!item.hash || a.hash === item.hash || a.hash === item.priorHash || (!a.hv && a.hash === item.legacyHash))));
   if (a && a.action === "approve" && !bound) return item.held || item.status === "pending_approval" ? "pending_approval" : "new";
   if (a && a.action === "approve") return item.status === "sent" ? "sent" : (a.delivered === true ? "sent" : "approved");
   if (item.held) return "pending_approval";   // held until WE record an approval, whatever the index claims
@@ -112,7 +112,7 @@ function decide(req, item, approvals, opts, nowIso) {
   if (st === "rejected") return { ok: false, reason: "Rejected items cannot be approved." };
   if (st === "approved") {
     const ap = approvals && approvals[item.id];
-    if (ap && ap.to_other && ap.to && (ap.hash === item.hash || (!ap.hv && ap.hash === item.legacyHash)) && req.hash === item.hash) return { ok: true, retry: true, record: ap, deliver: { agent: ap.to } };   // approved here, delivery never confirmed: try again, no new record
+    if (ap && ap.to_other && ap.to && (ap.hash === item.hash || ap.hash === item.priorHash || (!ap.hv && ap.hash === item.legacyHash)) && req.hash === item.hash) return { ok: true, retry: true, record: ap, deliver: { agent: ap.to } };   // approved here, delivery never confirmed: try again, no new record
     return { ok: false, reason: "Already approved." };
   }
   if (typeof req.hash !== "string" || !req.hash) return { ok: false, reason: "Open the item again before approving it." };
@@ -127,11 +127,13 @@ function decide(req, item, approvals, opts, nowIso) {
 
 // The text an agent receives when AD itself delivers (to_other). Plain, says it was approved on the PC.
 const sha256 = (t) => require("crypto").createHash("sha256").update(String(t), "utf8").digest("hex");
-function buildMessage(item, body) {
-  return cleanText(body || item.title, 4000).trim() + footer(item);
+function buildMessage(item, body, owner) {
+  return cleanText(body || item.title, 4000).trim() + footer(item, owner);
 }
-const footer = (item) => "\n(From Iddo, approved on the PC in Agent Desktop Intake. Item " + item.id + ".)";
+// Approvals stored before the owner name became a setting hashed a footer with this fixed name: still accept them.
+const PRIOR_OWNER = "Iddo";
+const footer = (item, owner) => "\n(From " + (owner || "the user") + ", approved on the PC in Agent Desktop Intake. Item " + item.id + ".)";
 // the message exactly as it was built before cleanText: only used to keep approvals given then from falling back to pending
-const legacyMessage = (item, body) => clip(body || item.legacyTitle || item.title, 4000).trim() + footer(item);
+const legacyMessage = (item, body, owner) => clip(body || item.legacyTitle || item.title, 4000).trim() + footer(item, owner);
 
-module.exports = { STATUSES, TABS, foldIndex, foldApprovals, effectiveStatus, summarize, decide, buildMessage, legacyMessage, cleanText, changedSinceApproval, sha256 };
+module.exports = { PRIOR_OWNER, STATUSES, TABS, foldIndex, foldApprovals, effectiveStatus, summarize, decide, buildMessage, legacyMessage, cleanText, changedSinceApproval, sha256 };

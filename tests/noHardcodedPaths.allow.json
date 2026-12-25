@@ -1,5 +1,9 @@
 {
   "_why": {
+    "src/intake/intakeLogic.js": "PRIOR_OWNER is the footer name already hashed into stored approvals; used only to keep matching them.",
+    "src/contacts/main-contacts.js": "A warning shown to the user that names Dropbox as an example of a synced folder; not a path.",
+    "src/intake/main-intake.js": "A warning shown to the user that names Dropbox as an example of a synced folder; not a path.",
+    "src/renderer/intake.js": "A warning shown to the user that names Dropbox as an example of a synced folder; not a path.",
     "src/fleetMailbox.js": "maxPartnerMtime is a stored data field name (result key read by the renderer and tests), not wording; renaming needs a data migration",
     "src/fleetTimeline.js": "maxPartnerMtime: same data field name",
     "src/renderer/fleet-pane.js": "maxPartnerMtime: same data field name",
@@ -13,6 +17,10 @@
     "src/research/service.js": "worthOwnerKnowing is a field NAME in the research digest files agents already wrote (data schema), read here; same reason as src/argus-data.js.",
     "src/renderer/tools.js": "needsIddo / hoursTo90NoIddo are field NAMES in the grades JSON that the COO's tooling writes (data schema), read here; shown text says 'you'. Rename needs a contract change with the writer."
   },
+  "src/contacts/main-contacts.js": ["outside Dropbox"],
+  "src/intake/main-intake.js": ["(Dropbox, OneDrive or similar)"],
+  "src/renderer/intake.js": ["(Dropbox, OneDrive or similar)"],
+  "src/intake/intakeLogic.js": ["const PRIOR_OWNER = \"Iddo\";"],
   "src/fleetMailbox.js": [
     "maxPartnerMtime"
   ],

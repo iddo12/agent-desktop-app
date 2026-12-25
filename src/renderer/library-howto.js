@@ -19,7 +19,7 @@
     if (state === "idle") load(false);
     const bar = el("div", "howto-bar");
     const sides = F.sides(items);
-    bar.appendChild(el("span", "howto-count", state === "ok" ? `${items.length} ${items.length === 1 ? "entry" : "entries"} (Iddo ${sides.Iddo || 0}, Merav ${sides.Merav || 0})` : state === "loading" ? "Loading..." : ""));
+    bar.appendChild(el("span", "howto-count", state === "ok" ? `${items.length} ${items.length === 1 ? "entry" : "entries"} (${Object.keys(sides).sort().map((k) => `${k} ${sides[k]}`).join(", ")})` : state === "loading" ? "Loading..." : ""));
     const s = el("input", "howto-search"); s.type = "search"; s.placeholder = "Search title, tags, symptom, steps"; s.value = query;
     s.addEventListener("input", () => { query = s.value; drawList(); });
     const rf = el("button", "library-btn", "Refresh"); rf.type = "button"; rf.addEventListener("click", () => load(true));

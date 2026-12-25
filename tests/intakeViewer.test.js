@@ -43,7 +43,7 @@ const h = {}, wc = { mainFrame: {} }, ev = { sender: wc, senderFrame: wc.mainFra
 const opened = [], shown = [];
 require("../src/intake/main-intake").init({
   ipcMain: { handle: (c, f) => { h[c] = f; } }, getMainWindow: () => ({ webContents: wc, isDestroyed: () => false }),
-  cfg: (k) => (k === "intakeDir" ? dir : null), listAgentNames: () => ["Marketing"], agentPathFor: (n) => (n === "Marketing" ? agentDir : null),
+  cfg: (k) => (k === "intakeDir" ? dir : k === "ownerName" ? "Iddo" : null), listAgentNames: () => ["Marketing"], agentPathFor: (n) => (n === "Marketing" ? agentDir : null),
   deliverToAgent: async () => ({ delivered: true }), openFile: async (p) => { opened.push(p); return ""; }, showFile: async (p) => { shown.push(p); },
   sentLogPath: path.join(root, "sent.jsonl"), localApprovalsPath: path.join(root, "local.jsonl"),
 });
@@ -92,7 +92,7 @@ require("../src/intake/main-intake").init({
   // total inline cap per item: what does not fit is marked and refused, Open / Show still work
   const h2 = {};
   require("../src/intake/main-intake").init({ ipcMain: { handle: (c, f) => { h2[c] = f; } }, getMainWindow: () => ({ webContents: wc, isDestroyed: () => false }),
-    cfg: (k) => (k === "intakeDir" ? dir : null), listAgentNames: () => ["Marketing"], agentPathFor: () => agentDir, showFile: async () => {}, inlineMediaMax: jpg.length + 40 });
+    cfg: (k) => (k === "intakeDir" ? dir : k === "ownerName" ? "Iddo" : null), listAgentNames: () => ["Marketing"], agentPathFor: () => agentDir, showFile: async () => {}, inlineMediaMax: jpg.length + 40 });
   const capped = (await h2["intake-history-item"](ev, { agent: "Marketing", id: A })).files;
   const total = capped.filter((f) => f.inline).reduce((n, f) => n + f.bytes, 0);
   assert.ok(total <= jpg.length + 40 && capped.find((f) => f.name === "photo1.jpg").inline);
@@ -115,7 +115,7 @@ require("../src/intake/main-intake").init({
   const dirty = "pay\u00ADme\u{E0041}\u{E007F} a\u200Db \u200F" + hebrew + "\u200E " + family + "\u180E";
   const clean = "payme ab " + hebrew + " " + family;
   assert.strictEqual(L.cleanText(dirty, 500), clean);
-  assert.strictEqual(L.buildMessage({ id: "i" }, dirty), L.buildMessage({ id: "i" }, clean));
+  assert.strictEqual(L.buildMessage({ id: "i" }, dirty, "Iddo"), L.buildMessage({ id: "i" }, clean, "Iddo"));
   fs.mkdirSync(path.join(dir, "pending_commands"), { recursive: true });
   const body = "Tell them\u00AD " + family + " \u{E0041}now";
   fs.writeFileSync(path.join(dir, "pending_commands", "old.md"), body);
@@ -157,4 +157,13 @@ require("../src/intake/main-intake").init({
   assert.strictEqual(L.changedSinceApproval(it, ap), true);
   assert.strictEqual(L.changedSinceApproval(Object.assign({}, it, { hash: "APPROVED" }), ap), false);
   assert.strictEqual(L.changedSinceApproval(it, { "capture/x": { action: "approve", hash: "OLD" } }), false);
+}
+
+{ // names round 2: an approval hashed with the old fixed footer is still honoured under another owner name
+  const P = require("../src/intake/intakeLogic");
+  const it = { id: "p/1", status: "sent", held: true, hash: P.sha256(P.buildMessage({ id: "p/1" }, "b", "the user")), priorHash: P.sha256(P.buildMessage({ id: "p/1" }, "b", P.PRIOR_OWNER)), legacyHash: "x" };
+  const old = { "p/1": { id: "p/1", action: "approve", hash: it.priorHash, hv: 2, to: "A", to_other: true } };
+  require("assert").notStrictEqual(it.hash, it.priorHash);
+  require("assert").strictEqual(P.effectiveStatus(it, old), "sent");
+  require("assert").strictEqual(P.effectiveStatus(Object.assign({}, it, { priorHash: "y" }), old), "pending_approval");
 }
