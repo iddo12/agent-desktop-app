@@ -1,5 +1,6 @@
 {
   "_why": {
+    "src/intake/intakeLogic.js": "PRIOR_OWNER is the footer name already hashed into stored approvals; used only to keep matching them.",
     "src/contacts/main-contacts.js": "A warning shown to the user that names Dropbox as an example of a synced folder; not a path.",
     "src/intake/main-intake.js": "A warning shown to the user that names Dropbox as an example of a synced folder; not a path.",
     "src/renderer/intake.js": "A warning shown to the user that names Dropbox as an example of a synced folder; not a path.",
@@ -19,6 +20,7 @@
   "src/contacts/main-contacts.js": ["outside Dropbox"],
   "src/intake/main-intake.js": ["(Dropbox, OneDrive or similar)"],
   "src/renderer/intake.js": ["(Dropbox, OneDrive or similar)"],
+  "src/intake/intakeLogic.js": ["const PRIOR_OWNER = \"Iddo\";"],
   "src/fleetMailbox.js": [
     "maxPartnerMtime"
   ],

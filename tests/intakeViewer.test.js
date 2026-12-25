@@ -158,3 +158,12 @@ require("../src/intake/main-intake").init({
   assert.strictEqual(L.changedSinceApproval(Object.assign({}, it, { hash: "APPROVED" }), ap), false);
   assert.strictEqual(L.changedSinceApproval(it, { "capture/x": { action: "approve", hash: "OLD" } }), false);
 }
+
+{ // names round 2: an approval hashed with the old fixed footer is still honoured under another owner name
+  const P = require("../src/intake/intakeLogic");
+  const it = { id: "p/1", status: "sent", held: true, hash: P.sha256(P.buildMessage({ id: "p/1" }, "b", "the user")), priorHash: P.sha256(P.buildMessage({ id: "p/1" }, "b", P.PRIOR_OWNER)), legacyHash: "x" };
+  const old = { "p/1": { id: "p/1", action: "approve", hash: it.priorHash, hv: 2, to: "A", to_other: true } };
+  require("assert").notStrictEqual(it.hash, it.priorHash);
+  require("assert").strictEqual(P.effectiveStatus(it, old), "sent");
+  require("assert").strictEqual(P.effectiveStatus(Object.assign({}, it, { priorHash: "y" }), old), "pending_approval");
+}

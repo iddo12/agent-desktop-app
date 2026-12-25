@@ -59,7 +59,7 @@ function init({ localApprovalsPath, ipcMain: raw, getMainWindow, log, cfg, agent
     for (const id of sent) if (approvals[id]) approvals[id] = Object.assign({}, approvals[id], { delivered: true });
     const items = L.foldIndex(ix.events);
     const sealedPaths = new Set(); for (const i of items) for (const q of i.sealedPaths || []) sealedPaths.add(noteKey(q));
-    for (const it of items) { const note = it.sealed ? null : noteOf(it, sealedPaths); it.hash = it.sealed ? "" : L.sha256(L.buildMessage(it, note || it.title, owner())); it.legacyHash = it.sealed ? "" : L.sha256(L.legacyMessage(it, note, owner())); }
+    for (const it of items) { const note = it.sealed ? null : noteOf(it, sealedPaths); it.hash = it.sealed ? "" : L.sha256(L.buildMessage(it, note || it.title, owner())); it.priorHash = it.sealed ? "" : L.sha256(L.buildMessage(it, note || it.title, L.PRIOR_OWNER)); it.legacyHash = it.sealed ? "" : L.sha256(L.legacyMessage(it, note, L.PRIOR_OWNER)); }
     return { ok: true, items, approvals, empty: ix.empty, sealedPaths };
   };
   function readSent() {
