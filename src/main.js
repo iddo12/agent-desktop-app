@@ -518,6 +518,8 @@ try {
   });
   ipcMain.on("stallwatch-renderer", (event, p) => { const ms = Number(p && p.ms); if (ms >= 500 && ms < 3600000) stallWatch.note("renderer", { ms }); });
 } catch (e) { /* diagnostics only; AD runs without it */ }
+// v1.214.0: which function ran during a freeze, <userData>\stall-profile.jsonl (AD_STALLPROFILE=0 turns it off).
+try { require("./stallProfile").start({ logPath: path.join(app.getPath("userData"), "stall-profile.jsonl"), version: app.getVersion() }); } catch (e) { /* diagnostics only */ }
 
 // v1.121.0: the two edits of ~/.claude/settings.json (usage status line, remote control at startup) used to run on every start without
 // asking. Now they run only when the person turned on "Claude Code integration" in Setup (appConfig consent record, written by the UI only;
