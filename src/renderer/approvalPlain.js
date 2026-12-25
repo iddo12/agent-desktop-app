@@ -1,6 +1,7 @@
 // PLAIN WORDS on an approval card (Iddo, 25 Dec 2026): say what the agent wants in everyday language, with a question.
 // DISPLAY ONLY, rule based. The exact request stays on the card; nothing here decides, orders, hides or signs anything.
 // When unsure it says so: a vague true sentence beats a specific wrong one.
+/* global module */
 "use strict";
 (function (root) {
   // names and paths come from the agent: no control or direction characters, and short
