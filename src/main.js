@@ -4225,12 +4225,15 @@ require("./approvalsTestHook").install({ testMode, ptySessions, dialogTails, dia
 // v1.210.0 Prompt Maker window (separate small window, voice, run log): all logic in src/promptMakerWindow.js
 require("./promptMakerWindow").register({ app, BrowserWindow, ipcMain, screen, session: require("electron").session, getMain: () => mainWindow, owner: () => { try { return require("./appConfig").get("ownerName") || ""; } catch (e) { return ""; } } });
 // v1.216.0 Roster tab: on/off switch, per-agent rows, recent decisions, UNSEALED notes (src/rosterSwitch.js). Notes go through sendToAgentChat (same path as THYRA Ideas > Send to).
-require("./rosterSwitch").register({ ipcMain, root: path.join(__dirname, "..", ".."),
+require("./rosterSwitch").register({ ipcMain, root: (testMode.TEST_MODE && process.env.AGENT_DESKTOP_ROSTER_ROOT) || path.join(__dirname, "..", ".."),
+  // v1.217.0 read only: who is working now (Claude Code's session registry) and the week's usage reading
+  sessionsDir: () => ownerDirs().sessionsDir,
+  usageFile: () => testGuard.usageNowPath(),
   isMain: (event) => { try { return !!(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents); } catch (e) { return false; } },
   agents: () => listAgents({ noAvatar: true }).map((a) => ({ folder: a.folderName, display: a.displayName })).filter((a) => a.folder),
   deliver: (agent, text) => sendToAgentChat(agent, text),
   // v1.216.1 Roster v2: tasks via tasks.py (async execFile, cached in rosterTasks.js); cards from dockAskRows (async). Answers go through the existing dock-ask-answer (sealed) path, not a Roster channel.
-  tasksRun: (args) => new Promise((resolve, reject) => { const py = thyraCfg("pythonExe"), tool = thyraCfg("tasksTool"); if (!py || !tool) return reject(new Error("no tasks tool")); require("child_process").execFile(py, [tool].concat(args), { timeout: 20000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, out) => (err ? reject(err) : resolve(out))); }),
+  tasksRun: (args) => new Promise((resolve, reject) => { const py = thyraCfg("pythonExe"), tool = thyraCfg("tasksTool"); if (!py || !tool) return reject(new Error("no tasks tool")); require("child_process").execFile(py, [tool].concat(args), { timeout: 20000, windowsHide: true, maxBuffer: 32 * 1024 * 1024 }, (err, out) => (err ? reject(err) : resolve(out))); }),
   askRows: () => dockAskRows(),
   owner: () => { try { return require("./appConfig").get("ownerName") || ""; } catch (e) { return ""; } } });
 // v1.211.3: "Open agent" on a row that cannot be answered from the dock: brings the main window to that agent's tab (only for an agent that has a pending row)

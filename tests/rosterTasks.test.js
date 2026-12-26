@@ -31,7 +31,7 @@ const fleet = JSON.stringify([
   });
   await t("loader: async, cached, one call in flight, keeps last good copy on failure", async () => {
     let calls = 0, fail = false, now = 1000; const gate = [];
-    const run = (args) => { calls++; assert.deepStrictEqual(args, ["--list", "--json", "--fleet"]); return fail ? Promise.reject(new Error("x")) : new Promise((r) => gate.push(() => r(fleet))); };
+    const run = (args) => { calls++; assert.deepStrictEqual(args, ["--list", "--json", "--fleet", "--all"]); return fail ? Promise.reject(new Error("x")) : new Promise((r) => gate.push(() => r(fleet))); };
     const L = RT.createLoader(run, { ttl: 1000, now: () => now });
     const p1 = L.load(), p2 = L.load(); assert.strictEqual(calls, 1, "shared in-flight call");
     gate.shift()(); const [a, b] = await Promise.all([p1, p2]); assert.strictEqual(a, b); assert.ok(a.get("security"));
@@ -83,7 +83,13 @@ const fleet = JSON.stringify([
     assert.ok(!/Sync\(|spawnSync|execSync/.test(rt), "rosterTasks.js is async only");
     assert.ok(/execFile\(py/.test(R("main.js")) && !/execFileSync\(py/.test(R("main.js")));
     assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|setInterval/.test(ro));
-    assert.ok(ro.includes("BLOCKED"));
+    assert.ok(ro.includes('"Blocked"') && ro.includes(' blocked"'));   // v1.217.0 (B2): a red Blocked section and count chip
+  });
+  await t("v1.217.0: parseFleet counts ready / need you / blocked / done this week and the week before", () => {
+    const now = Date.parse("2026-12-26T12:00:00Z"), mk = (id, o) => Object.assign({ id, title: "T" + id, status: "open", priority: 2 }, o);
+    const m = RT.parseFleet([{ agent: "Sec", items: [mk("a"), mk("b", { status: "blocked" }), mk("c", { status: "done", closedAt: "2026-12-25T10:00:00" }), mk("d", { status: "done", closedAt: "2026-12-16T10:00:00" })] }], now);
+    const v = [...m.values()][0];
+    assert.strictEqual(v.ready, 1); assert.strictEqual(v.blocked, 1); assert.strictEqual(v.done, 1); assert.strictEqual(v.donePrev, 1); assert.strictEqual(v.readyItems[0].title, "Ta");
   });
   console.log("rosterTasks.test.js: " + n + " groups passed");
 })().catch((e) => { console.error(e); process.exit(1); });

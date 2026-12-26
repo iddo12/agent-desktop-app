@@ -18,19 +18,19 @@ const buttons = (root) => { const o = []; walk(root, (e) => { if (e.tag === "but
 
 async function load({ cards, attach, attachThrows }) {
   const main = mkEl("div"); let nowMs = 1000000;
-  const answers = [];
+  const answers = [], replies = [];
   const timers = [];
   const document = { createElement: mkEl, getElementById: () => main, addEventListener() {}, removeEventListener() {}, body: mkEl("body") };
   const agent = { folder: "Sec", display: "Security", state: "x", wokenByRoster: false, last: null, tasks: { open: 0, blocked: 0, items: [] }, cards, cardsTotal: cards.length };
   const view = { ok: true, status: { on: true, cap: 1, held: [], free: 1, last: null }, agents: [agent], recent: [] };
-  const api = { roster: { view: async () => view, set: async () => ({ ok: true }), note: async () => ({ ok: true }) }, dockAskAnswer: async (r) => { answers.push(r); return { ok: true }; } };
+  const api = { roster: { view: async () => view, set: async () => ({ ok: true }), note: async () => ({ ok: true }) }, dockAskAnswer: async (r) => { answers.push(r); return { ok: true }; }, dockAskReply: async (r) => { replies.push(r); return { ok: true }; } };
   const window = { api, document, rosterView: null, ThyraAsks: { SETTLE_MS: 1000, seqText: () => "05-42", shownOfRow: (c) => ({ id: c.id }) } };
   if (attach) window.AskAttach = { render: () => { if (attachThrows) throw new Error("boom"); const d = mkEl("div"); d.className = "aa-wrap"; d._text = "ATTACHMENT-DRAWN"; return d; } };
   const ctx = { window, document, console, Date: { now: () => nowMs }, setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout() {}, Promise };
   ctx.window.window = window; vm.runInNewContext(fs.readFileSync(SRC("renderer", "roster.js"), "utf8"), ctx);
   window.rosterView.toggle(null);
   await new Promise((r) => setImmediate(r));
-  return { main, window, answers, timers, advance: (ms) => { nowMs += ms; }, view };
+  return { main, window, answers, replies, timers, advance: (ms) => { nowMs += ms; }, view };
 }
 const trusted = { isTrusted: true, preventDefault() {} };
 const click = (b, ev) => (b.listeners.click || []).forEach((f) => f(ev || trusted));
@@ -127,6 +127,19 @@ const card = (o) => Object.assign({ id: "q1", agent: "Security", seq: 542, quest
     assert.strictEqual(yesNo(h).find((b) => b.textContent === "Yes").disabled, false, "settled");
     await h.window.rosterView.toggle(null); await h.window.rosterView.toggle(null); await new Promise((r) => setImmediate(r));   // same card list, body rebuilt
     assert.strictEqual(yesNo(h).find((b) => b.textContent === "Yes").disabled, true, "disabled again after an identical rebuild");
+  });
+  const named = (h, label) => buttons(h.main).find((b) => b.textContent === label);
+  await t("v1.217.0: the card's free-text Answer uses THYRA's sealed reply path, settled real clicks only", async () => {
+    const h = await load({ cards: [card()], attach: true });
+    click(named(h, "Answer"));   // opens the box (the rebuild restarts the settle window)
+    let ta = null; walk(h.main, (e) => { if (e.tag === "textarea" && !ta) ta = e; }); ta.value = "  my words  ";
+    const send = () => named(h, "Send answer (closes the card)");
+    assert.strictEqual(send().disabled, true); click(send()); h.advance(1200); h.timers[h.timers.length - 1].f();
+    click(send(), { isTrusted: false, preventDefault() {} }); await new Promise((r) => setImmediate(r)); assert.strictEqual(h.replies.length, 0);
+    click(send()); await new Promise((r) => setImmediate(r));
+    assert.strictEqual(h.replies.length, 1); assert.strictEqual(JSON.stringify(h.replies[0]), JSON.stringify({ id: "q1", text: "my words", keep: false, shown: { id: "q1" } }));
+    assert.strictEqual(h.answers.length, 0);
+    for (const o of [{ command: "dir" }, { commandBad: true }, { chat: false }]) assert.ok(!named(await load({ cards: [card(o)], attach: true }), "Answer"), "no free answer on a special card");
   });
   console.log("rosterCards.test.js: " + n + " groups passed");
 })().catch((e) => { console.error(e); process.exit(1); });

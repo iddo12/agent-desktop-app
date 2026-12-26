@@ -1,3 +1,10 @@
+## v1.217.0 - Roster tab restyled to the approved B2 design (2026-12-26, SE build; NOT live: needs QA, Iddo's yes and a full restart; rollback: git revert)
+- Six coloured count tiles, legend, slot tiles with a free slot, "Starting next", ranked "Next up" with coloured bars and count chips, "Nothing ready" rows, a "Selected agent" panel (Waiting on you / Blocked / Open / Finished, "Show N more"). Light palette plus a dark block for body.dark / data-theme="dark" (the app has no dark switch). Narrow layout by the view's own width.
+- Data: tasks now read with `--all` (done counts); week used from usage_now.json; running/idle from the Claude session files. No start times exist, so the tiles say "1st in line".
+- Cards: quick answers unchanged (dockAskAnswer); new "Answer" free text goes through THYRA's sealed reply path (dockAskReply). Task rows without a card: "Answer" / "Tell the agent" / "Put on THYRA" send the existing UNSEALED note.
+- Test-only env AGENT_DESKTOP_ROSTER_ROOT (read in test mode only).
+- At merge: add the `## v1.217.0` heading to CLAUDE.md (untracked, so not in this branch).
+
 ## v1.216.4 - Roster cards: full question, command/no-chat cards get no Yes/No, settle on every rebuild (2026-12-26, Security sandbox build; NOT live: needs QA re-check, Iddo's yes and a full restart)
 - Second review 1: the Roster card draws the FULL question (dir=auto), no 600-character cut, so what is drawn equals what is sealed as shown.
 - Second review 2: cardView carries command, commandBad, shell and maybeAnswered. A card with a command, a hidden command or no chat gets NO Yes/No buttons: it shows the command (or the warning) and 'open it in THYRA'; the 'you messaged X after this was asked' hint is shown.

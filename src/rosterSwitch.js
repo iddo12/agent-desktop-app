@@ -106,6 +106,41 @@ function createSnapshot(dir, decisionsLog) {
   return { snap, tail };
 }
 
+// v1.217.0 the B2 tab's other readings, all read-only and async. A missing source gives null: the tab says so instead of showing a number.
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return !!(e && e.code === "EPERM"); } };
+const RANK = { busy: 3, shell: 3, waiting: 2, idle: 1 };
+const readJsonAsync = (p) => fs.promises.readFile(p, "utf8").then((t) => JSON.parse(t.replace(/^\uFEFF/, ""))).catch(() => null);
+// Claude Code's session registry -> Map(norm(agent folder) -> status), the best status of the agent's live sessions; null = unreadable.
+async function readSessions(dir, isAlive) {
+  let names;
+  try { names = await fs.promises.readdir(dir); } catch (e) { return null; }
+  const out = new Map();
+  await Promise.all(names.filter((f) => f.endsWith(".json")).map(async (f) => {
+    const d = await readJsonAsync(path.join(dir, f));
+    if (!d || !d.cwd || !d.pid || !(isAlive || alive)(d.pid)) return;
+    const parts = String(d.cwd).split(/[\\/]+/).filter(Boolean);
+    if (parts[parts.length - 1] === ".claude-session") parts.pop();
+    const k = norm(parts[parts.length - 1]), st = String(d.status || "idle");
+    if (!out.has(k) || (RANK[st] || 0) > (RANK[out.get(k)] || 0)) out.set(k, st);
+  }));
+  return out;
+}
+// usage_now.json -> the 7 day window; per-agent share by agent folder name.
+async function readWeek(file) {
+  const j = file ? await readJsonAsync(file) : null;
+  const w = j && j.windows && j.windows["7d"];
+  if (!w || !Number.isFinite(w.usedPct)) return null;
+  const byAgent = {};
+  for (const [k, v] of Object.entries(w.agentPct || {})) if (Number.isFinite(v)) byAgent[norm(k)] = v;
+  return { usedPct: w.usedPct, resetsAt: typeof w.resetsAt === "string" ? w.resetsAt : "", byAgent };
+}
+// how many agents Roster may hold, and which it never wakes (dispatcher.py DEFAULTS): slots.json, else dispatcher.json, else the week plan
+async function readLimits(dir, slots) {
+  const [cfg, plan] = await Promise.all([readJsonAsync(path.join(dir, "dispatcher.json")), readJsonAsync(path.join(dir, "week_plan.json"))]);
+  const limit = [slots && slots.cap, cfg && cfg.limit, plan && plan.limit].find((v) => Number.isFinite(v));
+  return { limit: limit == null ? null : limit, neverWake: (cfg && Array.isArray(cfg.never_wake) ? cfg.never_wake : ["Security", "Legal Agent"]).map(norm) };
+}
+
 // One fixed header + the owner's words + the fixed UNSEALED line. The line cannot be edited or removed from the tab.
 function buildNote(text, owner) {
   const t = String(text == null ? "" : text).replace(/\r\n?/g, "\n").trim();
@@ -139,21 +174,28 @@ function register(deps) {
   deps.ipcMain.handle("roster-view", async (e) => {
     if (!allowed(e)) return { ok: false, error: "not from the main window" };
     const list = agentList();
-    const [tasks, asks, snap] = await Promise.all([
+    const [tasks, asks, snap, sessions, week] = await Promise.all([
       loader ? loader.load().catch(() => null) : Promise.resolve(null),
       typeof deps.askRows === "function" ? Promise.resolve().then(() => deps.askRows()).catch(() => null) : Promise.resolve(null),
       snapper.snap(),   // v1.216.2: the log is read ONCE here (async, cached) and shared by status, rows and recent
+      typeof deps.sessionsDir === "function" ? Promise.resolve().then(() => readSessions(deps.sessionsDir(), deps.isAlive)).catch(() => null) : Promise.resolve(null),
+      typeof deps.usageFile === "function" ? Promise.resolve().then(() => readWeek(deps.usageFile())).catch(() => null) : Promise.resolve(null),
     ]);
+    const limits = await readLimits(dir, snap.slots);
     const cards = asks ? RT.cardsByAgent(asks, list) : new Map();
     const agents = agentRows(list, log, undefined, snap.text).map((a) => {
       const t = tasks ? (tasks.get(RT.norm(a.folder)) || tasks.get(RT.norm(a.display))) : null;
       const c = cards.get(a.folder) || [];
       return Object.assign(a, {
-        tasks: t ? { open: t.open, blocked: t.blocked, items: t.items } : { open: 0, blocked: 0, items: [], unknown: !tasks },
+        tasks: t ? t : { open: 0, blocked: 0, items: [], unknown: !tasks },
+        live: sessions ? (sessions.get(norm(a.folder)) || "") : "",
+        neverWake: limits.neverWake.includes(norm(a.folder)),
+        weekPct: week ? (week.byAgent[norm(a.folder)] != null ? week.byAgent[norm(a.folder)] : null) : null,
         cards: c.slice(0, RT.MAX_CARDS_PER_AGENT).map(RT.cardView), cardsTotal: c.length,
       });
     });
-    return { ok: true, status: snap.status, agents, recent: readLog(log, 30, snap.text), tasksKnown: !!tasks, cardsKnown: !!asks };
+    return { ok: true, status: snap.status, agents, recent: readLog(log, 30, snap.text), tasksKnown: !!tasks, cardsKnown: !!asks,
+      liveKnown: !!sessions, week: week ? { usedPct: week.usedPct, resetsAt: week.resetsAt } : null, limit: limits.limit };
   });
   deps.ipcMain.handle("roster-note", async (e, req) => {
     if (!allowed(e)) return { ok: false, error: "not from the main window" };
@@ -167,4 +209,4 @@ function register(deps) {
   });
 }
 
-module.exports = { createSnapshot, status, setOn, register, stateDir, readLog, agentRows, buildNote, SEAL_LINE };
+module.exports = { readSessions, readWeek, createSnapshot, status, setOn, register, stateDir, readLog, agentRows, buildNote, SEAL_LINE };
