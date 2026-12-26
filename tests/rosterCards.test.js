@@ -152,5 +152,21 @@ const card = (o) => Object.assign({ id: "q1", agent: "Security", seq: 542, quest
     assert.ok(text((await load({ cards: [], liveKnown: false })).main).includes("Slots: -"));
     assert.ok(!text((await load({ cards: [], liveKnown: true })).main).includes("Slots: -"));
   });
+  await t("v1.217.0 QA F1: with tasks unavailable no zero and no all-clear is claimed", async () => {
+    const h = await load({ cards: [], liveKnown: true });
+    h.view.tasksKnown = false; h.view.cardsKnown = true; h.view.agents[0].tasks = { open: 0, blocked: 0, items: [], unknown: true };
+    await h.window.rosterView.toggle(null); await h.window.rosterView.toggle(null); await new Promise((r) => setImmediate(r));
+    const txt = h.main.textContent;
+    assert.ok(txt.includes("Tasks are not available right now."));
+    for (const bad of ["0 ready", "Nothing ready", "No idle agent has ready work", "Nothing blocked", "Blocked (0)", "Finished, last 7 days (0)", "Nothing waits on you"]) assert.ok(!txt.includes(bad), bad);
+  });
+  await t("v1.217.0: a failed Turn OFF shows an error line; a working one does not", async () => {
+    for (const [set, bad] of [[async () => { throw new Error("EPERM"); }, true], [async () => ({ ok: false, error: "boolean only" }), true], [async () => ({ ok: true, on: true }), true], [async () => ({ ok: true, on: false }), false]]) {
+      const h = await load({ cards: [], liveKnown: true });
+      h.window.api.roster.set = set;
+      click(named(h, "Turn OFF")); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+      assert.strictEqual(h.main.textContent.includes("Could not turn Roster OFF"), bad);
+    }
+  });
   console.log("rosterCards.test.js: " + n + " groups passed");
 })().catch((e) => { console.error(e); process.exit(1); });

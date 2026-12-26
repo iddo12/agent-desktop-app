@@ -21,7 +21,8 @@
   view.append(headHost, body);
   document.getElementById("main-panel").appendChild(view);
 
-  const S = { data: null, error: "", loading: false, busy: false, sel: "" };
+  const S = { data: null, error: "", loading: false, busy: false, sel: "", switchErr: "" };
+  const NO_TASKS = "Tasks are not available right now.";
   const drafts = new Map();     // key -> unsent text (kept across a rebuild, dropped on close)
   const notices = new Map();    // key -> { ok, text } result of the last send
   const shown = new Map();      // folder|section -> how many items are listed
@@ -55,6 +56,7 @@
   function chip(a) {
     if (running(a)) return tag("run", "\u25B6 running");
     if (holds(a)) return tag("run", "paused, holds a slot");
+    if (T(a).unknown) return el("span", "ro-tag ro-c-idle", "tasks unknown");
     if (num(a, "ready")) return tag("rdy", "\u25CF ready");
     if (num(a, "blocked")) return tag("blk", "\u23F8 blocked");
     return el("span", "ro-tag ro-c-idle", "no ready work");
@@ -83,6 +85,7 @@
       const sw = btn(S.busy ? "Working..." : (st.on ? "Turn OFF" : "Turn ON"), "ro-btn", () => flip(!st.on)); sw.disabled = S.busy;
       sw.title = st.on ? "Creates the OFF file: Roster stops waking agents at its next tick." : "Removes the OFF file: Roster may wake agents again (limit unchanged).";
       h.appendChild(sw);
+      if (S.switchErr) { const er = el("span", "ro-msg ro-bad", S.switchErr); er.setAttribute("role", "alert"); h.appendChild(er); }
       h.appendChild(el("span", "ro-mut ro-last", st.last ? "Last check: " + (st.last.agent && st.last.agent !== "*" ? st.last.agent + " - " : "") + (st.last.decision || "?") + (st.last.reason ? " (" + st.last.reason + ")" : "") + (st.last.at ? "  " + when(st.last.at) : "") : "No check logged yet"));
     } else h.appendChild(el("span", "ro-mut", S.error || "Loading..."));
     h.appendChild(el("span", "ro-sp"));
@@ -144,7 +147,7 @@
       const card = el("div", "ro-card");
       const seq = window.ThyraAsks && c.seq ? window.ThyraAsks.seqText(c.seq) : "";
       const qEl = el("div", "ro-card-q", (seq ? seq + "  " : "") + String(c.question || "")); qEl.setAttribute("dir", "auto"); card.appendChild(qEl);   // v1.216.4: the FULL question (what is sealed as shown)
-      if (c.context) card.appendChild(el("div", "ro-card-ctx", String(c.context)));
+      if (c.context) { const cx = el("div", "ro-card-ctx", String(c.context)); cx.setAttribute("dir", "auto"); card.appendChild(cx); }
       if (c.alsoTo && c.alsoTo.length) card.appendChild(el("div", "ro-meta", "Your answer goes to " + [c.agent].concat(c.alsoTo).join(", ") + "."));
       let drawable = canDrawAttach(c);
       if (c.attachments && c.attachments.length && window.AskAttach) { try { card.appendChild(window.AskAttach.render({ api: window.api, askId: c.id, attachments: c.attachments, el: el })); } catch (e) { drawable = false; } }
@@ -209,6 +212,7 @@
   }
   function section(a, kind, title, items, total, first, empty, lead) {
     const id = a.folder + "|" + kind, n = shown.get(id) || first, all = items || [];
+    if (T(a).unknown) return box("ro-sec", el("h3", "ro-sec-h ro-c-" + (kind === "open" ? "rdy" : kind), title + " (-)"), el("div", "ro-mut", NO_TASKS));
     const s = box("ro-sec", el("h3", "ro-sec-h ro-c-" + (kind === "open" ? "rdy" : kind), title + " (" + total + ")"), lead);
     if (all.length) { const ul = el("ul", "ro-ul"); for (const it of all.slice(0, n)) ul.appendChild(taskItem(a, it, kind)); s.appendChild(ul); }
     else if (empty) s.appendChild(el("div", "ro-mut", empty));
@@ -223,14 +227,16 @@
     side.appendChild(el("div", "ro-mut", (a.wokenByRoster ? "Woken by Roster, holds a slot. " : "") + (a.neverWake ? "Roster never wakes this agent. " : "") + (a.last ? "Last decision: " + a.last.decision + (a.last.reason ? " (" + a.last.reason + ")" : "") + (a.last.at ? "  " + when(a.last.at) : "") : "Last decision: none")));
 
     const cs = a.cards || [];
-    const you = box("ro-sec", el("h3", "ro-sec-h ro-c-you", "Waiting on you (" + num(a, "you") + (cardsN(a) ? " tasks, " + cardsN(a) + (cardsN(a) === 1 ? " card" : " cards") : "") + ")"));
+    const you = box("ro-sec", el("h3", "ro-sec-h ro-c-you", "Waiting on you (" + (t.unknown ? "-" : num(a, "you")) + (cardsN(a) ? " tasks, " + cardsN(a) + (cardsN(a) === 1 ? " card" : " cards") : "") + ")"));
     for (const c of cs) you.appendChild(cardEl(c));
     if (cardsN(a) > cs.length) you.appendChild(el("div", "ro-mut", "+ " + (cardsN(a) - cs.length) + " more cards in THYRA"));
     side.appendChild(you);
+    if (!S.data.cardsKnown) you.appendChild(el("div", "ro-mut", "Cards are not available right now."));
+    if (t.unknown) you.appendChild(el("div", "ro-mut", NO_TASKS));
     if (num(a, "you")) {
       const sub = section(a, "you", "Tasks that need you", t.youItems, num(a, "you"), 5, "", el("div", "ro-mut ro-small", "Yes / No buttons appear only on a card an agent asked. For a task without a card, your answer goes as an unsealed note."));
       side.appendChild(sub);
-    } else if (!cs.length) you.appendChild(el("div", "ro-mut", "Nothing waits on you."));
+    } else if (!cs.length && !t.unknown && S.data.cardsKnown) you.appendChild(el("div", "ro-mut", "Nothing waits on you."));
 
     side.appendChild(section(a, "blk", "Blocked", t.blockedItems, num(a, "blocked"), 5, "Nothing blocked."));
     side.appendChild(section(a, "open", "Open, in order", t.readyItems, num(a, "ready"), 3, "Nothing ready: the list is thin."));
@@ -265,7 +271,7 @@
   function slotTile(a) {
     const t = btn("", "ro-slot" + (running(a) ? "" : " ro-slot-wait"), () => select(a));
     add(t, box("ro-slot-hd", el("strong", null, a.display), el("span", null, running(a) ? "\u25B6 running" : "paused")),
-      box("ro-slot-bd", el("div", "ro-slot-p", T(a).working || "In a chat or a job with no open task"), bar(a), tags(a)));
+      box("ro-slot-bd", el("div", "ro-slot-p", T(a).unknown ? NO_TASKS : (T(a).working || "In a chat or a job with no open task")), bar(a), tags(a)));
     return t;
   }
   function slots(d) {
@@ -288,12 +294,12 @@
     const g = el("div", "ro-next");
     const can = queue(d.agents).filter((a) => !a.neverWake && a.live === "idle").slice(0, 4);
     can.forEach((a, i) => { const t = btn("", "ro-nx", () => select(a)); add(t, el("strong", null, ["1st", "2nd", "3rd", "4th"][i] + " in line"), el("b", null, a.display), el("span", "ro-one", top(a))); g.appendChild(t); });
-    if (!can.length) g.appendChild(el("div", "ro-mut", d.liveKnown ? "No agent with ready work has an idle chat right now." : "Cannot tell who is idle: the session list is not readable."));
+    if (!can.length) g.appendChild(el("div", "ro-mut", !d.tasksKnown ? NO_TASKS : (d.liveKnown ? "No agent with ready work has an idle chat right now." : "Cannot tell who is idle: the session list is not readable.")));
     return g;
   }
   function queueRow(a, i, sel) {
     const r = btn("", "ro-q" + (i ? "" : " ro-q-off"), () => select(a)); r.setAttribute("aria-pressed", a === sel ? "true" : "false");
-    const first = box("ro-q-t", el("b", null, a.display), el("span", "ro-mut", " \u00B7 " + num(a, "ready") + " ready" + (a.neverWake ? " \u00B7 not woken by Roster" : "")));
+    const first = box("ro-q-t", el("b", null, a.display), el("span", "ro-mut", " \u00B7 " + (T(a).unknown ? "tasks unknown" : num(a, "ready") + " ready") + (a.neverWake ? " \u00B7 not woken by Roster" : "")));
     add(r, el("i", "ro-q-n", i ? String(i) : "\u00B7"), box("ro-q-b", first, el("div", "ro-one", top(a)), bar(a), tags(a)));
     return r;
   }
@@ -308,10 +314,10 @@
       el("p", "ro-how", "How a slot works: Roster checks every 5 minutes and wakes at most one agent per check, with up to 3 tasks. Only an agent with an open chat that has been idle for 15 minutes is woken. There is no start time: a turn ends when it ends."));
     const sel = selected(), q = queue(d.agents), list = el("div", "ro-queue");
     q.forEach((a, i) => list.appendChild(queueRow(a, a.neverWake ? 0 : i + 1, sel)));   // never-wake agents sort last and get no rank
-    if (!q.length) list.appendChild(el("p", "ro-mut ro-pad", d.agents.length ? "No idle agent has ready work." : "No agents in the list."));
+    if (!q.length) list.appendChild(el("p", "ro-mut ro-pad", !d.tasksKnown ? NO_TASKS : (d.agents.length ? "No idle agent has ready work." : "No agents in the list.")));
     const left = box("ro-col", el("h2", "ro-h", "Next up"), list, el("p", "ro-mut", "Order: top priority first, then the agent Roster has not woken for longest."));
     const rest = d.agents.filter((a) => !running(a) && !holds(a) && !num(a, "ready")).sort((x, y2) => cardsN(y2) - cardsN(x) || num(y2, "you") - num(x, "you") || String(x.display).localeCompare(String(y2.display)));
-    if (rest.length) { const other = el("div", "ro-queue"); for (const a of rest) other.appendChild(queueRow(a, 0, sel)); add(left, el("h2", "ro-h", "Nothing ready (" + rest.length + ")"), other); }
+    if (rest.length) { const other = el("div", "ro-queue"); for (const a of rest) other.appendChild(queueRow(a, 0, sel)); add(left, el("h2", "ro-h", (d.tasksKnown ? "Nothing ready (" : "All agents (") + rest.length + ")"), other); }
     const cols = box("ro-cols", left);
     if (sel) { sideEl = box("ro-col", el("h2", "ro-h", "Selected agent"), sidePanel(sel)); cols.appendChild(sideEl); }
     main.appendChild(cols);
@@ -334,8 +340,10 @@
   }
   function flip(on) {
     if (S.busy) return;
-    S.busy = true; paintHead();
-    Promise.resolve(api.set(on)).catch(() => null).then(() => { S.busy = false; return refresh(); });
+    S.busy = true; S.switchErr = ""; paintHead();
+    const failed = (why) => { S.switchErr = "Could not turn Roster " + (on ? "ON" : "OFF") + (why ? ": " + why : "") + "."; };
+    Promise.resolve().then(() => api.set(on)).then((r) => { if (!r || !r.ok || r.on !== on) failed(r && r.error); }, (e) => failed(String((e && e.message) || e)))
+      .then(() => { S.busy = false; return refresh(); });
   }
 
   const onDocKey = (e) => { if (e.key === "Escape" && !(e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable))) close(); };
@@ -351,7 +359,7 @@
     open = false; document.removeEventListener("keydown", onDocKey);
     document.body.classList.remove("roster-open"); view.classList.add("hidden");
     if (navEl) navEl.classList.remove("active");
-    S.data = null; S.error = ""; changedAt = 0; if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; } drafts.clear(); notices.clear(); shown.clear(); typing.clear(); cardMsg.clear(); cardBusy.clear(); S.sel = ""; sideEl = null;
+    S.data = null; S.error = ""; changedAt = 0; if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; } drafts.clear(); notices.clear(); shown.clear(); typing.clear(); cardMsg.clear(); cardBusy.clear(); S.switchErr = ""; S.sel = ""; sideEl = null;
     headHost.textContent = ""; body.textContent = "";
   }
   window.rosterView = { toggle(nav) { if (nav) navEl = nav; open ? close() : openView(); }, close };
