@@ -85,6 +85,7 @@ contextBridge.exposeInMainWorld("api", {
   approvalAnswer: (agentPath, answer, since) => ipcRenderer.invoke("approval-answer", { agentPath, answer, since }),
   approvalsWindow: (action) => ipcRenderer.invoke("approvals-window", { action }),   // v1.153.0 dock window: "open" | "toggle" | "state"
   promptMakerOpen: () => ipcRenderer.invoke("pm-open"),   // v1.210.0 opens the separate Prompt Maker window
+  roster: { status: () => ipcRenderer.invoke("roster-status"), set: (on) => ipcRenderer.invoke("roster-set", on), view: () => ipcRenderer.invoke("roster-view"), note: (agent, text) => ipcRenderer.invoke("roster-note", { agent, text }) },   // v1.216.0 Roster tab
   approvalsList: () => ipcRenderer.invoke("approvals-list"),   // v1.153.0 Approvals pop-up
   approvalsOpenAgent: (agentPath) => ipcRenderer.invoke("approvals-open-agent", { agentPath }),   // v1.211.3 "Open agent" on a row that is not on screen
   approvalsDecide: (decisions, via) => ipcRenderer.invoke("approvals-decide", { decisions, via }),

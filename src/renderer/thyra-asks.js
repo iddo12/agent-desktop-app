@@ -394,5 +394,5 @@
     }
     if (tgt && tgt.focus && !tgt.disabled) { try { tgt.focus({ preventScroll: true }); } catch (e) { /* gone */ } pending = null; }   // a disabled target (busy repaint): keep the remembered spot for the next repaint
   }
-  root.ThyraAsks = { refreshState: refreshState, hhmm: hhmm, create: create, ageText: ageText, splitItems: splitItems, seqText: seqText, SETTLE_MS: SETTLE_MS, captureFocus: captureFocus, restore: restore };
+  root.ThyraAsks = { shownOfRow: shownOfRow, refreshState: refreshState, hhmm: hhmm, create: create, ageText: ageText, splitItems: splitItems, seqText: seqText, SETTLE_MS: SETTLE_MS, captureFocus: captureFocus, restore: restore };
 })(typeof window !== "undefined" ? window : globalThis);

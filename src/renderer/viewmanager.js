@@ -24,6 +24,7 @@
     { id: "products", cls: "products-open", nav: ".products-nav", close: () => { if (window.productsView) window.productsView.close(); } },
     { id: "music", cls: "music-open", nav: ".music-nav", close: () => { if (window.musicView) window.musicView.close(); } },
     { id: "jobcosts", cls: "jobcosts-open", nav: ".jobcosts-nav", close: () => { if (window.jobCostsView) window.jobCostsView.close(); } },
+    { id: "roster", cls: "roster-open", nav: ".roster-nav", close: () => { if (window.rosterView) window.rosterView.close(); } },
     { id: "secrets", cls: "secrets-open", nav: ".secrets-nav", close: () => { if (window.secretsView) window.secretsView.close(); } },
     { id: "setup",   cls: "setup-open",   nav: "#setup-nav",   close: () => { if (window.setupView) window.setupView.close(); } },
     { id: "tasklist", cls: "tasklist-open", nav: ".tasklist-nav", close: () => { if (window.tasklistView) window.tasklistView.close(); } },

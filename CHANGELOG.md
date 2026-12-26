@@ -1,3 +1,30 @@
+## v1.216.4 - Roster cards: full question, command/no-chat cards get no Yes/No, settle on every rebuild (2026-12-26, Security sandbox build; NOT live: needs QA re-check, Iddo's yes and a full restart)
+- Second review 1: the Roster card draws the FULL question (dir=auto), no 600-character cut, so what is drawn equals what is sealed as shown.
+- Second review 2: cardView carries command, commandBad, shell and maybeAnswered. A card with a command, a hidden command or no chat gets NO Yes/No buttons: it shows the command (or the warning) and 'open it in THYRA'; the 'you messaged X after this was asked' hint is shown.
+- Second review 3: if the attachments throw while drawing, no answer buttons are drawn.
+- Settle: the 1 s guard now starts on every body rebuild that draws card buttons (enable only, no rebuild, F4 focus test still passes). thyra-asks.js restored to CRLF line endings (only the shownOfRow export differs from live).
+- Unchanged: sealed path. Tests: tests/rosterCards.test.js.
+
+## v1.216.3 - Roster settle repaint no longer steals focus from a note box (2026-12-26, Security sandbox build; NOT live: needs QA re-check, a 2nd reviewer, Iddo's yes and a full restart; rollback: git revert)
+- QA F4: about 1.1 s after the view opens or the cards change, the settle timer now only enables the card buttons (no body rebuild), so a note box being typed in keeps focus, caret and text. Test in tests/rosterCards.test.js.
+
+## v1.216.2 - Roster cards show everything that is sealed, settle before answering, no sync log reads (2026-12-26, Security sandbox build; NOT live: needs QA re-check, a 2nd reviewer, Iddo's yes and a full restart; rollback: git revert)
+- F1: a Roster card now draws the question, the context, the "Your answer goes to ..." line and the attachments (same AskAttach renderer as THYRA), i.e. everything sent as `shown` to the sealed answer path. A card whose attachments cannot be drawn gets no buttons ("open it in THYRA").
+- F2: card buttons are disabled for ThyraAsks.SETTLE_MS (1 s) after the card list changes (same rule as THYRA), and a click inside the window is refused in code too, so two real clicks 350 ms apart cannot answer two different cards.
+- F3: roster-view / roster-status no longer use readFileSync/existsSync on the main thread: the decisions log tail (512 KB) plus OFF and slots.json are read once per view through fs.promises and cached by size+mtime; status, rows and recent share that one read.
+- Unchanged: sealed path (dockAskAnswer -> dock-ask-answer), no new channel. New test tests/rosterCards.test.js (5 groups); rosterSwitch.test.js awaits the now-async roster-status.
+
+## v1.216.1 - Roster tab: per-agent tasks with BLOCKED badge, and "Waiting on you" cards you can answer there (2026-12-26, Security sandbox build; NOT live: needs QA PASS, a 2nd reviewer, Iddo's yes and a full restart; rollback: git revert)
+- Each agent row lists its open tasks (blocked first, BLOCKED badge on the task and a count on the row). Source: `tasks.py --list --json --fleet` through an async execFile, cached 20 s, one call in flight (src/rosterTasks.js). Nothing is read or spawned on the UI thread.
+- Each agent row shows its open THYRA cards (max 5, rest "in THYRA") with the card's quick-answer buttons. A click goes through the SAME sealed path as the THYRA cards: window.api.dockAskAnswer -> main "dock-ask-answer" -> answer-once.js -> sealedAnswers.js. No new answer channel, no seal is made by the Roster. Real clicks only (isTrusted); a card with no quick answers gets no button.
+- ThyraAsks now exports shownOfRow (the exact text the seal binds).
+
+## v1.216.0 - Roster tab: on/off switch, per-agent rows, recent decisions, UNSEALED notes (2026-12-26, Security sandbox build; needs a full restart; rollback: git revert, the OFF file keeps working from the command line)
+- New sidebar entry "Roster". Shows the automatic-waking switch (ON/OFF = the OFF file in shared_state\fleet_scheduler), slots used, per-agent rows (state, last dispatcher decision, woken by Roster yes/no) and the 30 newest dispatcher decisions. Read on open and on Refresh only, no polling.
+- One note box per agent. The note is wrapped in main with a fixed header and a fixed UNSEALED line (approves nothing that needs a card), then sent through the same path as THYRA Ideas > Send to.
+- Fix: the status line read the decision time from "at"; the dispatcher writes "ts".
+- At merge: add the `## v1.216.0` heading to CLAUDE.md (untracked, so not in this branch).
+
 ## v1.212.0 - Rank ideas 1-10 (2026-12-25, SE; needs a full restart; rollback: git revert)
 - THYRA > Ideas: each idea has a priority pick. Ranked ideas are listed first. 8 and up is written to idea_research_queue.json in the shared reports folder for the weekly research run; lowering the rank takes it back. Nothing is promoted to a project.
 - At merge: add the `## v1.212.0` heading to CLAUDE.md (untracked, so not in this branch).

@@ -1,0 +1,42 @@
+/* Roster view (v1.216.0). Loaded on first open. Tokens built on the app's theme variables (light and dark). */
+:root { --ro-surface: var(--bg-panel); --ro-line: var(--border); --ro-text: var(--text); --ro-muted: var(--text-muted); --ro-accent: var(--accent); --ro-radius: 10px; --ro-max: 980px; }
+#roster-view { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg-app); color: var(--ro-text); }
+#roster-view.hidden { display: none; }
+.ro-head, .ro-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 10px 16px; border-bottom: 1px solid var(--ro-line); background: var(--ro-surface); }
+.ro-title { font-size: 15px; }
+.ro-sub, .ro-meta, .ro-when { color: var(--ro-muted); font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.ro-meta { flex-basis: 100%; }
+.ro-sp { flex: 1; }
+.ro-badge { font-weight: 700; font-size: 13px; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--ro-line); }
+.ro-on { border-color: var(--ro-accent); box-shadow: inset 0 -2px 0 var(--ro-accent); }
+.ro-off { font-style: italic; }
+.ro-btn { font: inherit; color: var(--ro-text); background: var(--ro-surface); border: 1px solid var(--ro-line); border-radius: 8px; height: 30px; padding: 0 12px; cursor: pointer; }
+.ro-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.ro-btn:disabled { opacity: .55; cursor: default; }
+.ro-pri { border-color: var(--ro-accent); }
+.ro-btn:focus-visible, .ro-note:focus-visible { outline: 2px solid var(--ro-accent); outline-offset: 2px; }
+.ro-body { flex: 1; overflow: auto; padding: 16px; min-height: 0; }
+.ro-h { font-size: 13px; margin: 14px 0 8px; letter-spacing: .04em; }
+.ro-h:first-child { margin-top: 0; }
+.ro-list { display: flex; flex-direction: column; gap: 8px; max-width: var(--ro-max); }
+.ro-row { background: var(--ro-surface); border: 1px solid var(--ro-line); border-radius: var(--ro-radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.ro-row-top, .ro-dec, .ro-act { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.ro-dec { padding: 4px 2px; border-bottom: 1px solid var(--ro-line); }
+.ro-name { min-width: 0; overflow-wrap: anywhere; }
+.ro-chip { font-size: 11px; padding: 1px 8px; border: 1px solid var(--ro-line); border-radius: 999px; color: var(--ro-muted); }
+.ro-chip-on { color: var(--ro-text); border-color: var(--ro-accent); }
+.ro-note { width: 100%; box-sizing: border-box; font: inherit; color: var(--ro-text); background: var(--bg-app); border: 1px solid var(--ro-line); border-radius: 8px; padding: 6px 8px; resize: vertical; }
+.ro-msg { font-size: 12px; color: var(--ro-muted); }
+.ro-ok { color: var(--ro-text); }
+.ro-bad { font-weight: 700; }
+.ro-text, .ro-foot { color: var(--ro-muted); font-size: 12px; max-width: var(--ro-max); }
+.ro-tasks, .ro-cards { display: flex; flex-direction: column; gap: 4px; }
+.ro-task { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; }
+.ro-task-title { min-width: 0; overflow-wrap: anywhere; }
+.ro-blocked { color: var(--ro-text); border-color: var(--ro-text); font-weight: 700; letter-spacing: .04em; }
+.ro-wait { font-weight: 700; color: var(--ro-text); }
+.ro-card { border: 1px solid var(--ro-accent); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ro-card-q { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .ro-body { padding: 12px 16px; } .ro-btn { height: 36px; } }
+.ro-card-cmd { margin: 4px 0; padding: 6px 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #8884; border-radius: 4px; }
+.ro-card-ctx { font-size: 13px; opacity: .85; white-space: pre-line; overflow-wrap: anywhere; }
