@@ -4466,7 +4466,7 @@ function transcriptTailHasText(agentPath, text, sinceMs) {
     } finally { fs.closeSync(fd); }
   } catch (e) { return null; }
 }
-// v1.217.0: a refused REAL message (wake, card answer, peer text; not the keep-going nudge) is kept in the guard's inbox for the live owner copy
+// v1.218.0: a refused REAL message (wake, card answer, peer text; not the keep-going nudge) is kept in the guard's inbox for the live owner copy
 // (session_owner\dropped\<agent>__<owner session>.txt, read by session_owner.py waiting()). Returns the file, or "" when nothing was kept.
 function parkRefusedMessage(agentPath, text, what) {
   if (what === "the nudge") return "";
@@ -4484,7 +4484,7 @@ function deliverToAgentVerified(agentPath, text, what, deliverOpts) {
   const kgDry = () => testMode.TEST_MODE && (!testMode.liveAgentsPermitted() || !testGuard.flowsEnabled());
     if (kgDry()) { logStuckWatchdog(`keepgoing: DRY RUN (test mode, live agents not permitted) - would deliver ${what} to ${agentPath}`); return Promise.resolve({ delivered: false, attempts: 0, dry: true }); }
     if (foreignOwnerNow(sessionCwdFor(agentPath))) { logStuckWatchdog(`one-copy: not delivering ${what} to ${agentPath} - the agent is live outside Agent Desktop`);
-      let parked = ""; try { parked = parkRefusedMessage(agentPath, text, what); } catch (e) { parked = ""; } // v1.217.0
+      let parked = ""; try { parked = parkRefusedMessage(agentPath, text, what); } catch (e) { parked = ""; } // v1.218.0
       return Promise.resolve({ delivered: false, attempts: 0, refused: true, refusedOnly: true, foreignOwner: true, parked: !!parked, note: parked ? "left in the owner's inbox" : "" });
     }
     const HD = require("./handoffDelivery");

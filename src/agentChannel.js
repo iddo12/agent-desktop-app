@@ -167,7 +167,7 @@ function readOwnerRecord(agentPath, ownerDir, maxAgeMs) {
   ownerCache.set(file, { at, value: o });
   return o;
 }
-// v1.217.0 OWNER LEASE: <ownerDir>\config.json {"lease": true} = the owner named in <agent>.json stays owner while its process is alive,
+// v1.218.0 OWNER LEASE: <ownerDir>\config.json {"lease": true} = the owner named in <agent>.json stays owner while its process is alive,
 // however long it has been quiet (no 30 minute test). Absent or false = the old behaviour. Read with a 5 s cache (never with an injected clock).
 const leaseCache = new Map();
 // Fails SAFE: only "file not found" means lease off. Any other read error (ETIMEDOUT on a slow disk, half-written file) = lease ON, and
@@ -184,7 +184,7 @@ function leaseEnabled(ownerDir, now, reader) {
   if (!pure) leaseCache.set(file, { at, value: v });
   return v;
 }
-// v1.217.0: keep a refused REAL message (wake, card, peer text) in the guard's inbox format so the live owner copy gets it
+// v1.218.0: keep a refused REAL message (wake, card, peer text) in the guard's inbox format so the live owner copy gets it
 // (session_owner.py waiting() reads dropped\<agent>__<owner session>.txt). Returns the file written, or "" when nothing was written.
 function parkRefused(agentPath, ownerSessionId, label, text, opts = {}) {
   try {
@@ -263,7 +263,7 @@ function liveForeignOwners(agentPath, opts = {}) {
       const beat = Number(owner.beat) * 1000, human = Number(owner.human_at) * 1000;
       if (busy && within(OWNER_BUSY_MAX_MS, beat, human, written)) why = "busy";
       else if (!busy && within(OWNER_FRESH_MS, beat, human, written, Number(d.statusUpdatedAt))) why = "recent-owner";
-      else if (lease && within(LEASE_CAP_MS, beat, human, written, Number(d.statusUpdatedAt))) why = "lease"; // v1.217.0: alive owner; 48 h of total quiet = hung, lease ends
+      else if (lease && within(LEASE_CAP_MS, beat, human, written, Number(d.statusUpdatedAt))) why = "lease"; // v1.218.0: alive owner; 48 h of total quiet = hung, lease ends
     } else if (busy && within(OWNER_FRESH_MS, written, Number(d.statusUpdatedAt)) && !ownerIsLiveAdCopy()) why = "busy";
     if (!why || !sameProcess(d.pid, d.procStart, startOf)) continue;
     out.push({
