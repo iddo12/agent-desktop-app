@@ -65,6 +65,10 @@ t("parkRefused writes one unique file per message in the guard's readable name p
   assert.ok(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d Agent Desktop \(a wake-up line\)\nhello wake\n\n/.test(txt), txt);
   assert.ok(fs.readFileSync(f2, "utf8").includes("second"));
 });
+t("parkRefused agent part matches session_owner.py safe(): spaces, & and _ are removed", () => {
+  const f = ch.parkRefused(path.join(os.tmpdir(), "QA Verifier & Co_Agent"), "s9", "x", "name pattern text", { ownerDir, now: NOW });
+  assert.ok(/^QAVerifierCoAgent__s9__.*\.txt$/.test(path.basename(f)), f);
+});
 t("parkRefused dedupes identical text", () => {
   const a = ch.parkRefused(agent, "s0", "x", "same text dup", { ownerDir, now: NOW });
   const b = ch.parkRefused(agent, "s0", "x", "same text dup", { ownerDir, now: NOW });

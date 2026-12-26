@@ -195,7 +195,9 @@ function parkRefused(agentPath, ownerSessionId, label, text, opts = {}) {
     const safe = (x) => String(x).replace(/[^A-Za-z0-9._-]/g, "_");
     const d = new Date(opts.now || Date.now()), z = (n) => String(n).padStart(2, "0");
     const stamp = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`;
-    const prefix = safe(path.basename(path.resolve(agentPath))) + "__" + safe(sid);
+    // the agent part must equal session_owner.py safe(): letters, digits and "-" only (no spaces, "&", "_"), max 64, else "none"
+    const safeAgent = (x) => String(x).replace(/[^\p{L}\p{N}-]/gu, "").slice(0, 64) || "none";
+    const prefix = safeAgent(path.basename(path.resolve(agentPath))) + "__" + safe(sid);
     // dedupe: the same text already waiting for this owner is not written again
     for (const fn of fs.readdirSync(dir)) {
       if (!(fn === prefix + ".txt" || (fn.startsWith(prefix + "__") && fn.endsWith(".txt")))) continue;
