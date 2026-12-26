@@ -93,7 +93,7 @@ function createService(o) {
     cards.sort((a, b) => (a.status === "new" ? 0 : 1) - (b.status === "new" ? 0 : 1) || b.score - a.score);
     const counts = { new: 0, approved: 0, rejected: 0, applied: 0, worked: 0, didnt_work: 0 };
     cards.forEach((k) => { counts[k.status]++; });
-    return { ok: true, state: "ok", generated: clip(c.json.generated, 40), windowDays: Number.isFinite(c.json.window_days) ? Math.max(0, Math.min(3650, Math.round(c.json.window_days))) : 0,
+    return { ok: true, state: "ok", generated: clip(c.json.generated, 40), note: clip(c.json.note, 300).replace(/\s+/g, " ").trim(), windowDays: Number.isFinite(c.json.window_days) ? Math.max(0, Math.min(3650, Math.round(c.json.window_days))) : 0,
       humanMessages: Number.isFinite(c.json.humanMessages) ? Math.max(0, Math.round(c.json.humanMessages)) : 0, cards, counts, decisionsBad: !!dr.bad };
   }
 
