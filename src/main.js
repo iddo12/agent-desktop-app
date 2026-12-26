@@ -4472,6 +4472,10 @@ function parkRefusedMessage(agentPath, text, what) {
   if (what === "the nudge") return "";
   const fo = foreignOwnerNow(sessionCwdFor(agentPath));
   if (!fo) return "";
+  if (fo.owner !== true || !fo.sessionId || fo.sessionId === "unknown") {
+    logStuckWatchdog(`one-copy: refused ${what} for ${agentPath} NOT parked (${fo.owner === true ? "owner unknown" : "not the owner"}): ${String(text || "").slice(0, 80)}`);
+    return "";
+  }
   return require("./agentChannel").parkRefused(agentPath, fo.sessionId, "Agent Desktop (" + what + ")", text, ownerDirs());
 }
 // v1.78.0: the proven verified-delivery path of Keep going (message channel first, pty typing only as a fallback, never typed twice,

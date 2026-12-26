@@ -170,13 +170,18 @@ function readOwnerRecord(agentPath, ownerDir, maxAgeMs) {
 // v1.217.0 OWNER LEASE: <ownerDir>\config.json {"lease": true} = the owner named in <agent>.json stays owner while its process is alive,
 // however long it has been quiet (no 30 minute test). Absent or false = the old behaviour. Read with a 5 s cache (never with an injected clock).
 const leaseCache = new Map();
-function leaseEnabled(ownerDir, now) {
+// Fails SAFE: only "file not found" means lease off. Any other read error (ETIMEDOUT on a slow disk, half-written file) = lease ON, and
+// that answer is never cached. An injected clock (`now`) or reader never writes the cache. `reader` is for tests.
+const LEASE_CAP_MS = 48 * 60 * 60 * 1000; // hung-owner cap; session_owner.py has the same LEASE_CAP (48 h) for the guard side
+function leaseEnabled(ownerDir, now, reader) {
   const file = path.join(ownerDir || path.join(os.homedir(), ".claude", "session_owner"), "config.json");
   const at = Date.now(), c = leaseCache.get(file);
-  if (!now && c && at - c.at >= 0 && at - c.at < 5000) return c.value;
+  const pure = !!now || !!reader;
+  if (!pure && c && at - c.at >= 0 && at - c.at < 5000) return c.value;
   let v = false;
-  try { const j = readJsonFile(file); v = !!(j && j.lease === true); } catch (e) { v = false; }
-  leaseCache.set(file, { at, value: v });
+  try { const j = (reader || readJsonFile)(file); v = !!(j && j.lease === true); }
+  catch (e) { if (e && e.code === "ENOENT") v = false; else return true; }
+  if (!pure) leaseCache.set(file, { at, value: v });
   return v;
 }
 // v1.217.0: keep a refused REAL message (wake, card, peer text) in the guard's inbox format so the live owner copy gets it
@@ -190,8 +195,17 @@ function parkRefused(agentPath, ownerSessionId, label, text, opts = {}) {
     const safe = (x) => String(x).replace(/[^A-Za-z0-9._-]/g, "_");
     const d = new Date(opts.now || Date.now()), z = (n) => String(n).padStart(2, "0");
     const stamp = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`;
-    const file = path.join(dir, safe(path.basename(path.resolve(agentPath))) + "__" + safe(sid) + ".txt");
-    fs.appendFileSync(file, stamp + " " + String(label || "Agent Desktop message") + "\n" + String(text) + "\n\n", "utf8");
+    const prefix = safe(path.basename(path.resolve(agentPath))) + "__" + safe(sid);
+    // dedupe: the same text already waiting for this owner is not written again
+    for (const fn of fs.readdirSync(dir)) {
+      if (!(fn === prefix + ".txt" || (fn.startsWith(prefix + "__") && fn.endsWith(".txt")))) continue;
+      try { if (fs.readFileSync(path.join(dir, fn), "utf8").includes("\n" + String(text) + "\n")) return ""; } catch (e) { /* consumed meanwhile */ }
+    }
+    // one unique file per message (never an append to a shared file the owner may be renaming away); waiting() reads <agent>__*.txt
+    const file = path.join(dir, prefix + "__" + (opts.now || Date.now()) + "-" + Math.random().toString(36).slice(2, 8) + ".txt");
+    const tmpf = file + ".part";
+    fs.writeFileSync(tmpf, stamp + " " + String(label || "Agent Desktop message") + "\n" + String(text) + "\n\n", "utf8");
+    fs.renameSync(tmpf, file);
     return file;
   } catch (e) { return ""; }
 }
@@ -229,7 +243,7 @@ function liveForeignOwners(agentPath, opts = {}) {
     }
     return ownerIsOurs;
   };
-  const lease = !!owner && leaseEnabled(opts.ownerDir, opts.now);
+  const lease = !!owner && leaseEnabled(opts.ownerDir, opts.now, opts.leaseReader);
   const within = (ms, ...stamps) => now - Math.max(0, ...stamps.filter((x) => Number.isFinite(x) && x <= now + 60 * 1000)) <= ms;
   const out = [];
   for (const d of registry) {
@@ -247,7 +261,7 @@ function liveForeignOwners(agentPath, opts = {}) {
       const beat = Number(owner.beat) * 1000, human = Number(owner.human_at) * 1000;
       if (busy && within(OWNER_BUSY_MAX_MS, beat, human, written)) why = "busy";
       else if (!busy && within(OWNER_FRESH_MS, beat, human, written, Number(d.statusUpdatedAt))) why = "recent-owner";
-      else if (lease) why = "lease"; // v1.217.0: alive owner, no freshness test
+      else if (lease && within(LEASE_CAP_MS, beat, human, written, Number(d.statusUpdatedAt))) why = "lease"; // v1.217.0: alive owner; 48 h of total quiet = hung, lease ends
     } else if (busy && within(OWNER_FRESH_MS, written, Number(d.statusUpdatedAt)) && !ownerIsLiveAdCopy()) why = "busy";
     if (!why || !sameProcess(d.pid, d.procStart, startOf)) continue;
     out.push({
