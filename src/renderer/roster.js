@@ -91,13 +91,16 @@
   }
 
   // ---- notes (UNSEALED) ----
+  const sending = new Set();   // by draft key: a rebuild draws new buttons, which must not send the same note again
   function sendNote(a, key, text, ta, b, msg) {
-    b.disabled = true; msg.textContent = "Sending..."; msg.className = "ro-msg";
+    if (sending.has(key)) return;
+    sending.add(key); b.disabled = true; msg.textContent = "Sending..."; msg.className = "ro-msg";
     Promise.resolve(api.note(a.folder, text)).then((r) => {
       if (r && r.ok) { drafts.delete(key); if (ta) ta.value = ""; notices.set(key, { ok: true, text: "Sent " + when(new Date().toISOString()) }); }
       else notices.set(key, { ok: false, text: (r && r.error) || "Not sent." });
     }).catch(() => notices.set(key, { ok: false, text: "Not sent." })).then(() => {
-      b.disabled = false; showNotice(msg, key);
+      sending.delete(key); b.disabled = false; showNotice(msg, key);
+      if (b.isConnected === false) paintBody();
     });
   }
   function showNotice(msg, key) { const n = notices.get(key); if (n) { msg.textContent = n.text; msg.className = "ro-msg " + (n.ok ? "ro-ok" : "ro-bad"); } }
@@ -193,11 +196,13 @@
     const msg = el("span", "ro-msg"); showNotice(msg, key);
     const tell = btn(kind === "you" ? "Answer" : "Tell the agent", "ro-btn", () => openBox(key));
     const put = btn("Put on THYRA", "ro-btn", (ev) => { if (ev && ev.isTrusted === true && !put.disabled) sendNote(a, key, ref + ": please put it on THYRA as a card, with the question and buttons.", null, put, msg); });
+    put.disabled = sending.has(key);
     put.title = "Asks the agent to open a THYRA card for this task (an unsealed note)";
     add(li, box("ro-act", tell, put, msg));
     if (typing.has(key)) {
       const ta = textBox(key, kind === "you" ? "Your answer (sent as an unsealed note)" : "How should the agent get past this?", NOTE_MAX);
       const send = btn("Send", "ro-btn ro-pri", (ev) => { const x = ta.value.trim(); if (ev && ev.isTrusted === true && x) sendNote(a, key, ref + ":\n" + x, ta, send, msg); });
+      send.disabled = sending.has(key);
       add(li, ta, box("ro-act", send));
     }
     return li;
@@ -234,6 +239,7 @@
     const key = a.folder, ta = textBox(key, "Note to " + a.display + " (direction only, approves nothing)", 1500);
     const msg = el("span", "ro-msg"); showNotice(msg, key);
     const send = btn("Send note", "ro-btn", () => sendNote(a, key, ta.value, ta, send, msg));
+    send.disabled = sending.has(key);
     side.appendChild(box("ro-sec", ta, box("ro-act", send, msg)));
     return side;
   }
@@ -267,6 +273,11 @@
     const held = d.agents.filter((a) => a.wokenByRoster && a.live !== "idle" && a.live !== "").length;
     const g = el("div", "ro-slots");
     for (const a of act) g.appendChild(slotTile(a));
+    if (!d.liveKnown) {   // unknown is shown as unknown, never as free slots
+      g.appendChild(box("ro-slot ro-free", el("strong", null, "Slots: -"), el("p", null, "Cannot tell which slots are held: the session list is not readable."),
+        d.status && !d.status.on ? el("p", null, "Automatic waking is OFF.") : null));
+      return g;
+    }
     const free = d.limit == null ? null : Math.max(0, d.limit - held);
     g.appendChild(box("ro-slot ro-free", el("strong", null, free === 0 ? "No free slot" : (free == null ? "Free slot" : (free === 1 ? "Free slot" : free + " free slots"))),
       el("p", null, d.limit == null ? "How many Roster may wake at once is not set." : "Roster may wake " + d.limit + " at once and holds " + held + " now. Agents you started yourself do not count."),

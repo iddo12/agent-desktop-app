@@ -16,13 +16,13 @@ function mkEl(tag) {
 const walk = (e, f) => { f(e); e.children.forEach((c) => walk(c, f)); };
 const buttons = (root) => { const o = []; walk(root, (e) => { if (e.tag === "button" && e.className.includes("ro-btn") && e.parentLabel !== "x") o.push(e); }); return o; };
 
-async function load({ cards, attach, attachThrows }) {
+async function load({ cards, attach, attachThrows, liveKnown }) {
   const main = mkEl("div"); let nowMs = 1000000;
   const answers = [], replies = [];
   const timers = [];
   const document = { createElement: mkEl, getElementById: () => main, addEventListener() {}, removeEventListener() {}, body: mkEl("body") };
   const agent = { folder: "Sec", display: "Security", state: "x", wokenByRoster: false, last: null, tasks: { open: 0, blocked: 0, items: [] }, cards, cardsTotal: cards.length };
-  const view = { ok: true, status: { on: true, cap: 1, held: [], free: 1, last: null }, agents: [agent], recent: [] };
+  const view = { ok: true, liveKnown: liveKnown, limit: 2, status: { on: true, cap: 1, held: [], free: 1, last: null }, agents: [agent], recent: [] };
   const api = { roster: { view: async () => view, set: async () => ({ ok: true }), note: async () => ({ ok: true }) }, dockAskAnswer: async (r) => { answers.push(r); return { ok: true }; }, dockAskReply: async (r) => { replies.push(r); return { ok: true }; } };
   const window = { api, document, rosterView: null, ThyraAsks: { SETTLE_MS: 1000, seqText: () => "05-42", shownOfRow: (c) => ({ id: c.id }) } };
   if (attach) window.AskAttach = { render: () => { if (attachThrows) throw new Error("boom"); const d = mkEl("div"); d.className = "aa-wrap"; d._text = "ATTACHMENT-DRAWN"; return d; } };
@@ -146,6 +146,11 @@ const card = (o) => Object.assign({ id: "q1", agent: "Security", seq: 542, quest
     assert.strictEqual(buttons(h.main).filter((b) => /talk to me/i.test(b.textContent)).length, 1);
     assert.ok(named(h, "Talk to me") && named(h, "1 Logged in"));
     assert.ok(named(await load({ cards: [card({ quick: ["1 Yes", "2 Talk to me"] })], attach: true }), "2 Talk to me"), "kept when it is the only one");
+  });
+  await t("v1.217.0: an unreadable session list shows the slots as unknown, not as free", async () => {
+    const text = (e) => (e._text || e.textContent || "") + (e.children || []).map(text).join(" ");
+    assert.ok(text((await load({ cards: [], liveKnown: false })).main).includes("Slots: -"));
+    assert.ok(!text((await load({ cards: [], liveKnown: true })).main).includes("Slots: -"));
   });
   console.log("rosterCards.test.js: " + n + " groups passed");
 })().catch((e) => { console.error(e); process.exit(1); });
