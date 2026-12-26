@@ -141,5 +141,11 @@ const card = (o) => Object.assign({ id: "q1", agent: "Security", seq: 542, quest
     assert.strictEqual(h.answers.length, 0);
     for (const o of [{ command: "dir" }, { commandBad: true }, { chat: false }]) assert.ok(!named(await load({ cards: [card(o)], attach: true }), "Answer"), "no free answer on a special card");
   });
+  await t("v1.217.0: a numbered Talk to me beside the automatic one is shown once", async () => {
+    const h = await load({ cards: [card({ quick: ["1 Logged in", "2 Talk to me", "Talk to me"] })], attach: true });
+    assert.strictEqual(buttons(h.main).filter((b) => /talk to me/i.test(b.textContent)).length, 1);
+    assert.ok(named(h, "Talk to me") && named(h, "1 Logged in"));
+    assert.ok(named(await load({ cards: [card({ quick: ["1 Yes", "2 Talk to me"] })], attach: true }), "2 Talk to me"), "kept when it is the only one");
+  });
   console.log("rosterCards.test.js: " + n + " groups passed");
 })().catch((e) => { console.error(e); process.exit(1); });

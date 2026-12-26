@@ -64,7 +64,8 @@
     .sort((x, y) => (x.neverWake ? 1 : 0) - (y.neverWake ? 1 : 0) || (num(x, "topPriority") || 9) - (num(y, "topPriority") || 9) || String((x.last && x.last.at) || "").localeCompare(String((y.last && y.last.at) || "")) || String(x.display).localeCompare(String(y.display)));
   const selected = () => {
     const ag = (S.data && S.data.agents) || [];
-    return ag.find((a) => a.folder === S.sel) || ag.find((a) => cardsN(a)) || queue(ag)[0] || ag[0] || null;
+    const q = queue(ag);   // default: whoever is "1st in line", as the Starting next tiles rank it
+    return ag.find((a) => a.folder === S.sel) || q.find((a) => !a.neverWake && a.live === "idle") || q[0] || ag.find((a) => cardsN(a)) || ag[0] || null;
   };
   function select(a) {
     S.sel = a.folder; paintBody();
@@ -151,7 +152,9 @@
       if (c.maybeAnswered) card.appendChild(el("div", "ro-meta", "You messaged " + c.agent + " after this was asked. Answered already?"));
       const msg = el("span", "ro-msg"); const m = cardMsg.get(c.id); if (m) { msg.textContent = m.text; msg.classList.add(m.ok ? "ro-ok" : "ro-bad"); }
       const act = el("div", "ro-act");
-      const quick = drawable && !special ? c.quick : [];
+      // an asker's own "4 Talk to me" beside the automatic "Talk to me": show the built-in one only (as THYRA does)
+      const bare = c.quick.some((q) => String(q).toLowerCase() === "talk to me");
+      const quick = drawable && !special ? c.quick.filter((q) => !(bare && String(q).toLowerCase() !== "talk to me" && /^\s*(?:\d{1,2}|[a-d])\s*[.):=-]?\s+talk to me[.!]?\s*$/i.test(q))) : [];
       for (const q of quick) { const b = btn(q, "ro-btn" + (q === c.recommend ? " ro-pri" : ""), (ev) => answerCard(ev, c, q, msg)); b.disabled = cardBusy.has(c.id) || settling(); cardBtns.push({ b: b, c: c }); act.appendChild(b); }
       const key = "card:" + c.id, canReply = drawable && !special && !!(window.api && window.api.dockAskReply);
       if (canReply) act.appendChild(btn("Answer", "ro-btn", () => openBox(key)));
