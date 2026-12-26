@@ -1,5 +1,7 @@
 ## v1.217.0 - Roster tab restyled to the approved B2 design (2026-12-26, SE build; NOT live: needs QA, Iddo's yes and a full restart; rollback: git revert)
 - Six coloured count tiles, legend, slot tiles with a free slot, "Starting next", ranked "Next up" with coloured bars and count chips, "Nothing ready" rows, a "Selected agent" panel (Waiting on you / Blocked / Open / Finished, "Show N more"). Light palette plus a dark block for body.dark / data-theme="dark" (the app has no dark switch). Narrow layout by the view's own width.
+- Also changed outside the renderer: src/main.js, src/rosterSwitch.js, src/rosterTasks.js (read-only readers of ~/.claude/sessions and usage_now.json; tasks.py now called with --list --json --fleet --all; maxBuffer 8 to 32 MB; about 0.25-0.55 s and 4.4 MB per call on the live fleet, 26 Dec).
+- A tasks or card source that cannot be read is shown as not available, never as zero. A failed Turn OFF/ON shows an error line. The app window minimum is 900 px, so 390 px applies to the view content only.
 - Data: tasks now read with `--all` (done counts); week used from usage_now.json; running/idle from the Claude session files. No start times exist, so the tiles say "1st in line".
 - Cards: quick answers unchanged (dockAskAnswer); new "Answer" free text goes through THYRA's sealed reply path (dockAskReply). Task rows without a card: "Answer" / "Tell the agent" / "Put on THYRA" send the existing UNSEALED note.
 - Test-only env AGENT_DESKTOP_ROSTER_ROOT (read in test mode only).
