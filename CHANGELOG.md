@@ -1,3 +1,8 @@
+## v1.218.0 - Owner lease: a live owner copy of an agent stays owner (no second copy takes over by time alone) (2026-12-26, Security; QA PASS e547a51 and e70b021; needs Iddo's merge yes + full restart)
+- Takeover only on handoff, the Take-over click (owner quiet over 15 min), human typing, or a dead owner (48 h cap, same LEASE_CAP as session_owner.py). Active when ~/.claude/session_owner/config.json has "lease": true (the guard half is already live).
+- A refused real message (wake, card answer, peer text) is parked in the guard's dropped inbox, one file per message, agent part of the name = letters/digits/- only like session_owner.py safe(); the live owner reads it at its next prompt.
+- Tests: tests/ownerLease.test.js (19). Rollback: revert the branch commits.
+
 ## v1.217.0 - Roster tab restyled to the approved B2 design (2026-12-26, SE build; NOT live: needs QA, Iddo's yes and a full restart; rollback: git revert)
 - Six coloured count tiles, legend, slot tiles with a free slot, "Starting next", ranked "Next up" with coloured bars and count chips, "Nothing ready" rows, a "Selected agent" panel (Waiting on you / Blocked / Open / Finished, "Show N more"). Light palette plus a dark block for body.dark / data-theme="dark" (the app has no dark switch). Narrow layout by the view's own width.
 - Also changed outside the renderer: src/main.js, src/rosterSwitch.js, src/rosterTasks.js (read-only readers of ~/.claude/sessions and usage_now.json; tasks.py now called with --list --json --fleet --all; maxBuffer 8 to 32 MB; about 0.25-0.55 s and 4.4 MB per call on the live fleet, 26 Dec).
