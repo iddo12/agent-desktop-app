@@ -2530,7 +2530,7 @@ const FOREIGN_TAG = "ONE-COPY";
 function foreignOwnerMessage(sessionCwd, o) {
   if (o.why === "unknown") return `${FOREIGN_TAG}: cannot yet check whether ${path.basename(path.dirname(sessionCwd))} is live elsewhere (the disk is slow). Nothing was started or sent. Try again in a moment.`;
   const where = o.entrypoint === "claude-desktop" ? "a Claude desktop app chat" : "a Claude session outside Agent Desktop";
-  return `${FOREIGN_TAG}: ${path.basename(path.dirname(sessionCwd))} is already live in ${where}${o.name ? ' "' + o.name + '"' : ""} (${o.why === "busy" ? "working" : "used in the last 30 minutes"}). Nothing was started or sent. Open this agent's tab and choose Take over to use it here.`;
+  return `${FOREIGN_TAG}: ${path.basename(path.dirname(sessionCwd))} is already live in ${where}${o.name ? ' "' + o.name + '"' : ""} (${o.why === "busy" ? "working" : o.why === "lease" ? "it is the pinned owner and still open" : "used in the last 30 minutes"}). Nothing was started or sent. Open this agent's tab and choose Take over to use it here.`;
 }
 function foreignOwnerError(sessionCwd, o) {
   const err = new Error(foreignOwnerMessage(sessionCwd, o));
@@ -4466,12 +4466,23 @@ function transcriptTailHasText(agentPath, text, sinceMs) {
     } finally { fs.closeSync(fd); }
   } catch (e) { return null; }
 }
+// v1.217.0: a refused REAL message (wake, card answer, peer text; not the keep-going nudge) is kept in the guard's inbox for the live owner copy
+// (session_owner\dropped\<agent>__<owner session>.txt, read by session_owner.py waiting()). Returns the file, or "" when nothing was kept.
+function parkRefusedMessage(agentPath, text, what) {
+  if (what === "the nudge") return "";
+  const fo = foreignOwnerNow(sessionCwdFor(agentPath));
+  if (!fo) return "";
+  return require("./agentChannel").parkRefused(agentPath, fo.sessionId, "Agent Desktop (" + what + ")", text, ownerDirs());
+}
 // v1.78.0: the proven verified-delivery path of Keep going (message channel first, pty typing only as a fallback, never typed twice,
 // verified in the transcript), hoisted unchanged so My Daily > Decisions reuses EXACTLY the same code. `what` only words the dry-run log.
 function deliverToAgentVerified(agentPath, text, what, deliverOpts) {
   const kgDry = () => testMode.TEST_MODE && (!testMode.liveAgentsPermitted() || !testGuard.flowsEnabled());
     if (kgDry()) { logStuckWatchdog(`keepgoing: DRY RUN (test mode, live agents not permitted) - would deliver ${what} to ${agentPath}`); return Promise.resolve({ delivered: false, attempts: 0, dry: true }); }
-    if (foreignOwnerNow(sessionCwdFor(agentPath))) { logStuckWatchdog(`one-copy: not delivering ${what} to ${agentPath} - the agent is live outside Agent Desktop`); return Promise.resolve({ delivered: false, attempts: 0, refused: true, refusedOnly: true, foreignOwner: true }); }
+    if (foreignOwnerNow(sessionCwdFor(agentPath))) { logStuckWatchdog(`one-copy: not delivering ${what} to ${agentPath} - the agent is live outside Agent Desktop`);
+      let parked = ""; try { parked = parkRefusedMessage(agentPath, text, what); } catch (e) { parked = ""; } // v1.217.0
+      return Promise.resolve({ delivered: false, attempts: 0, refused: true, refusedOnly: true, foreignOwner: true, parked: !!parked, note: parked ? "left in the owner's inbox" : "" });
+    }
     const HD = require("./handoffDelivery");
     const contains = (needle) => {
       require("./archive").invalidateAgentCache(sessionCwdPath(agentPath)); // v1.128.1

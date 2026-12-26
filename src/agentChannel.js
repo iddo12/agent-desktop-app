@@ -167,6 +167,34 @@ function readOwnerRecord(agentPath, ownerDir, maxAgeMs) {
   ownerCache.set(file, { at, value: o });
   return o;
 }
+// v1.217.0 OWNER LEASE: <ownerDir>\config.json {"lease": true} = the owner named in <agent>.json stays owner while its process is alive,
+// however long it has been quiet (no 30 minute test). Absent or false = the old behaviour. Read with a 5 s cache (never with an injected clock).
+const leaseCache = new Map();
+function leaseEnabled(ownerDir, now) {
+  const file = path.join(ownerDir || path.join(os.homedir(), ".claude", "session_owner"), "config.json");
+  const at = Date.now(), c = leaseCache.get(file);
+  if (!now && c && at - c.at >= 0 && at - c.at < 5000) return c.value;
+  let v = false;
+  try { const j = readJsonFile(file); v = !!(j && j.lease === true); } catch (e) { v = false; }
+  leaseCache.set(file, { at, value: v });
+  return v;
+}
+// v1.217.0: keep a refused REAL message (wake, card, peer text) in the guard's inbox format so the live owner copy gets it
+// (session_owner.py waiting() reads dropped\<agent>__<owner session>.txt). Returns the file written, or "" when nothing was written.
+function parkRefused(agentPath, ownerSessionId, label, text, opts = {}) {
+  try {
+    const sid = String(ownerSessionId || "");
+    if (!sid || sid === "unknown" || !String(text || "").trim()) return "";
+    const dir = path.join(opts.ownerDir || path.join(os.homedir(), ".claude", "session_owner"), "dropped");
+    fs.mkdirSync(dir, { recursive: true });
+    const safe = (x) => String(x).replace(/[^A-Za-z0-9._-]/g, "_");
+    const d = new Date(opts.now || Date.now()), z = (n) => String(n).padStart(2, "0");
+    const stamp = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`;
+    const file = path.join(dir, safe(path.basename(path.resolve(agentPath))) + "__" + safe(sid) + ".txt");
+    fs.appendFileSync(file, stamp + " " + String(label || "Agent Desktop message") + "\n" + String(text) + "\n\n", "utf8");
+    return file;
+  } catch (e) { return ""; }
+}
 const UNKNOWN_OWNER = Object.freeze({ unknown: true }); // the record exists but the disk did not answer: not the same as "no record"
 function isOwnerEntry(owner, d) {
   if (!owner) return false;
@@ -201,6 +229,7 @@ function liveForeignOwners(agentPath, opts = {}) {
     }
     return ownerIsOurs;
   };
+  const lease = !!owner && leaseEnabled(opts.ownerDir, opts.now);
   const within = (ms, ...stamps) => now - Math.max(0, ...stamps.filter((x) => Number.isFinite(x) && x <= now + 60 * 1000)) <= ms;
   const out = [];
   for (const d of registry) {
@@ -218,6 +247,7 @@ function liveForeignOwners(agentPath, opts = {}) {
       const beat = Number(owner.beat) * 1000, human = Number(owner.human_at) * 1000;
       if (busy && within(OWNER_BUSY_MAX_MS, beat, human, written)) why = "busy";
       else if (!busy && within(OWNER_FRESH_MS, beat, human, written, Number(d.statusUpdatedAt))) why = "recent-owner";
+      else if (lease) why = "lease"; // v1.217.0: alive owner, no freshness test
     } else if (busy && within(OWNER_FRESH_MS, written, Number(d.statusUpdatedAt)) && !ownerIsLiveAdCopy()) why = "busy";
     if (!why || !sameProcess(d.pid, d.procStart, startOf)) continue;
     out.push({
@@ -360,4 +390,4 @@ async function send(agentPath, text, sessionsDir, opts) {
   }
 }
 
-module.exports = { processStart, processStartSoft, readRegistryShared, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, resolveAddressByPid, ownerSessionAlive, relayOutcome, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
+module.exports = { processStart, processStartSoft, readRegistryShared, toolRunning, OWNER_BUSY_MAX_MS, liveForeignOwners, liveForeignOwner, leaseEnabled, parkRefused, mayStopNonOwner, readRegistry, readOwnerRecord, OWNER_FRESH_MS, NON_OWNER_IDLE_MS, resolveAddress, resolveAddressByPid, ownerSessionAlive, relayOutcome, setTransport, send, fileDropTransport, cancel, relayDir, heartbeatPath, relayAlive };
