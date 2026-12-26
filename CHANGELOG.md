@@ -1,3 +1,6 @@
+## v1.219.0 - How to improve tab shows why the daily report was not refreshed (2026-12-26, Security; QA PASS a008fc7; card 13-22)
+- src/improve/service.js load() returns the note from cards.json (clipped to 300 chars, plain text); src/renderer/improve.js shows it under "Generated" only when present. Test: tests/improveNote.test.js (5). Rollback: revert the commit.
+
 ## v1.218.0 - Owner lease: a live owner copy of an agent stays owner (no second copy takes over by time alone) (2026-12-26, Security; QA PASS e547a51 and e70b021; needs Iddo's merge yes + full restart)
 - Takeover only on handoff, the Take-over click (owner quiet over 15 min), human typing, or a dead owner (48 h cap, same LEASE_CAP as session_owner.py). Active when ~/.claude/session_owner/config.json has "lease": true (the guard half is already live).
 - A refused real message (wake, card answer, peer text) is parked in the guard's dropped inbox, one file per message, agent part of the name = letters/digits/- only like session_owner.py safe(); the live owner reads it at its next prompt.
